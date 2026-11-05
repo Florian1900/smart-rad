@@ -1,0 +1,192 @@
+# SMART RAD nachbauen
+
+Diese Anleitung führt Schritt für Schritt von der Teileliste bis zur ersten Fahrt. Du brauchst keine
+Programmierkenntnisse, aber etwas Geduld beim Löten oder Stecken und einen Rechner mit Linux, macOS oder Windows
+zum ersten Flashen der ESP32.
+
+Rechne für den ersten Aufbau mit einem Nachmittag.
+
+## 1. Teileliste
+
+| Teil                                                                          | Wofür                                        | Bezugsideen                                         | ca. Preis   |
+| ----------------------------------------------------------------------------- | -------------------------------------------- | --------------------------------------------------- | ----------- |
+| 2 × ESP32-Entwicklerboard (z. B. „ESP32 DevKitC“ oder „NodeMCU-32S“, mit USB) | Sensorstation und Funkstation                | Elektronik-Versand, Maker-Shops, Online-Marktplätze | je 6–10 €   |
+| SHT31-Sensorplatine (I²C, 3,3 V)                                              | Raumtemperatur und Luftfeuchte               | Maker-Shops (oft „GY-SHT31-D“)                      | 4–8 €       |
+| 433-MHz-Sender FS1000A                                                        | Funkbefehle an den Lüfter                    | meist im Set mit Empfänger                          | 2–4 € (Set) |
+| 433-MHz-Empfänger (RXB6, XY-MK-5V)                                            | nur einmal: Codes der Fernbedienung auslesen | im Set mit dem Sender                               | –           |
+| Draht ca. 20 cm (z. B. Klingeldraht)                                          | Antennen 17,3 cm                             | Baumarkt                                            | –           |
+| Steckbrett-Kabel (Dupont, Buchse–Buchse)                                      | Verkabelung ohne Löten                       | Maker-Shops                                         | 3 €         |
+| 2 × USB-Netzteil (5 V, 1 A) + USB-Kabel                                       | Stromversorgung der ESP32                    | vorhanden oder Elektronikmarkt                      | –           |
+| Smart-Trainer mit Bluetooth-FTMS (z. B. Wahoo KICKR, Tacx, Elite)             | Leistung, Kadenz, Geschwindigkeit            | –                                                   | –           |
+| Bluetooth-Pulsgurt (Heart Rate Profile, z. B. COROS, Polar, Garmin HRM-Dual)  | Puls                                         | –                                                   | –           |
+| Standventilator mit 433-MHz-Funkfernbedienung                                 | Kühlung                                      | –                                                   | –           |
+| Server: Raspberry Pi 4/5, Mini-PC oder NAS mit Docker                         | SMART RAD                                    | –                                                   | –           |
+
+**Ohne Lüfter, Pulsgurt oder Temperatursensor?** Geht auch: das Teil in `data/config.json` unter `devices`
+abschalten (`"enabled": false`). Die Oberfläche blendet es dann aus.
+
+> Hinweis zu 433 MHz: Das Band ist in Europa für Kurzstreckenfunk wie Funkfernbedienungen freigegeben, mit
+> Grenzen für Sendeleistung und Sendedauer. Nutze den FS1000A ohne Verstärker, sende nur die Codes deiner eigenen
+> Fernbedienung und informiere dich bei Zweifeln über die Regeln in deinem Land.
+
+## 2. Verkabelung
+
+### Sensorstation: ESP32 + SHT31
+
+| SHT31     | ESP32  |
+| --------- | ------ |
+| VIN / VCC | 3V3    |
+| GND       | GND    |
+| SDA       | GPIO21 |
+| SCL       | GPIO22 |
+
+Den SHT31 möglichst nicht direkt neben den ESP32 setzen (der wird warm) – 10 cm Kabel reichen. Trainer und
+Pulsgurt verbinden sich per Bluetooth, dafür ist keine Verkabelung nötig. Die Sensorstation sollte nicht
+weiter als etwa 3 m vom Trainer entfernt stehen.
+
+### Funkstation: ESP32 + FS1000A
+
+| FS1000A        | ESP32                                |
+| -------------- | ------------------------------------ |
+| DATA           | GPIO26                               |
+| VCC            | 5V / VIN (mehr Reichweite als 3,3 V) |
+| GND            | GND                                  |
+| ANT (Lötpunkt) | 17,3 cm gerader Draht                |
+
+**Warum 17,3 cm?** Das ist ein Viertel der Wellenlänge bei 433,92 MHz (λ/4 ≈ 17,3 cm). Ohne Antenne reicht der
+Sender oft nur einen Meter weit. Den Draht gerade nach oben oder zur Seite führen.
+
+## 3. ESPHome vorbereiten
+
+ESPHome baut aus den YAML-Dateien in `esphome/` die Firmware. Am einfachsten über Docker auf deinem Rechner:
+
+```bash
+cd esphome
+cp secrets.example.yaml secrets.yaml      # WLAN und Passwörter eintragen
+docker run --rm -v "$PWD:/config" ghcr.io/esphome/esphome:2026.10.0 config sensorstation.yaml
+```
+
+`config` prüft die Dateien, ohne etwas zu verändern. In `secrets.yaml`:
+
+- `wifi_ssid`, `wifi_password`: dein WLAN (2,4 GHz – ESP32 können kein 5 GHz),
+- `web_password`: ein langes, zufälliges Passwort für den Webserver beider ESP32. Dasselbe Passwort gibst du
+  später bei `./install.sh` ein,
+- `ota_password`: Passwort für Updates über WLAN.
+
+`secrets.yaml` nie veröffentlichen (steht in `.gitignore`).
+
+## 4. Funkcodes der Lüfter-Fernbedienung auslesen
+
+Jede Fernbedienung sendet eigene Codes. `funkstation.yaml` enthält die Codes eines Vacmaster Cardio54 – für
+deinen Lüfter brauchst du deine eigenen.
+
+1. Den **Empfänger** an den ESP32 der Funkstation anschließen: DATA → GPIO27, VCC → 5V, GND → GND, ebenfalls mit
+   17,3-cm-Antenne.
+2. Die Lern-Firmware per USB flashen und das Log öffnen:
+   ```bash
+   docker run --rm -it --device=/dev/ttyUSB0 -v "$PWD:/config" ghcr.io/esphome/esphome:2026.10.0 run funk-codes-lernen.yaml
+   ```
+   (Unter Windows/macOS geht es auch im Browser mit [ESPHome Web](https://web.esphome.io).)
+3. Die Fernbedienung nah an den Empfänger halten und **jede Taste einzeln** drücken. Im Log erscheinen Zeilen wie
+   ```
+   Received RCSwitch Raw: protocol=1 data='000010101100100111011000'
+   ```
+   Kommt bei einem Tastendruck mehrmals dieselbe Bitfolge, ist sie richtig. Notiere sie je Taste.
+4. In `funkstation.yaml` die `code:`-Werte der Tasten ersetzen. Weichen Pulsdauer oder Protokoll ab (andere
+   `protocol=`-Nummer im Log), die `protocol:`-Angaben entsprechend anpassen
+   ([ESPHome: RC-Switch](https://esphome.io/components/remote_transmitter.html)).
+5. Hat dein Lüfter mehr oder weniger als drei Stufen, Tasten in `funkstation.yaml` ergänzen oder entfernen und
+   in SMART RADs `data/config.json` unter `fan.levels` dieselben Namen eintragen.
+
+Den Empfänger danach wieder abklemmen – er wird nicht mehr gebraucht.
+
+## 5. ESP32 flashen
+
+Beim ersten Mal per USB, danach geht es über WLAN.
+
+```bash
+docker run --rm -it --device=/dev/ttyUSB0 -v "$PWD:/config" ghcr.io/esphome/esphome:2026.10.0 run sensorstation.yaml
+docker run --rm -it --device=/dev/ttyUSB0 -v "$PWD:/config" ghcr.io/esphome/esphome:2026.10.0 run funkstation.yaml
+```
+
+- Den USB-Port findest du unter Linux mit `ls /dev/ttyUSB* /dev/ttyACM*`. Unter Windows und macOS reicht
+  Docker nicht an USB heran: dort die Firmware mit `… compile …` bauen und mit [ESPHome Web](https://web.esphome.io)
+  im Browser (Chrome/Edge) aufspielen.
+- Klappt das Hochladen nicht, beim Start die **BOOT**-Taste am ESP32 gedrückt halten.
+- Danach sind die ESP32 im WLAN als `smart-rad-sensor.local` und `smart-rad-fan.local` erreichbar.
+  Test im Browser: `http://smart-rad-fan.local` (Benutzer `smart-rad`, Passwort `web_password`) – dort kannst
+  du die Lüfter-Tasten schon ausprobieren.
+
+## 6. Bluetooth-Geräte
+
+Feste Bluetooth-Adressen sind nicht nötig. Die Sensorstation sucht selbst nach Pulsgurten (Heart Rate Service
+`0x180D`) und Trainern (Fitness Machine Service `0x1826`) und verbindet sich im Modus **Automatisch**:
+
+- **Puls:** mit dem Gurt mit dem stärksten Signal. Wer zwei Gurte hat, legt einfach den anderen an.
+- **Trainer:** mit dem stärksten Trainer in Reichweite.
+
+In SMART RAD unter **System → Geräte in der Nähe** siehst du alle gefundenen Geräte mit Name, Adresse und
+Signalstärke und kannst eines **fest wählen** (antippen). Die Wahl bleibt im ESP32 gespeichert, auch nach einem
+Neustart.
+
+Tipps:
+
+- Pulsgurte senden erst, wenn sie Hautkontakt haben (Elektroden leicht anfeuchten).
+- Ein Pulsgurt erlaubt oft nur **eine** Bluetooth-Verbindung. Ist er schon mit Uhr oder Handy verbunden, sieht ihn
+  die Sensorstation nicht. ANT+ (für Garmin & Co.) ist davon unabhängig.
+- Ein KICKR erlaubt mehrere Verbindungen: Zwift kann parallel per WLAN oder Bluetooth steuern, die Sensorstation
+  liest nur mit.
+
+## 7. Server einrichten
+
+Auf dem Server (Linux mit Docker):
+
+```bash
+# Docker installieren, falls noch nicht vorhanden (Debian/Ubuntu/Raspberry Pi OS):
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker "$USER"     # danach ab- und wieder anmelden
+
+git clone https://github.com/Florian1900/smart-rad.git
+cd smart-rad
+./install.sh
+```
+
+`install.sh` fragt:
+
+1. die **LAN-Adresse des Servers** (Vorschlag ist meist richtig) – darüber erreichen Browser und Fernseher
+   SMART RAD,
+2. ob die ESP32 per mDNS gefunden werden (Standard) oder feste Adressen bekommen,
+3. das **ESP-Passwort** (`web_password` aus `secrets.yaml`),
+4. eine **PIN** (6–12 Ziffern) für die Oberfläche.
+
+Dann baut es SMART RAD und startet es. Danach im Browser: `http://<server-adresse>:3000`.
+
+Gerätenamen für die Oberfläche (z. B. „KICKR CORE 2“, „COROS“) in `data/config.json` eintragen, dann
+`docker compose restart backend`.
+
+## 8. Erste Fahrt
+
+1. Trainer und Pulsgurt einschalten, Lüfter **von Hand einschalten**.
+2. In SMART RAD: oben links muss „Live“ stehen, unter _Übersicht → Geräte_ alles grün.
+3. _Fahrt_ → **Training starten**. Für den Fernseher: **TV-Modus** (oder Taste `T`).
+4. _Kühlung_ → **Automatik freigeben**: Die Regel sendet sofort die passende Stufe und regelt dann nach Leistung,
+   Puls und Raumtemperatur. Die Schwellen stellst du unter _Regelparameter_ ein. Mit **Simulation** kannst du die
+   Regel erst einmal beobachten, ohne dass gesendet wird.
+5. Nach der Fahrt: **Beenden** – die Einheit erscheint unter _Training_ mit Auswertung und Export (TCX für
+   Strava & Co.).
+
+## 9. Fehlersuche
+
+| Anzeige / Problem                                            | Ursache und Lösung                                                                                                                                                                                            |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| „Sensorstation nicht erreichbar – Passwort falsch“           | `secrets/esp_password` ≠ `web_password` der ESP32. Mit `./install.sh` neu setzen oder neu flashen.                                                                                                            |
+| „smart-rad-sensor.local nicht gefunden“                      | ESP aus, nicht im WLAN, oder das Netz blockiert mDNS (manche Gast-WLANs/Mesh-Systeme). Feste Adresse in `.env` (`SENSOR_URL=http://192.168.x.y`) eintragen und im Router reservieren.                         |
+| „Trainer sendet keine Daten (Pause, Schlafmodus oder aus)“   | Trainer schläft nach einigen Minuten ohne Treten. Kurz treten. Bleibt es so: unter _System → Geräte in der Nähe_ prüfen, ob er gefunden wird.                                                                 |
+| Trainer oder Gurt erscheint nicht unter „Geräte in der Nähe“ | Zu weit weg (>3 m), schon mit einem anderen Gerät verbunden (Gurt), oder alte Sensorstation-Firmware.                                                                                                         |
+| Lüfter reagiert nicht, obwohl „gesendet“                     | Falsche Codes oder zu kurze Reichweite: Antenne (17,3 cm) prüfen, Funkstation näher an den Lüfter, Codes neu auslesen (Abschnitt 4). Der Lüfter muss eingeschaltet sein – die Automatik schaltet ihn nie ein. |
+| Fire TV fragt nach der PIN                                   | Sitzungen gelten 30 Tage. Nach einer PIN-Änderung müssen sich alle Geräte neu anmelden.                                                                                                                       |
+| SMART RAD nur auf dem Server erreichbar                      | `SMART_RAD_BIND` in `.env` ist `127.0.0.1`. Die LAN-Adresse eintragen, dann `docker compose up -d`.                                                                                                           |
+| Start bricht mit „Konfiguration fehlerhaft“ ab               | Die Meldung nennt das Feld, z. B. `„fan.levels[1].button“ fehlt`. In `data/config.json` korrigieren.                                                                                                          |
+| „Trainingsdatenbank beschädigt“                              | Siehe [BETRIEB.md](BETRIEB.md#wiederherstellen).                                                                                                                                                              |
+
+Mehr Details stehen im Log: `docker compose logs --tail=100 backend`.

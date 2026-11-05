@@ -1,0 +1,152 @@
+# =====================================================================
+# SMART RAD – Pulsgurt per Bluetooth (Heart Rate Service 0x180D, Messung 0x2A37)
+#
+# Ein Puls-Slot statt fester MACs: Adresse über die Text-Entität „Puls Adresse“
+# (von SMART RAD gesetzt: AA:BB:CC:DD:EE:FF oder „auto“), bleibt im Flash.
+# „auto“: Ist kein Gurt verbunden, verbindet sich der ESP mit dem Gurt mit dem
+# stärksten Signal – wer zwei Gurte hat, wechselt einfach den Gurt.
+# =====================================================================
+
+globals:
+  - id: hr_addr
+    type: uint64_t
+    restore_value: true
+    initial_value: '0'
+  - id: hr_auto
+    type: bool
+    restore_value: true
+    initial_value: 'true'
+  - id: hr_last_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+
+esphome:
+  on_boot:
+    priority: -100
+    then:
+      - script.execute: hr_connect
+
+ble_client:
+  - mac_address: "00:00:00:00:00:00"
+    id: hr_ble
+    auto_connect: false
+    on_connect:
+      then:
+        - lambda: |-
+            const auto &d = smart_rad::seen()[id(hr_addr)];
+            const std::string name = d.name.empty() ? smart_rad::mac_str(id(hr_addr)) : d.name;
+            ESP_LOGI("puls", "Pulsgurt verbunden: %s", name.c_str());
+            id(hr_active).publish_state(name);
+    on_disconnect:
+      then:
+        - lambda: |-
+            ESP_LOGW("puls", "Pulsgurt getrennt");
+            id(hr_active).publish_state("Keiner");
+            id(hr_present).publish_state(false);
+            id(hr_bpm).publish_state(NAN);
+
+script:
+  - id: hr_connect
+    mode: restart
+    then:
+      - ble_client.disconnect: hr_ble
+      - if:
+          condition:
+            lambda: 'return id(hr_addr) != 0;'
+          then:
+            - lambda: 'id(hr_ble).set_address(id(hr_addr));'
+            - ble_client.connect: hr_ble
+
+text:
+  - platform: template
+    id: hr_address_text
+    name: "Puls Adresse"
+    icon: mdi:heart-pulse
+    mode: text
+    optimistic: true
+    max_length: 17
+    entity_category: config
+    on_value:
+      then:
+        - lambda: |-
+            if (x == "auto") {
+              id(hr_auto) = true;
+              id(hr_addr) = 0;
+              ESP_LOGI("puls", "Auswahl: automatisch (stärkstes Signal)");
+              return;
+            }
+            const uint64_t mac = smart_rad::parse_mac(x);
+            if (mac == 0) {
+              ESP_LOGW("puls", "Ungültige Adresse: '%s' (erwartet AA:BB:CC:DD:EE:FF oder auto)", x.c_str());
+              return;
+            }
+            id(hr_auto) = false;
+            id(hr_addr) = mac;
+            ESP_LOGI("puls", "Auswahl: fest %s", x.c_str());
+        - script.execute: hr_connect
+
+interval:
+  - interval: 10s
+    then:
+      - lambda: |-
+          if (id(hr_ble).connected()) return;
+          if (id(hr_auto)) {
+            const uint64_t best = smart_rad::strongest('h');
+            if (best != 0) id(hr_addr) = best;
+          }
+          if (id(hr_addr) != 0) id(hr_connect).execute();
+  - interval: 2s
+    then:
+      - lambda: |-
+          // Seit 5 s kein Puls: Signal weg, keinen alten Wert stehen lassen.
+          if (id(hr_present).state && millis() - id(hr_last_ms) > 5000) {
+            id(hr_present).publish_state(false);
+            id(hr_bpm).publish_state(NAN);
+          }
+
+sensor:
+  - platform: ble_client
+    type: characteristic
+    ble_client_id: hr_ble
+    id: hr_raw
+    internal: true
+    service_uuid: '180d'
+    characteristic_uuid: '2a37'
+    notify: true
+    update_interval: never
+    lambda: |-
+      // Heart Rate Measurement: Bit 0 der Flags = 16-Bit-Wert, sonst 8 Bit.
+      if (x.size() < 2) return NAN;
+      const bool wide = x[0] & 0x01;
+      if (wide && x.size() < 3) return NAN;
+      const float bpm = wide ? (x[1] | (x[2] << 8)) : x[1];
+      if (bpm <= 0) return NAN;
+      id(hr_last_ms) = millis();
+      if (!id(hr_present).state) id(hr_present).publish_state(true);
+      id(hr_bpm).publish_state(bpm);
+      return bpm;
+
+  - platform: template
+    id: hr_bpm
+    name: "SMART RAD Puls"
+    unit_of_measurement: "bpm"
+    icon: mdi:heart-pulse
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+    filters:
+      - throttle: 1s
+
+binary_sensor:
+  - platform: template
+    id: hr_present
+    name: "SMART RAD Pulssignal"
+    device_class: connectivity
+
+text_sensor:
+  - platform: template
+    id: hr_active
+    name: "Aktiver Pulsgurt"
+    icon: mdi:heart
+    update_interval: never

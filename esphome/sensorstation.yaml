@@ -1,0 +1,122 @@
+# =====================================================================
+# SMART RAD – Sensorstation (ESP32)
+#
+#   Trainer per Bluetooth (FTMS, nur lesen)   → packages/trainer_ble.yaml
+#   Pulsgurt per Bluetooth (Heart Rate)        → packages/heartrate_ble.yaml
+#   SHT31 Temperatur/Feuchte an I²C            → SDA GPIO21, SCL GPIO22, 3,3 V
+#
+# Die Geräte werden NICHT per fester MAC eingetragen: Die Sensorstation sucht
+# Pulsgurte und Trainer selbst und meldet sie an SMART RAD („BLE Geräte in der
+# Nähe“). Auswahl in SMART RAD unter System → Geräte in der Nähe, oder
+# automatisch (Puls: stärkstes Signal, Trainer: stärkster Trainer).
+# Die gewählte Adresse bleibt nach einem Neustart erhalten (Flash).
+#
+# SMART RAD liest alle Werte über den Webserver (/events) – Home Assistant
+# ist nicht nötig. Passwörter stehen in secrets.yaml (Vorlage:
+# secrets.example.yaml). Prüfen: esphome config sensorstation.yaml
+# =====================================================================
+
+esphome:
+  name: smart-rad-sensor
+  friendly_name: SMART RAD Sensor
+  includes:
+    - smart_rad_ble.h
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+# Keine feste IP: SMART RAD findet die Sensorstation per mDNS (smart-rad-sensor.local).
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+web_server:
+  port: 80
+  version: 3
+  log: false # kein Log-Strom übers WLAN: spart Funkzeit neben den Bluetooth-Verbindungen
+  auth:
+    username: smart-rad
+    password: !secret web_password
+    type: digest
+
+# Freien Speicher melden: Webserver + Bluetooth sind viel für einen ESP32.
+debug:
+  update_interval: 30s
+
+packages:
+  trainer: !include packages/trainer_ble.yaml
+  heartrate: !include packages/heartrate_ble.yaml
+
+# Bluetooth-Suche: Pulsgurte (Service 0x180D) und Trainer (Service 0x1826 oder Name „KICKR…“) merken.
+esp32_ble_tracker:
+  scan_parameters:
+    active: true
+  on_ble_advertise:
+    - then:
+        - lambda: |-
+            bool hr = false, ftms = false;
+            for (auto &uuid : x.get_service_uuids()) {
+              if (uuid == esp32_ble_tracker::ESPBTUUID::from_uint16(0x180D)) hr = true;
+              if (uuid == esp32_ble_tracker::ESPBTUUID::from_uint16(0x1826)) ftms = true;
+            }
+            const std::string name = x.get_name();
+            if (ftms || name.rfind("KICKR", 0) == 0)
+              smart_rad::remember(x.address_uint64(), name, x.get_rssi(), 't');
+            else if (hr)
+              smart_rad::remember(x.address_uint64(), name, x.get_rssi(), 'h');
+
+i2c:
+  sda: GPIO21
+  scl: GPIO22
+
+sensor:
+  - platform: sht3xd
+    address: 0x44
+    update_interval: 10s
+    temperature:
+      name: "Hüttentemperatur"
+    humidity:
+      name: "Luftfeuchtigkeit"
+
+  - platform: wifi_signal
+    name: "WLAN Signal"
+    update_interval: 30s
+    entity_category: diagnostic
+
+  - platform: uptime
+    name: "Laufzeit"
+    update_interval: 30s
+    entity_category: diagnostic
+
+  - platform: debug
+    free:
+      name: "Freier Speicher"
+      entity_category: diagnostic
+
+text_sensor:
+  - platform: template
+    id: ble_nearby
+    name: "BLE Geräte in der Nähe"
+    icon: mdi:bluetooth-audio
+    entity_category: diagnostic
+    update_interval: never
+
+interval:
+  - interval: 5s
+    then:
+      - lambda: |-
+          id(ble_nearby).publish_state(smart_rad::json());
+
+button:
+  - platform: restart
+    name: "Sensorstation Neustart"
+    entity_category: diagnostic

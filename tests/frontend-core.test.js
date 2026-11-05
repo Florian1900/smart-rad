@@ -1,0 +1,255 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  num,
+  duration,
+  zoneOf,
+  zoneRanges,
+  fieldValue,
+  effectiveMeasurements,
+  dataIssues,
+  worstLevel,
+  fanStage,
+  bestEfforts,
+  orderSettingWrites,
+  volumeBuckets,
+  sanitizeFields,
+  niceScale,
+  zoneSegments,
+  fanSegments,
+  lapRows,
+  weekStart,
+  PRESETS,
+} from '../src/public/js/core.js';
+import {powerZone} from '../src/analytics.js';
+import {bestEfforts as serverEfforts} from '../src/insights.js';
+
+const valid = v => ({value: v, status: 'valid'});
+const snap = (over = {}) => ({
+  links: {sensor: {connected: true}, fan: {connected: true}},
+  devices: {
+    kickr: {connected: true, available: true, fresh: true},
+    sensorstation: {online: true},
+    funkstation: {online: true},
+    pulsePresent: true,
+  },
+  measurements: {power: valid(0), heartRate: valid(140), cadence: valid(90), temperature: valid(21.5)},
+  ...over,
+});
+
+test('formatting never turns missing values into numbers', () => {
+  assert.equal(num(0), '0');
+  assert.equal(num(-0), '0');
+  assert.equal(num(1250), '1250');
+  assert.equal(num(3.456, 2), '3,46');
+  assert.equal(num(null), '—');
+  assert.equal(num(NaN), '—');
+  assert.equal(num(undefined), '—');
+  assert.equal(duration(0), '0:00');
+  assert.equal(duration(65000), '1:05');
+  assert.equal(duration(3725000), '1:02:05');
+  assert.equal(duration(65000, {hours: true}), '0:01:05');
+  assert.equal(duration(NaN), '—');
+});
+
+test('zones match the server model and ranges are contiguous', () => {
+  for (let w = 0; w <= 700; w += 0.5) assert.equal(zoneOf(w, 270), powerZone(w, 270), `${w} W`);
+  assert.equal(zoneOf(null, 270), null);
+  assert.equal(zoneOf(200, null), null);
+  const r = zoneRanges(270);
+  assert.equal(r[0].min, 0);
+  assert.equal(r[6].max, null);
+  for (let i = 1; i < 7; i++) assert.equal(r[i].min, r[i - 1].max + 1);
+});
+
+test('live fields: valid 0 W, stale values and idle recording are honest', () => {
+  const ctx = {m: snap().measurements, ftp: 270, weightKg: 80, now: 10_000, workout: null, analysis: null};
+  assert.deepEqual([fieldValue('power', ctx).text, fieldValue('power', ctx).ok], ['0', true]);
+  assert.equal(fieldValue('zone', ctx).text, 'Z1');
+  assert.equal(fieldValue('pctFtp', ctx).text, '0');
+  assert.equal(fieldValue('recordTime', ctx).note, 'keine Aufnahme');
+  const stale = {...ctx, m: {power: {value: null, status: 'stale'}}};
+  assert.deepEqual(
+    [fieldValue('power', stale).text, fieldValue('power', stale).ok, fieldValue('power', stale).note],
+    ['—', false, 'Veraltet'],
+  );
+  assert.equal(fieldValue('wkg', stale).text, '—');
+  const rec = {
+    ...ctx,
+    workout: {started_at: 4_000, stats: {avgPower: 180}},
+    analysis: {
+      stats: {avgPower: 181.4, workKj: 12.3},
+      laps: [{number: 2, started_at: 7_000, metrics: {avgPower: 240}}],
+    },
+  };
+  assert.equal(fieldValue('recordTime', rec).text, '0:00:06');
+  assert.equal(fieldValue('lapTime', rec).text, '0:03');
+  assert.equal(fieldValue('lapPower', rec).text, '240');
+  assert.equal(fieldValue('avgPower', rec).text, '181');
+  assert.equal(fieldValue('lapNumber', rec).text, '2');
+});
+
+test('a stalled stream hides every value instead of showing an old frame', () => {
+  const m = effectiveMeasurements(snap(), true);
+  for (const v of Object.values(m)) {
+    assert.equal(v.value, null);
+    assert.equal(v.status, 'stream');
+  }
+  assert.equal(effectiveMeasurements(snap(), false).power.value, 0);
+  assert.equal(worstLevel(dataIssues(snap(), {streamStale: true})), 'crit');
+});
+
+test('data issues escalate trainer problems during a recording', () => {
+  assert.deepEqual(dataIssues(snap()), []);
+  const stale = snap({devices: {...snap().devices, kickr: {connected: true, available: true, fresh: false}}});
+  assert.equal(dataIssues(stale)[0].level, 'warn');
+  assert.equal(dataIssues(stale, {recording: true})[0].level, 'crit');
+  const offline = snap({
+    links: {sensor: {connected: false, error: 'Nicht erreichbar'}, fan: {connected: true}},
+  });
+  assert.deepEqual(
+    dataIssues(offline).map(i => [i.area, i.level]),
+    [['sensor', 'crit']],
+  );
+  assert.match(dataIssues(offline)[0].text, /Nicht erreichbar/);
+  const noFan = snap({links: {sensor: {connected: true}, fan: {connected: false}}});
+  assert.deepEqual(
+    dataIssues(noFan).map(i => [i.area, i.level]),
+    [['fan', 'info']],
+  );
+  assert.equal(
+    dataIssues({...noFan, control: {autoArmed: true}})[0].level,
+    'warn',
+    'running automation without fan ESP is a warning',
+  );
+  assert.equal(dataIssues(snap(), {recordingError: 'Aufzeichnung fehlgeschlagen'})[0].level, 'crit');
+  const noPulse = snap({
+    measurements: {...snap().measurements, heartRate: {value: null, status: 'unavailable'}},
+  });
+  assert.equal(dataIssues(noPulse)[0].area, 'hr');
+});
+
+test('fan level text is parsed but never invented', () => {
+  assert.equal(fanStage('Stufe I'), 1);
+  assert.equal(fanStage('Stufe II'), 2);
+  assert.equal(fanStage('stufe iii'), 3);
+  assert.equal(fanStage('Power'), null);
+  assert.equal(fanStage(null), null);
+  // Seit 2.1 gibt es 1–N Stufen: „Stufe IV“ ist Stufe 4; eigene Beschriftungen kommen aus der Konfiguration.
+  assert.equal(fanStage('Stufe IV'), 4);
+  assert.equal(fanStage('Stufe XI'), null);
+  assert.equal(fanStage('Laut', ['Leise', 'Laut']), 2);
+  assert.equal(fanStage('Power umschalten', ['Leise', 'Laut']), null);
+  const pts = [
+    {at: 0, fanLevel: 'Stufe I'},
+    {at: 1000, fanLevel: 'Stufe I'},
+    {at: 2000, fanLevel: 'Stufe II'},
+    {at: 3000, fanLevel: null},
+    {at: 10000, fanLevel: 'Stufe II'},
+    {at: 11000, fanLevel: 'Stufe II'},
+  ];
+  assert.deepEqual(fanSegments(pts, 3000), [
+    {from: 0, to: 2000, value: 1},
+    {from: 2000, to: 3000, value: 2},
+    {from: 10000, to: 11000, value: 2},
+  ]);
+});
+
+test('client and server best efforts are identical', () => {
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let run = 0; run < 5; run++) {
+    const pts = [];
+    let at = 0;
+    for (let i = 0; i < 1600; i++) {
+      at += rnd() < 0.02 ? 4000 : 1000;
+      pts.push({at, power: rnd() < 0.01 ? null : Math.round(150 + rnd() * 250)});
+    }
+    assert.deepEqual(bestEfforts(pts), serverEfforts(pts));
+    assert.deepEqual(bestEfforts(pts, {dense: false}), serverEfforts(pts, {dense: false}));
+  }
+});
+
+test('threshold writes keep stage II strictly below stage III', () => {
+  const cur = {watt2: 150, watt3: 250, hr2: 140, hr3: 160};
+  assert.deepEqual(orderSettingWrites({watt2: 260, watt3: 320}, cur).order, ['watt3', 'watt2']);
+  assert.deepEqual(orderSettingWrites({watt2: 100, watt3: 120}, cur).order, ['watt2', 'watt3']);
+  assert.deepEqual(orderSettingWrites({watt2: 160, hysteresisWatt: 10}, cur).order, [
+    'watt2',
+    'hysteresisWatt',
+  ]);
+  assert.match(orderSettingWrites({watt2: 260}, cur).error, /kleiner/);
+  assert.match(orderSettingWrites({hr2: 170, hr3: 170}, cur).error, /kleiner/);
+});
+
+test('volume buckets, field presets and scales', () => {
+  const now = new Date(2026, 9, 22, 12).getTime(),
+    day = 86400000;
+  const items = [
+    {started_at: now - day, ended_at: now - day + 3600000, analysis: {workKj: 700, tss: 60}},
+    {started_at: now - 8 * day, ended_at: now - 8 * day + 1800000, analysis: {workKj: 300, tss: null}},
+  ];
+  const b = volumeBuckets(items, {unit: 'week', count: 4, now});
+  assert.equal(b.length, 4);
+  assert.equal(b.at(-1).start, weekStart(now));
+  assert.equal(b.at(-1).durationMs + b.at(-2).durationMs, 5400000);
+  assert.equal(
+    b.reduce((a, x) => a + x.tssMissing, 0),
+    1,
+  );
+  assert.deepEqual(sanitizeFields(['pctFtp', 'wkg', 'zone', 'recordKj']).slice(0, 4), [
+    'pctFtp',
+    'wkg',
+    'zone',
+    'recordKj',
+  ]);
+  assert.equal(sanitizeFields(['bogus', 'power']).length, 6);
+  assert.equal(sanitizeFields(['bogus'])[0], PRESETS.endurance.fields[0]);
+  const s = niceScale(0, 287, 4);
+  assert.equal(s.min, 0);
+  assert.ok(s.max >= 287);
+  assert.equal(s.ticks.at(-1), s.max);
+});
+
+test('zone timeline and lap comparison skip gaps and missing data', () => {
+  const pts = [
+    {at: 0, power: 100},
+    {at: 1000, power: 100},
+    {at: 2000, power: 300},
+    {at: 3000, power: null},
+    {at: 9000, power: 300},
+    {at: 10000, power: 300},
+  ];
+  const seg = zoneSegments(pts, 270, 3000);
+  assert.deepEqual(
+    seg.map(s => s.value),
+    [1, 2, 5],
+  );
+  assert.equal(seg.at(-1).from, 9000); // 200 W = 74 % → Z2, 300 W = 111 % → Z5
+  const rows = lapRows([
+    {metrics: {avgPower: 200, elapsedSeconds: 60}},
+    {metrics: {avgPower: 300, elapsedSeconds: 60}},
+    {metrics: {avgPower: null, elapsedSeconds: 5}},
+  ]);
+  assert.deepEqual(
+    rows.map(r => r.delta),
+    [-50, 50, null],
+  );
+});
+
+test('Kühlung zeigt den zuletzt gesendeten Befehl und einen späteren Fehlversuch getrennt', async () => {
+  const {lastCommandText} = await import('../src/public/js/cooling.js');
+  assert.equal(lastCommandText({lastCommandTime: null, lastAttempt: null}), 'Noch nichts gesendet');
+  const at = '2026-11-03T18:00:05Z';
+  const ok = lastCommandText({
+    lastCommandTime: at,
+    lastAttempt: {label: 'Stufe I', at, ok: true, error: null},
+  });
+  assert.match(ok, /von der Funkstation gesendet/);
+  assert.doesNotMatch(ok, /fehlgeschlagen/);
+  const failed = lastCommandText({
+    lastCommandTime: at,
+    lastAttempt: {label: 'Stufe III', at: '2026-11-03T18:01:00Z', ok: false, error: 'Keine Antwort'},
+  });
+  assert.match(failed, /Letzter Versuch Stufe III um .* fehlgeschlagen: Keine Antwort/);
+});

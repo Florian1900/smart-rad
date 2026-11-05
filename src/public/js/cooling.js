@@ -1,0 +1,510 @@
+// @ts-check
+// Lüftersteuerung. Der Lüfter meldet keinen Zustand: alles Angezeigte ist „gesendet“ oder „simuliert“, nie „ist“.
+// Sicherheitsentscheidungen liegen beim Server (Freigabeliste, Bestätigungen, Frische); die Oberfläche
+// erklärt und fragt nur. Stufentasten, Schwellen-Tabelle und Messbalken entstehen aus der Konfiguration
+// (control.levels, control.signals): 1–N Stufen, nur vorhandene Eingänge.
+import {num, clockTime, isLive, orderSettingWrites, fanStage, shortLevel} from './core.js';
+import {buildSettings, SIGNALS, thresholdKeys, defaultLevelLabels} from '../shared/settings.js';
+import {$, $$, el, api, feedback, confirmDialog, setText} from './ui.js';
+
+/** @type {Record<string, import('../shared/settings.js').SettingSpec>} Grenzen und Beschriftung der Felder */
+export let PARAMS = buildSettings(defaultLevelLabels(3)).specs;
+/** @type {string[][]} */
+let CHAINS = buildSettings(defaultLevelLabels(3)).chains;
+/** @type {string[]} */
+let LEVELS = defaultLevelLabels(3);
+let layoutKey = '';
+const ACTION_LABELS = {
+  toggle_power: 'Power-Taste gesendet',
+  auto_start: 'Automatik freigegeben',
+  auto_stop: 'Automatik gestoppt',
+  simulation_start: 'Simulation gestartet',
+};
+const actionLabel = (/** @type {string} */ a) => {
+  const m = /^manual_(\d+)$/.exec(a);
+  return m ? `${LEVELS[Number(m[1]) - 1] ?? `Stufe ${m[1]}`} gesendet` : (ACTION_LABELS[a] ?? a);
+};
+const dirty = new Map();
+let busy = false;
+const stageText = t => t ?? '—';
+
+export function init(app) {
+  $('#cParams').addEventListener('submit', e => {
+    e.preventDefault();
+    saveParams(app);
+  });
+  $('#cParamsReset').addEventListener('click', () => {
+    dirty.clear();
+    renderParams(app, true);
+  });
+  // Ein Klick-Handler für alle Aktionstasten, auch die später erzeugten Stufentasten.
+  $('#view-cooling').addEventListener('click', e => {
+    const b = /** @type {HTMLElement} */ (e.target).closest('[data-action]');
+    if (b instanceof HTMLButtonElement && !b.disabled) perform(app, /** @type {string} */ (b.dataset.action));
+  });
+  buildLayout(app);
+}
+
+/**
+ * Baut Stufentasten, Schwellen-Tabelle und Eingabefelder neu, wenn sich Stufen oder Eingänge ändern.
+ * @param {any} app
+ */
+function buildLayout(app) {
+  const c = app.state.snap?.control;
+  const levels = c?.levels ?? defaultLevelLabels(3);
+  const signals = c?.signals ?? ['power', 'hr', 'temp'];
+  const key = JSON.stringify([levels, signals, c?.powerButton ?? true]);
+  if (key === layoutKey) return;
+  layoutKey = key;
+  LEVELS = levels;
+  ({specs: PARAMS, chains: CHAINS} = buildSettings(levels, signals));
+  dirty.clear();
+
+  $('[data-stage-buttons]').replaceChildren(
+    ...levels.map((label, i) =>
+      el(
+        'button',
+        {type: 'button', class: 'stage-btn', data: {action: `manual_${i + 1}`}},
+        el('span', {class: 'stage-num', text: shortLevel(label)}),
+        el('span', {class: 'stage-sub', text: 'senden'}),
+      ),
+    ),
+  );
+  $('[data-power-section]').hidden = c ? !c.powerButton : false;
+
+  const upper = levels.slice(1);
+  $('#cParamsHead').replaceChildren(
+    el(
+      'tr',
+      {},
+      el('th', {attrs: {scope: 'col'}, text: 'Eingang'}),
+      ...upper.map(l => el('th', {attrs: {scope: 'col'}, text: `${l} ab`})),
+      upper.length ? el('th', {attrs: {scope: 'col'}, text: 'Hysterese'}) : null,
+    ),
+  );
+  $('#cParamsBody').replaceChildren(
+    ...(upper.length
+      ? signals.map(k => {
+          const sig = SIGNALS[k];
+          return el(
+            'tr',
+            {},
+            el(
+              'th',
+              {attrs: {scope: 'row'}},
+              `${k === 'temp' ? 'Raumtemperatur' : sig.label} `,
+              el('small', {text: sig.unit}),
+            ),
+            ...thresholdKeys(sig, levels.length).map(t => el('td', {data: {param: t}})),
+            el('td', {data: {param: sig.hysteresis.key}}),
+          );
+        })
+      : [el('tr', {}, el('td', {class: 'empty', text: 'Nur eine Stufe eingerichtet: keine Schwellen.'}))]),
+  );
+  for (const cell of $$('#cParams [data-param]')) {
+    cell.replaceChildren();
+    const k = /** @type {string} */ (cell.dataset.param),
+      p = PARAMS[k],
+      id = `param-${k}`;
+    if (!p) continue;
+    const input = el('input', {
+      class: 'input num',
+      type: 'number',
+      id,
+      min: p.min,
+      max: p.max,
+      step: p.step,
+      inputMode: 'decimal',
+      attrs: {'aria-describedby': `${id}-range`},
+    });
+    input.addEventListener('input', () => onEdit(app, k, input));
+    const range = el('span', {
+      class: 'param-range',
+      id: `${id}-range`,
+      text: `${num(p.min, p.step < 1 ? 1 : 0)}–${num(p.max, p.step < 1 ? 1 : 0)} ${p.unit}, Schritt ${num(p.step, p.step < 1 ? 1 : 0)}`,
+    });
+    if (cell.classList.contains('param-field'))
+      cell.append(el('label', {attrs: {for: id}, text: `${p.label} (${p.unit})`}), input, range);
+    else {
+      input.setAttribute('aria-label', `${p.label} in ${p.unit}`);
+      cell.append(el('div', {class: 'param-cell'}, input, range));
+    }
+  }
+  renderParams(app, true);
+}
+export function show(app) {
+  app.refreshActivity();
+  render(app, 'route');
+}
+export function render(app, reason) {
+  if (['telemetry', 'tick', 'route'].includes(reason)) {
+    buildLayout(app);
+    renderState(app);
+    renderChain(app);
+    renderParams(app);
+  }
+  if (['activity', 'route'].includes(reason)) renderLog(app);
+}
+
+// ---------- State and actions ----------
+function gate(app) {
+  const s = app.state.snap,
+    c = s?.control,
+    stale = app.streamStale;
+  if (!s || stale) return {all: 'Keine aktuellen Live-Daten – Steuerung gesperrt.'};
+  if (!c) return {all: 'Lüftersteuerung nicht bereit.'};
+  const fan = s.links?.fan ?? {};
+  const rf = fan.connected ? null : `Funkstation nicht erreichbar${fan.error ? ` (${fan.error})` : ''}.`;
+  // The server decides; the browser only shows its answer (one check, no second opinion).
+  const auto = c.canArm?.ok ? null : (c.canArm?.reason ?? 'Nicht bereit');
+  return {all: null, rf, auto};
+}
+function renderState(app) {
+  const c = app.state.snap?.control,
+    g = gate(app);
+  const badge = $('#cModeBadge');
+  if (c && !g.all) {
+    badge.dataset.tone = c.autoArmed ? 'ok' : c.mode === 'Simulation' ? 'info' : 'idle';
+    setText(
+      badge,
+      c.autoArmed
+        ? `Automatik läuft${c.phase && c.phase !== 'Stabil' ? ` · ${c.phase}` : ''}`
+        : c.mode === 'Simulation'
+          ? 'Simulation läuft'
+          : 'Manuell',
+    );
+  } else {
+    badge.dataset.tone = 'warn';
+    setText(badge, 'Keine Steuerdaten');
+  }
+  const facts = [
+    ['Modus', c?.mode ?? '—'],
+    ['Automatik', c ? (c.autoArmed ? 'freigegeben' : 'aus') : '—'],
+    ['Regel', c?.phase ?? '—'],
+    ['Datenstatus', c?.dataStatus ?? '—'],
+    ['Funkstation', app.state.snap?.links?.fan?.connected ? 'erreichbar' : 'nicht erreichbar'],
+  ];
+  const root = $('#cState');
+  if (root.children.length !== facts.length)
+    root.replaceChildren(...facts.map(() => el('div', {}, el('dt'), el('dd'))));
+  facts.forEach(([k, v], i) => {
+    setText(root.children[i].firstChild, k);
+    setText(root.children[i].lastChild, v);
+  });
+  const sent = fanStage(c?.lastCommand, LEVELS);
+  for (const b of $$('#view-cooling .stage-btn')) {
+    const n = Number(/** @type {string} */ (b.dataset.action).slice('manual_'.length));
+    b.classList.toggle('is-sent', sent === n);
+    setText(b.querySelector('.stage-sub'), sent === n ? 'zuletzt gesendet' : 'senden');
+    b.setAttribute(
+      'aria-label',
+      `${LEVELS[n - 1]} senden${sent === n ? ', zuletzt gesendet (nicht bestätigt)' : ''}`,
+    );
+  }
+  for (const b of $$('#view-cooling [data-action]')) {
+    const a = b.dataset.action;
+    b.disabled =
+      busy ||
+      Boolean(g.all) ||
+      ((a.startsWith('manual_') || a === 'toggle_power') && Boolean(g.rf)) ||
+      (a === 'auto_start' && Boolean(g.auto));
+  }
+  setText(
+    $('#cAutoHint'),
+    g.all ??
+      (c?.autoArmed
+        ? 'Automatik aktiv. Stoppen schaltet zurück auf manuell; der Lüfter bleibt in seiner letzten Stufe.'
+        : g.auto
+          ? `Freigabe nicht möglich: ${g.auto}`
+          : 'Bereit zur Freigabe. Die erste Stufe wird sofort gesendet.'),
+  );
+}
+async function perform(app, action) {
+  if (busy) return;
+  let confirm = '';
+  if (action === 'auto_start') {
+    const ok = await confirmDialog({
+      title: 'Lüfterautomatik freigeben?',
+      tone: 'warn',
+      confirmLabel: 'Automatik freigeben',
+      body: [
+        'Die Automatik kann nach kurzer Stabilisierung selbstständig Stufen senden.',
+        [
+          `${app.state.snap?.hardware?.fan?.name ?? 'Der Lüfter'} ist bereits eingeschaltet.`,
+          'Die Funkstation ist online.',
+          'Du trainierst gerade und beaufsichtigst den Lüfter.',
+        ],
+      ],
+      acknowledge: 'Der Ventilator ist eingeschaltet und ich bin anwesend.',
+    });
+    if (!ok) return;
+    confirm = 'FAN_ON';
+  }
+  if (action === 'toggle_power') {
+    const ok = await confirmDialog({
+      title: 'Power-Taste senden?',
+      tone: 'warn',
+      confirmLabel: 'Power-Taste senden',
+      body: [
+        'Das ist ein Umschaltsignal. Der aktuelle Zustand des Ventilators ist unbekannt – er kann dadurch ein- ODER ausgeschaltet werden.',
+        'Prüfe das Ergebnis direkt am Gerät.',
+      ],
+      acknowledge: 'Ich prüfe den Ventilator direkt am Gerät.',
+    });
+    if (!ok) return;
+    confirm = 'POWER_TOGGLE';
+  }
+  busy = true;
+  renderState(app);
+  feedback(
+    $('#cFeedback'),
+    action.startsWith('manual') || action === 'toggle_power' ? 'Sende an die Funkstation …' : 'Übernehme …',
+  );
+  try {
+    const r = await api.post('/api/action', {action, confirm});
+    feedback($('#cFeedback'), `${actionLabel(action)}: ${r.message ?? 'angenommen'}`, 'ok');
+    app.logEvent(`${actionLabel(action)} (unbestätigt)`);
+  } catch (e) {
+    feedback($('#cFeedback'), e.message, 'crit');
+  } finally {
+    busy = false;
+    renderState(app);
+    app.refreshActivity();
+  }
+}
+
+// ---------- Rule chain ----------
+/**
+ * Messbalken eines Eingangs mit den Schwellen aller Stufen.
+ * @param {string} label
+ * @param {string} unit
+ * @param {any} m Messwert
+ * @param {number} lo
+ * @param {number} hi
+ * @param {number[]} thresholds Schwellen für Stufe 2…N
+ */
+function meter(label, unit, m, lo, hi, thresholds, decimals = 0) {
+  const ok = isLive(m),
+    v = ok ? m.value : null;
+  const t = thresholds.filter(Number.isFinite);
+  const min = Math.min(lo, ...[v, t[0]].filter(Number.isFinite)),
+    max = Math.max(hi, ...[v, t.at(-1)].filter(Number.isFinite));
+  const pos = x => (((x - min) / Math.max(1e-9, max - min)) * 100).toFixed(2);
+  const track = el('div', {class: 'meter-track', attrs: {'aria-hidden': 'true'}});
+  t.forEach((x, i) => {
+    const next = t[i + 1];
+    track.append(
+      el('span', {
+        class: `meter-zone s${Math.min(3, i + 2)}`,
+        style: {
+          '--from': pos(x),
+          '--w': ((next === undefined ? 100 : Number(pos(next))) - Number(pos(x))).toFixed(2),
+        },
+      }),
+      el('span', {
+        class: 'meter-tick',
+        text: `${shortLevel(LEVELS[i + 1])} ${num(x, decimals)}`,
+        style: {'--at': pos(x)},
+      }),
+    );
+  });
+  if (ok)
+    track.append(el('span', {class: 'meter-mark', style: {'--at': pos(Math.min(max, Math.max(min, v)))}}));
+  let stage = '';
+  if (ok && t.length) {
+    const reached = t.filter(x => v >= x).length;
+    stage = reached ? `über ${LEVELS[reached]}` : `unter ${LEVELS[1]}`;
+  }
+  return el(
+    'div',
+    {
+      class: 'meter',
+      data: {ok: String(ok)},
+      attrs: {
+        role: 'group',
+        'aria-label': `${label}: ${ok ? `${num(v, decimals)} ${unit}${stage ? `, ${stage}` : ''}` : 'kein gültiger Wert'}`,
+      },
+    },
+    el(
+      'div',
+      {class: 'meter-head'},
+      el('span', {text: label}),
+      el('b', {text: ok ? `${num(v, decimals)} ${unit}` : '—'}),
+    ),
+    track,
+  );
+}
+function renderChain(app) {
+  const s = app.state.snap,
+    c = s?.control,
+    m = app.measurements() ?? {},
+    st = c?.settings ?? {},
+    signals = c?.signals ?? ['power', 'hr', 'temp'];
+  const ts = (/** @type {'power' | 'hr' | 'temp'} */ k) =>
+    thresholdKeys(SIGNALS[k], LEVELS.length).map(t => st[t]);
+  const top = (/** @type {'power' | 'hr' | 'temp'} */ k, d) => ts(k).at(-1) ?? d;
+  const meters = {
+    power: () => meter('Regelwatt', 'W', m.rulePower, 0, Math.max(150, top('power', 250) * 1.3), ts('power')),
+    hr: () => meter('Puls', 'bpm', m.heartRate, 80, Math.max(170, top('hr', 170) + 15), ts('hr')),
+    temp: () =>
+      meter(
+        'Raumtemperatur',
+        '°C',
+        m.temperature,
+        Math.min(16, (ts('temp')[0] ?? 20) - 4),
+        Math.max(26, top('temp', 26) + 3),
+        ts('temp'),
+        1,
+      ),
+  };
+  $('#cMeters').replaceChildren(...signals.map(k => meters[k]()));
+  const fresh = c && !app.streamStale;
+  setText($('#cRequested'), fresh ? stageText(c.requestedLevel) : '—');
+  setText($('#cHysteresis'), fresh ? stageText(c.hysteresisTarget) : '—');
+  setText($('#cTarget'), fresh ? stageText(c.simulatedLevel) : '—');
+  setText($('#cLast'), fresh ? stageText(c.lastCommand) : '—');
+  setText($('#cLastTime'), fresh ? lastCommandText(c) : '');
+  setText($('#cSource'), fresh && c.ruleSource ? `Regelquelle: ${c.ruleSource}` : '');
+  const rows = [
+    ['Regelgrund', fresh ? (c.reason ?? '—') : '—'],
+    ['Zustand', fresh ? (c.phase ?? '—') : '—'],
+    ['Simulation', fresh ? (c.dryRunStatus ?? '—') : '—'],
+  ];
+  const root = $('#cReason');
+  if (root.children.length !== rows.length)
+    root.replaceChildren(...rows.map(() => el('div', {}, el('dt'), el('dd'))));
+  rows.forEach(([k, v], i) => {
+    setText(root.children[i].firstChild, k);
+    setText(root.children[i].lastChild, v);
+  });
+}
+
+/**
+ * Zuletzt gesendet und – falls danach etwas schiefging – der fehlgeschlagene Versuch, getrennt.
+ * @param {any} c Steuerzustand aus dem Snapshot
+ */
+export function lastCommandText(c) {
+  const sent = c.lastCommandTime
+    ? `${clockTime(Date.parse(c.lastCommandTime), {seconds: true})} · von der Funkstation gesendet, Lüfter meldet nichts zurück`
+    : 'Noch nichts gesendet';
+  const a = c.lastAttempt;
+  if (!a || a.ok) return sent;
+  return `${sent} · Letzter Versuch ${stageText(a.label)} um ${clockTime(Date.parse(a.at), {seconds: true})} fehlgeschlagen: ${a.error}`;
+}
+
+// ---------- Parameters ----------
+function validate(key, raw) {
+  const p = PARAMS[key],
+    v = Number(raw);
+  if (raw === '' || !Number.isFinite(v)) return 'Zahl eingeben';
+  if (v < p.min || v > p.max)
+    return `${num(p.min, p.step < 1 ? 1 : 0)}–${num(p.max, p.step < 1 ? 1 : 0)} ${p.unit}`;
+  if (Math.abs(Math.round((v - p.min) / p.step) * p.step + p.min - v) > 1e-4)
+    return `Schritt ${num(p.step, p.step < 1 ? 1 : 0)}`;
+  return null;
+}
+function onEdit(app, key, input) {
+  const current = app.state.snap?.control?.settings?.[key];
+  const v = Number(input.value);
+  if (input.value !== '' && Number.isFinite(v) && v === current) dirty.delete(key);
+  else dirty.set(key, input.value);
+  const err = validate(key, input.value);
+  input.setAttribute('aria-invalid', String(Boolean(err) && dirty.has(key)));
+  input.closest('.param-cell,.param-field').classList.toggle('is-dirty', dirty.has(key));
+  updateParamButtons(app);
+}
+function updateParamButtons(app) {
+  const invalid = [...dirty].some(([k, v]) => validate(k, v));
+  $('#cParamsSave').disabled = busy || !dirty.size || invalid || Boolean(gate(app).all);
+  $('#cParamsReset').disabled = !dirty.size;
+}
+function renderParams(app, force = false) {
+  const c = app.state.snap?.control,
+    st = c?.settings ?? {},
+    g = gate(app);
+  for (const [key] of Object.entries(PARAMS)) {
+    const input = $(`#param-${key}`);
+    if (!input) continue;
+    input.disabled = Boolean(g.all);
+    if (force || (!dirty.has(key) && document.activeElement !== input)) {
+      input.value = Number.isFinite(st[key]) ? String(st[key]) : '';
+      if (force) {
+        input.removeAttribute('aria-invalid');
+        input.closest('.param-cell,.param-field').classList.remove('is-dirty');
+      }
+    }
+  }
+  setText(
+    $('#cParamsLock'),
+    g.all
+      ? 'Gesperrt: keine Steuerdaten'
+      : 'Gespeichert in SMART RAD, gilt sofort – auch bei laufender Automatik',
+  );
+  updateParamButtons(app);
+}
+async function saveParams(app) {
+  /** @type {Record<string, number>} */
+  const current = app.state.snap?.control?.settings ?? {};
+  /** @type {Record<string, number>} */
+  const changes = {};
+  for (const [k, v] of dirty) {
+    const err = validate(k, v);
+    if (err) {
+      feedback($('#cParamsFeedback'), `${PARAMS[k].label}: ${err}`, 'crit');
+      return;
+    }
+    changes[k] = Number(v);
+  }
+  const plan = orderSettingWrites(changes, current, CHAINS, LEVELS);
+  if (plan.error) {
+    feedback($('#cParamsFeedback'), plan.error, 'crit');
+    return;
+  }
+  busy = true;
+  updateParamButtons(app);
+  const saved = [];
+  try {
+    for (const key of plan.order) {
+      feedback($('#cParamsFeedback'), `Speichere ${PARAMS[key].label} …`);
+      await api.post('/api/settings', {key, value: changes[key]});
+      saved.push(key);
+      dirty.delete(key);
+    }
+    feedback($('#cParamsFeedback'), `Gespeichert: ${saved.map(k => PARAMS[k].label).join(', ')}`, 'ok');
+    app.logEvent(`Regelparameter geändert: ${saved.map(k => PARAMS[k].label).join(', ')}`);
+  } catch (e) {
+    feedback(
+      $('#cParamsFeedback'),
+      `${saved.length ? `Gespeichert: ${saved.map(k => PARAMS[k].label).join(', ')}. ` : ''}Fehler: ${e.message}`,
+      'crit',
+    );
+  } finally {
+    busy = false;
+    for (const k of saved) {
+      const i = $(`#param-${k}`);
+      i?.closest('.param-cell,.param-field')?.classList.remove('is-dirty');
+    }
+    updateParamButtons(app);
+    app.refreshActivity();
+  }
+}
+
+// ---------- Log ----------
+function renderLog(app) {
+  const items = app.state.activity ?? [];
+  $('#cLog').replaceChildren(
+    ...(items.length
+      ? items.slice(0, 30).map(i => {
+          const label = i.action.startsWith('Einstellung ')
+            ? `Parameter ${PARAMS[i.action.slice(12)]?.label ?? i.action.slice(12)}`
+            : actionLabel(i.action);
+          return el(
+            'li',
+            {data: {tone: /^Fehler/.test(i.status) ? 'crit' : ''}},
+            el('time', {text: clockTime(Date.parse(i.at), {seconds: true})}),
+            el('div', {}, el('div', {text: label}), el('div', {class: 'log-status', text: i.status})),
+          );
+        })
+      : [el('li', {class: 'empty', text: 'Noch keine Steueraktionen seit dem Serverstart.'})]),
+  );
+}

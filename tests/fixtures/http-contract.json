@@ -1,0 +1,2203 @@
+[
+  {
+    "request": "GET /health (ohne Anmeldung)",
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "status": "degraded",
+      "version": "2.1.0",
+      "uptimeSeconds": "[Laufzeit]",
+      "recording": false,
+      "sensor": false,
+      "fan": false,
+      "links": {
+        "sensor": {
+          "connected": false,
+          "since": null,
+          "lastEventAgeSeconds": null,
+          "error": null
+        },
+        "fan": {
+          "connected": false,
+          "since": null,
+          "lastEventAgeSeconds": null,
+          "error": null
+        }
+      },
+      "database": {
+        "ok": true,
+        "error": null
+      }
+    }
+  },
+  {
+    "request": "GET / (ohne Anmeldung)",
+    "status": 302,
+    "type": "",
+    "location": "/login",
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": false
+    }
+  },
+  {
+    "request": "GET /login (ohne Anmeldung)",
+    "status": 200,
+    "type": "text/html; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": true,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": true
+    }
+  },
+  {
+    "request": "GET /login.js (ohne Anmeldung)",
+    "status": 200,
+    "type": "text/javascript; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": true,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": true
+    }
+  },
+  {
+    "request": "GET /login.css (ohne Anmeldung)",
+    "status": 200,
+    "type": "text/css; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": true,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": true
+    }
+  },
+  {
+    "request": "GET /app.js (ohne Anmeldung)",
+    "status": 401,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "PIN-Anmeldung erforderlich"
+    }
+  },
+  {
+    "request": "GET /js/core.js (ohne Anmeldung)",
+    "status": 401,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "PIN-Anmeldung erforderlich"
+    }
+  },
+  {
+    "request": "GET /shared/zones.js (ohne Anmeldung)",
+    "status": 401,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "PIN-Anmeldung erforderlich"
+    }
+  },
+  {
+    "request": "GET /api/telemetry (ohne Anmeldung)",
+    "status": 401,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "PIN-Anmeldung erforderlich"
+    }
+  },
+  {
+    "request": "GET /api/workouts (ohne Anmeldung)",
+    "status": 401,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "PIN-Anmeldung erforderlich"
+    }
+  },
+  {
+    "request": "GET /fonts/barlow-semi-condensed-500.woff2 (ohne Anmeldung)",
+    "status": 401,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "PIN-Anmeldung erforderlich"
+    }
+  },
+  {
+    "request": "GET /nix (ohne Anmeldung)",
+    "status": 401,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "PIN-Anmeldung erforderlich"
+    }
+  },
+  {
+    "request": "PUT /api/telemetry (ohne Anmeldung)",
+    "status": 401,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "PIN-Anmeldung erforderlich"
+    }
+  },
+  {
+    "request": "POST /api/login (ohne Anmeldung)",
+    "status": 403,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "Unzulässige Anfrage"
+    }
+  },
+  {
+    "request": "POST /api/login (ohne Anmeldung)",
+    "status": 401,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "PIN nicht korrekt"
+    }
+  },
+  {
+    "request": "POST /api/login (ohne Anmeldung)",
+    "status": 400,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "Ungültiges JSON"
+    }
+  },
+  {
+    "request": "GET /",
+    "status": 200,
+    "type": "text/html; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": true,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": true
+    }
+  },
+  {
+    "request": "GET /login",
+    "status": 302,
+    "type": "",
+    "location": "/",
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": false
+    }
+  },
+  {
+    "request": "GET /app.js",
+    "status": 200,
+    "type": "text/javascript; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": true,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": true
+    }
+  },
+  {
+    "request": "GET /style.css",
+    "status": 200,
+    "type": "text/css; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": true,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": true
+    }
+  },
+  {
+    "request": "GET /js/core.js",
+    "status": 200,
+    "type": "text/javascript; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": true,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": true
+    }
+  },
+  {
+    "request": "GET /js/charts.js",
+    "status": 200,
+    "type": "text/javascript; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": true,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": true
+    }
+  },
+  {
+    "request": "GET /js/ui.js",
+    "status": 200,
+    "type": "text/javascript; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": true,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": true
+    }
+  },
+  {
+    "request": "GET /js/overview.js",
+    "status": 200,
+    "type": "text/javascript; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": true,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": true
+    }
+  },
+  {
+    "request": "GET /js/ride.js",
+    "status": 200,
+    "type": "text/javascript; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": true,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": true
+    }
+  },
+  {
+    "request": "GET /js/hud.js",
+    "status": 200,
+    "type": "text/javascript; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": true,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": true
+    }
+  },
+  {
+    "request": "GET /js/training.js",
+    "status": 200,
+    "type": "text/javascript; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": true,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": true
+    }
+  },
+  {
+    "request": "GET /js/cooling.js",
+    "status": 200,
+    "type": "text/javascript; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": true,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": true
+    }
+  },
+  {
+    "request": "GET /js/system.js",
+    "status": 200,
+    "type": "text/javascript; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": true,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": true
+    }
+  },
+  {
+    "request": "GET /fonts/barlow-semi-condensed-700.woff2",
+    "status": 200,
+    "type": "font/woff2",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "private, max-age=604800",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": true
+    }
+  },
+  {
+    "request": "GET /shared/zones.js",
+    "status": 200,
+    "type": "text/javascript; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": true,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": true
+    }
+  },
+  {
+    "request": "GET /shared/efforts.js",
+    "status": 200,
+    "type": "text/javascript; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": true,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": true
+    }
+  },
+  {
+    "request": "GET /shared/settings.js",
+    "status": 200,
+    "type": "text/javascript; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": true,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": true
+    }
+  },
+  {
+    "request": "GET /api/me",
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "authenticated": true
+    }
+  },
+  {
+    "request": "GET /api/telemetry",
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "version": "2.1.0",
+      "timestamp": "2026-11-03T18:00:00.000Z",
+      "links": {
+        "sensor": {
+          "label": "Sensorstation",
+          "host": null,
+          "connected": false,
+          "since": null,
+          "lastEventAt": null,
+          "error": null
+        },
+        "fan": {
+          "label": "Funkstation",
+          "host": null,
+          "connected": false,
+          "since": null,
+          "lastEventAt": null,
+          "error": null
+        }
+      },
+      "devices": {
+        "kickr": {
+          "source": "ble",
+          "mode": "ble",
+          "connected": false,
+          "available": false,
+          "fresh": false,
+          "ageSeconds": null,
+          "ble": {
+            "configured": false,
+            "available": false,
+            "link": false,
+            "fresh": false,
+            "ageSeconds": null,
+            "rssi": null
+          }
+        },
+        "sensorstation": {
+          "online": false,
+          "uptime": null,
+          "freeHeap": null,
+          "restarts": 0,
+          "missing": []
+        },
+        "funkstation": {
+          "online": false,
+          "uptime": null,
+          "restarts": 0
+        },
+        "pulsePresent": false,
+        "activeCoros": null
+      },
+      "measurements": {
+        "power": {
+          "value": null,
+          "unit": "W",
+          "status": "disconnected",
+          "source": "ble",
+          "updatedAt": null,
+          "ageSeconds": null,
+          "entityId": "sensor/KICKR BLE Leistung"
+        },
+        "cadence": {
+          "value": null,
+          "unit": "rpm",
+          "status": "disconnected",
+          "source": "ble",
+          "updatedAt": null,
+          "ageSeconds": null,
+          "entityId": "sensor/KICKR BLE Kadenz"
+        },
+        "speed": {
+          "value": null,
+          "unit": "km/h",
+          "status": "disconnected",
+          "source": "ble",
+          "updatedAt": null,
+          "ageSeconds": null,
+          "entityId": "sensor/KICKR BLE Geschwindigkeit"
+        },
+        "heartRate": {
+          "value": null,
+          "unit": "bpm",
+          "status": "disconnected",
+          "source": "esp",
+          "updatedAt": null,
+          "ageSeconds": null,
+          "entityId": "sensor/SMART RAD Puls"
+        },
+        "temperature": {
+          "value": null,
+          "unit": "°C",
+          "status": "disconnected",
+          "source": "esp",
+          "updatedAt": null,
+          "ageSeconds": null,
+          "entityId": "sensor/Hüttentemperatur"
+        },
+        "humidity": {
+          "value": null,
+          "unit": "%",
+          "status": "disconnected",
+          "source": "esp",
+          "updatedAt": null,
+          "ageSeconds": null,
+          "entityId": "sensor/Luftfeuchtigkeit"
+        },
+        "sensorWifi": {
+          "value": null,
+          "unit": "dBm",
+          "status": "disconnected",
+          "source": "esp",
+          "updatedAt": null,
+          "ageSeconds": null,
+          "entityId": "sensor/WLAN Signal"
+        },
+        "fanWifi": {
+          "value": null,
+          "unit": "dBm",
+          "status": "disconnected",
+          "source": "esp",
+          "updatedAt": null,
+          "ageSeconds": null,
+          "entityId": "sensor/Funkstation WLAN Signal"
+        },
+        "avg3": {
+          "value": null,
+          "unit": "W",
+          "status": "disconnected",
+          "source": "smart-rad",
+          "updatedAt": null,
+          "ageSeconds": null,
+          "entityId": "3-s-Mittel der Leistung"
+        },
+        "avg15": {
+          "value": null,
+          "unit": "W",
+          "status": "disconnected",
+          "source": "smart-rad",
+          "updatedAt": null,
+          "ageSeconds": null,
+          "entityId": "15-s-Mittel der Leistung"
+        },
+        "avg30": {
+          "value": null,
+          "unit": "W",
+          "status": "disconnected",
+          "source": "smart-rad",
+          "updatedAt": null,
+          "ageSeconds": null,
+          "entityId": "30-s-Mittel der Leistung"
+        },
+        "rulePower": {
+          "value": null,
+          "unit": "W",
+          "status": "disconnected",
+          "source": "smart-rad",
+          "updatedAt": null,
+          "ageSeconds": null,
+          "entityId": "15-s-Mittel der Leistung"
+        }
+      },
+      "hardware": {
+        "trainer": {
+          "present": true,
+          "name": "Smart-Trainer"
+        },
+        "heartRate": {
+          "present": true,
+          "name": "Pulsgurt"
+        },
+        "room": {
+          "present": true,
+          "name": "Raumsensor"
+        },
+        "fan": {
+          "present": true,
+          "name": "Lüfter"
+        }
+      },
+      "nearby": {
+        "available": false,
+        "devices": [],
+        "heartRate": {
+          "selected": null,
+          "auto": true
+        },
+        "trainer": {
+          "selected": null,
+          "auto": true
+        }
+      },
+      "readiness": {
+        "kickr": {
+          "ok": false,
+          "reason": "Sensorstation nicht erreichbar"
+        },
+        "heartRate": {
+          "ok": false,
+          "reason": "Sensorstation nicht erreichbar"
+        },
+        "room": {
+          "ok": false,
+          "reason": "Keine aktuelle Raumtemperatur"
+        },
+        "fan": {
+          "ok": false,
+          "reason": "Funkstation nicht erreichbar"
+        },
+        "rule": {
+          "ok": false,
+          "reason": "Keine aktuellen Trainingsdaten: Sensorstation nicht erreichbar; Sensorstation nicht erreichbar"
+        }
+      },
+      "control": {
+        "mode": "Manuell",
+        "autoArmed": false,
+        "phase": "Automatik aus",
+        "lastCommand": null,
+        "lastCommandTime": null,
+        "lastCommandOk": null,
+        "lastCommandError": null,
+        "lastAttempt": null,
+        "settings": {
+          "watt2": 180,
+          "watt3": 250,
+          "hysteresisWatt": 20,
+          "hr2": 140,
+          "hr3": 160,
+          "hysteresisHr": 5,
+          "temp2": 22,
+          "temp3": 26,
+          "hysteresisTemp": 1,
+          "riseSeconds": 10,
+          "fallSeconds": 45,
+          "minSeconds": 15,
+          "gapSeconds": 120,
+          "resendSeconds": 0
+        },
+        "requestedLevel": null,
+        "hysteresisTarget": null,
+        "simulatedLevel": null,
+        "reason": "Weder Leistung noch Puls – Stufe wird gehalten",
+        "dataStatus": "Keine Daten",
+        "ruleSource": "Regelwatt = 15-s-Mittel · Puls · Raumtemperatur",
+        "dryRunStatus": "aus",
+        "commandsEnabled": false,
+        "canArm": {
+          "ok": false,
+          "reason": "Funkstation nicht erreichbar"
+        },
+        "realFanLevelConfirmed": false,
+        "levels": [
+          "Stufe I",
+          "Stufe II",
+          "Stufe III"
+        ],
+        "signals": [
+          "power",
+          "hr",
+          "temp"
+        ],
+        "powerButton": true,
+        "recordLevel": null
+      }
+    }
+  },
+  {
+    "request": "GET /api/status",
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "version": "2.1.0",
+      "timestamp": "2026-11-03T18:00:00.000Z",
+      "links": {
+        "sensor": {
+          "label": "Sensorstation",
+          "host": null,
+          "connected": false,
+          "since": null,
+          "lastEventAt": null,
+          "error": null
+        },
+        "fan": {
+          "label": "Funkstation",
+          "host": null,
+          "connected": false,
+          "since": null,
+          "lastEventAt": null,
+          "error": null
+        }
+      },
+      "devices": {
+        "kickr": {
+          "source": "ble",
+          "mode": "ble",
+          "connected": false,
+          "available": false,
+          "fresh": false,
+          "ageSeconds": null,
+          "ble": {
+            "configured": false,
+            "available": false,
+            "link": false,
+            "fresh": false,
+            "ageSeconds": null,
+            "rssi": null
+          }
+        },
+        "sensorstation": {
+          "online": false,
+          "uptime": null,
+          "freeHeap": null,
+          "restarts": 0,
+          "missing": []
+        },
+        "funkstation": {
+          "online": false,
+          "uptime": null,
+          "restarts": 0
+        },
+        "pulsePresent": false,
+        "activeCoros": null
+      },
+      "readiness": {
+        "kickr": {
+          "ok": false,
+          "reason": "Sensorstation nicht erreichbar"
+        },
+        "heartRate": {
+          "ok": false,
+          "reason": "Sensorstation nicht erreichbar"
+        },
+        "room": {
+          "ok": false,
+          "reason": "Keine aktuelle Raumtemperatur"
+        },
+        "fan": {
+          "ok": false,
+          "reason": "Funkstation nicht erreichbar"
+        },
+        "rule": {
+          "ok": false,
+          "reason": "Keine aktuellen Trainingsdaten: Sensorstation nicht erreichbar; Sensorstation nicht erreichbar"
+        }
+      },
+      "control": {
+        "mode": "Manuell",
+        "autoArmed": false,
+        "phase": "Automatik aus",
+        "lastCommand": null,
+        "lastCommandTime": null,
+        "lastCommandOk": null,
+        "lastCommandError": null,
+        "lastAttempt": null,
+        "settings": {
+          "watt2": 180,
+          "watt3": 250,
+          "hysteresisWatt": 20,
+          "hr2": 140,
+          "hr3": 160,
+          "hysteresisHr": 5,
+          "temp2": 22,
+          "temp3": 26,
+          "hysteresisTemp": 1,
+          "riseSeconds": 10,
+          "fallSeconds": 45,
+          "minSeconds": 15,
+          "gapSeconds": 120,
+          "resendSeconds": 0
+        },
+        "requestedLevel": null,
+        "hysteresisTarget": null,
+        "simulatedLevel": null,
+        "reason": "Weder Leistung noch Puls – Stufe wird gehalten",
+        "dataStatus": "Keine Daten",
+        "ruleSource": "Regelwatt = 15-s-Mittel · Puls · Raumtemperatur",
+        "dryRunStatus": "aus",
+        "commandsEnabled": false,
+        "canArm": {
+          "ok": false,
+          "reason": "Funkstation nicht erreichbar"
+        },
+        "realFanLevelConfirmed": false,
+        "levels": [
+          "Stufe I",
+          "Stufe II",
+          "Stufe III"
+        ],
+        "signals": [
+          "power",
+          "hr",
+          "temp"
+        ],
+        "powerButton": true,
+        "recordLevel": null
+      }
+    }
+  },
+  {
+    "request": "GET /api/activity",
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "items": []
+    }
+  },
+  {
+    "request": "GET /api/history",
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "retention": "memory 15m",
+      "points": "[Verlauf]"
+    }
+  },
+  {
+    "request": "GET /api/history?minutes=99",
+    "status": 400,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "minutes must be integer 1..15"
+    }
+  },
+  {
+    "request": "GET /api/workouts",
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "active": null,
+      "items": [
+        {
+          "id": 1,
+          "started_at": 1793725200000,
+          "ended_at": 1793726100000,
+          "title": "Vertrag",
+          "notes": "",
+          "stop_reason": "Manuell beendet",
+          "ftp_at_start": 200,
+          "weight_at_start": 75,
+          "sample_interval_ms": 1000,
+          "hr_max_at_start": null,
+          "stats": {
+            "samples": 901,
+            "avgPower": 238.5,
+            "maxPower": 327,
+            "avgHeartRate": 139.3,
+            "maxHeartRate": 159,
+            "avgCadence": 88,
+            "powerSamples": 901
+          },
+          "laps": [
+            {
+              "number": 1,
+              "label": "Runde 1",
+              "started_at": 1793725200000,
+              "ended_at": 1793725650000
+            },
+            {
+              "number": 2,
+              "label": "Runde 2",
+              "started_at": 1793725650000,
+              "ended_at": 1793726100000
+            }
+          ]
+        }
+      ],
+      "recording": {
+        "sampleIntervalMs": 1000,
+        "error": null,
+        "resumed": null
+      }
+    }
+  },
+  {
+    "request": "GET /api/workouts?limit=0",
+    "status": 400,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "limit muss 1–200 sein"
+    }
+  },
+  {
+    "request": "GET /api/workouts/1",
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "workout": {
+        "id": 1,
+        "started_at": 1793725200000,
+        "ended_at": 1793726100000,
+        "title": "Vertrag",
+        "notes": "",
+        "stop_reason": "Manuell beendet",
+        "ftp_at_start": 200,
+        "weight_at_start": 75,
+        "sample_interval_ms": 1000,
+        "hr_max_at_start": null,
+        "stats": {
+          "samples": 901,
+          "avgPower": 238.5,
+          "maxPower": 327,
+          "avgHeartRate": 139.3,
+          "maxHeartRate": 159,
+          "avgCadence": 88,
+          "powerSamples": 901
+        },
+        "laps": [
+          {
+            "number": 1,
+            "label": "Runde 1",
+            "started_at": 1793725200000,
+            "ended_at": 1793725650000
+          },
+          {
+            "number": 2,
+            "label": "Runde 2",
+            "started_at": 1793725650000,
+            "ended_at": 1793726100000
+          }
+        ]
+      },
+      "points": "[901 Punkte]",
+      "analysis": {
+        "stats": {
+          "ftp": 200,
+          "weightKg": 75,
+          "elapsedSeconds": 900,
+          "coveragePercent": 100,
+          "validPowerSeconds": 900,
+          "workKj": 214.7,
+          "zoneSeconds": [
+            0,
+            0,
+            152.117,
+            152.968,
+            152.542,
+            305.085,
+            137.288
+          ],
+          "avgPower": 238.5,
+          "maxPower": 327,
+          "avgHeartRate": 139.3,
+          "avgCadence": 88,
+          "avgSpeed": 31.5,
+          "avgWkg": 3.18,
+          "avgPctFtp": 119,
+          "tempStart": 21.5,
+          "tempEnd": 21.5,
+          "normalizedPower": 242.7,
+          "intensityFactor": 1.214,
+          "tss": 36.8,
+          "normalizedPowerReliable": true,
+          "distanceKm": 7.88,
+          "hrMax": null,
+          "hrZoneSeconds": null,
+          "trainingMetricsStatus": "available",
+          "denseCoveragePercent": 100,
+          "normalizedPowerWindows": 871
+        },
+        "laps": [
+          {
+            "number": 1,
+            "label": "Runde 1",
+            "started_at": 1793725200000,
+            "ended_at": 1793725650000,
+            "metrics": {
+              "ftp": 200,
+              "weightKg": 75,
+              "elapsedSeconds": 450,
+              "coveragePercent": 100,
+              "validPowerSeconds": 450,
+              "workKj": 106,
+              "zoneSeconds": [
+                0,
+                0,
+                80.761,
+                81.612,
+                81.186,
+                142.373,
+                64.068
+              ],
+              "avgPower": 235.7,
+              "maxPower": 327,
+              "avgHeartRate": 139.2,
+              "avgCadence": 88,
+              "avgSpeed": 31.5,
+              "avgWkg": 3.14,
+              "avgPctFtp": 118,
+              "tempStart": 21.5,
+              "tempEnd": 21.5,
+              "normalizedPower": 242.6,
+              "intensityFactor": 1.213,
+              "tss": 18.4,
+              "normalizedPowerReliable": false,
+              "distanceKm": 3.94,
+              "hrMax": null,
+              "hrZoneSeconds": null,
+              "trainingMetricsStatus": "short-duration",
+              "denseCoveragePercent": 100,
+              "normalizedPowerWindows": 421
+            }
+          },
+          {
+            "number": 2,
+            "label": "Runde 2",
+            "started_at": 1793725650000,
+            "ended_at": 1793726100000,
+            "metrics": {
+              "ftp": 200,
+              "weightKg": 75,
+              "elapsedSeconds": 450,
+              "coveragePercent": 100,
+              "validPowerSeconds": 450,
+              "workKj": 108.6,
+              "zoneSeconds": [
+                0,
+                0,
+                71.356,
+                71.356,
+                71.356,
+                162.712,
+                73.22
+              ],
+              "avgPower": 241.4,
+              "maxPower": 327,
+              "avgHeartRate": 139.4,
+              "avgCadence": 88,
+              "avgSpeed": 31.5,
+              "avgWkg": 3.22,
+              "avgPctFtp": 121,
+              "tempStart": 21.5,
+              "tempEnd": 21.5,
+              "normalizedPower": 242.8,
+              "intensityFactor": 1.214,
+              "tss": 18.4,
+              "normalizedPowerReliable": false,
+              "distanceKm": 3.94,
+              "hrMax": null,
+              "hrZoneSeconds": null,
+              "trainingMetricsStatus": "short-duration",
+              "denseCoveragePercent": 100,
+              "normalizedPowerWindows": 421
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "request": "GET /api/workouts/1/analysis",
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "workout": {
+        "id": 1,
+        "started_at": 1793725200000,
+        "ended_at": 1793726100000,
+        "title": "Vertrag",
+        "notes": "",
+        "stop_reason": "Manuell beendet",
+        "ftp_at_start": 200,
+        "weight_at_start": 75,
+        "sample_interval_ms": 1000,
+        "hr_max_at_start": null,
+        "stats": {
+          "samples": 901,
+          "avgPower": 238.5,
+          "maxPower": 327,
+          "avgHeartRate": 139.3,
+          "maxHeartRate": 159,
+          "avgCadence": 88,
+          "powerSamples": 901
+        },
+        "laps": [
+          {
+            "number": 1,
+            "label": "Runde 1",
+            "started_at": 1793725200000,
+            "ended_at": 1793725650000
+          },
+          {
+            "number": 2,
+            "label": "Runde 2",
+            "started_at": 1793725650000,
+            "ended_at": 1793726100000
+          }
+        ]
+      },
+      "analysis": {
+        "stats": {
+          "ftp": 200,
+          "weightKg": 75,
+          "elapsedSeconds": 900,
+          "coveragePercent": 100,
+          "validPowerSeconds": 900,
+          "workKj": 214.7,
+          "zoneSeconds": [
+            0,
+            0,
+            152.117,
+            152.968,
+            152.542,
+            305.085,
+            137.288
+          ],
+          "avgPower": 238.5,
+          "maxPower": 327,
+          "avgHeartRate": 139.3,
+          "avgCadence": 88,
+          "avgSpeed": 31.5,
+          "avgWkg": 3.18,
+          "avgPctFtp": 119,
+          "tempStart": 21.5,
+          "tempEnd": 21.5,
+          "normalizedPower": 242.7,
+          "intensityFactor": 1.214,
+          "tss": 36.8,
+          "normalizedPowerReliable": true,
+          "distanceKm": 7.88,
+          "hrMax": null,
+          "hrZoneSeconds": null,
+          "trainingMetricsStatus": "available",
+          "denseCoveragePercent": 100,
+          "normalizedPowerWindows": 871
+        },
+        "laps": [
+          {
+            "number": 1,
+            "label": "Runde 1",
+            "started_at": 1793725200000,
+            "ended_at": 1793725650000,
+            "metrics": {
+              "ftp": 200,
+              "weightKg": 75,
+              "elapsedSeconds": 450,
+              "coveragePercent": 100,
+              "validPowerSeconds": 450,
+              "workKj": 106,
+              "zoneSeconds": [
+                0,
+                0,
+                80.761,
+                81.612,
+                81.186,
+                142.373,
+                64.068
+              ],
+              "avgPower": 235.7,
+              "maxPower": 327,
+              "avgHeartRate": 139.2,
+              "avgCadence": 88,
+              "avgSpeed": 31.5,
+              "avgWkg": 3.14,
+              "avgPctFtp": 118,
+              "tempStart": 21.5,
+              "tempEnd": 21.5,
+              "normalizedPower": 242.6,
+              "intensityFactor": 1.213,
+              "tss": 18.4,
+              "normalizedPowerReliable": false,
+              "distanceKm": 3.94,
+              "hrMax": null,
+              "hrZoneSeconds": null,
+              "trainingMetricsStatus": "short-duration",
+              "denseCoveragePercent": 100,
+              "normalizedPowerWindows": 421
+            }
+          },
+          {
+            "number": 2,
+            "label": "Runde 2",
+            "started_at": 1793725650000,
+            "ended_at": 1793726100000,
+            "metrics": {
+              "ftp": 200,
+              "weightKg": 75,
+              "elapsedSeconds": 450,
+              "coveragePercent": 100,
+              "validPowerSeconds": 450,
+              "workKj": 108.6,
+              "zoneSeconds": [
+                0,
+                0,
+                71.356,
+                71.356,
+                71.356,
+                162.712,
+                73.22
+              ],
+              "avgPower": 241.4,
+              "maxPower": 327,
+              "avgHeartRate": 139.4,
+              "avgCadence": 88,
+              "avgSpeed": 31.5,
+              "avgWkg": 3.22,
+              "avgPctFtp": 121,
+              "tempStart": 21.5,
+              "tempEnd": 21.5,
+              "normalizedPower": 242.8,
+              "intensityFactor": 1.214,
+              "tss": 18.4,
+              "normalizedPowerReliable": false,
+              "distanceKm": 3.94,
+              "hrMax": null,
+              "hrZoneSeconds": null,
+              "trainingMetricsStatus": "short-duration",
+              "denseCoveragePercent": 100,
+              "normalizedPowerWindows": 421
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "request": "GET /api/workouts/999",
+    "status": 404,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "Training nicht gefunden"
+    }
+  },
+  {
+    "request": "GET /api/workouts/1/export.csv",
+    "status": 200,
+    "type": "text/csv; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": "attachment; filename=\"smart-rad-training-1.csv\"",
+    "nosniff": "nosniff",
+    "body": {
+      "bytes": 52321,
+      "sha256": "8cfd300043824fa8"
+    }
+  },
+  {
+    "request": "GET /api/workouts/1/export.tcx",
+    "status": 200,
+    "type": "application/vnd.garmin.tcx+xml; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": "attachment; filename=\"smart-rad-2026-11-03-1.tcx\"",
+    "nosniff": "nosniff",
+    "body": {
+      "bytes": 242825,
+      "sha256": "b056a34571b547f7"
+    }
+  },
+  {
+    "request": "GET /api/workouts/999/export.csv",
+    "status": 404,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "Training nicht gefunden"
+    }
+  },
+  {
+    "request": "GET /api/athlete",
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "ftp": 200,
+      "weightKg": 75,
+      "hrMax": null
+    }
+  },
+  {
+    "request": "GET /api/training/totals",
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "workouts": 1,
+      "durationMs": 900000
+    }
+  },
+  {
+    "request": "GET /api/training/totals?days=0",
+    "status": 400,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "Tage müssen 1–365 sein"
+    }
+  },
+  {
+    "request": "GET /api/training/overview?days=30",
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "days": 30,
+      "items": [
+        {
+          "id": 1,
+          "started_at": 1793725200000,
+          "ended_at": 1793726100000,
+          "title": "Vertrag",
+          "stop_reason": "Manuell beendet",
+          "ftp_at_start": 200,
+          "weight_at_start": 75,
+          "sample_interval_ms": 1000,
+          "hr_max_at_start": null,
+          "stats": {
+            "samples": 901,
+            "avgPower": 238.5,
+            "maxPower": 327,
+            "avgHeartRate": 139.3,
+            "maxHeartRate": 159,
+            "avgCadence": 88,
+            "powerSamples": 901
+          },
+          "hasNotes": false,
+          "lapCount": 2,
+          "analysis": {
+            "elapsedSeconds": 900,
+            "validPowerSeconds": 900,
+            "coveragePercent": 100,
+            "workKj": 214.7,
+            "zoneSeconds": [
+              0,
+              0,
+              152.117,
+              152.968,
+              152.542,
+              305.085,
+              137.288
+            ],
+            "avgPower": 238.5,
+            "avgHeartRate": 139.3,
+            "normalizedPower": 242.7,
+            "intensityFactor": 1.214,
+            "tss": 36.8,
+            "trainingMetricsStatus": "available",
+            "normalizedPowerReliable": true,
+            "distanceKm": 7.88,
+            "hrZoneSeconds": null,
+            "hrMax": null
+          },
+          "bestEfforts": [
+            {
+              "seconds": 5,
+              "watts": 320,
+              "startAt": 1793725254000,
+              "endAt": 1793725259000
+            },
+            {
+              "seconds": 60,
+              "watts": 239,
+              "startAt": 1793725200000,
+              "endAt": 1793725260000
+            },
+            {
+              "seconds": 300,
+              "watts": 239,
+              "startAt": 1793725200000,
+              "endAt": 1793725500000
+            },
+            {
+              "seconds": 1200,
+              "watts": null,
+              "startAt": null,
+              "endAt": null,
+              "reason": "insufficient-data"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "request": "GET /api/training/overview?days=400",
+    "status": 400,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "Tage müssen 1–365 sein"
+    }
+  },
+  {
+    "request": "GET /api/events",
+    "status": 200,
+    "type": "text/event-stream; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-cache, no-transform",
+    "disposition": null,
+    "nosniff": "nosniff"
+  },
+  {
+    "request": "GET /gibt-es-nicht",
+    "status": 404,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "not found"
+    }
+  },
+  {
+    "request": "PUT /api/telemetry",
+    "status": 405,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "Methode nicht erlaubt"
+    }
+  },
+  {
+    "request": "POST /api/unbekannt",
+    "status": 405,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "Methode nicht erlaubt"
+    }
+  },
+  {
+    "request": "POST /api/action",
+    "status": 403,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "Zugriff gesperrt (CSRF/Origin)"
+    }
+  },
+  {
+    "request": "POST /api/action",
+    "status": 403,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "Zugriff gesperrt (CSRF/Origin)"
+    }
+  },
+  {
+    "request": "POST /api/action",
+    "status": 400,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "Ungültiges JSON"
+    }
+  },
+  {
+    "request": "POST /api/action",
+    "status": 413,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "Anfrage zu groß"
+    }
+  },
+  {
+    "request": "POST /api/action",
+    "status": 400,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "code": 400,
+      "error": "Aktion nicht freigegeben"
+    }
+  },
+  {
+    "request": "POST /api/action",
+    "status": 400,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "code": 400,
+      "error": "Manuelle Power-Bestätigung fehlt"
+    }
+  },
+  {
+    "request": "POST /api/action",
+    "status": 409,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "code": 409,
+      "error": "Funkstation nicht erreichbar"
+    }
+  },
+  {
+    "request": "POST /api/action",
+    "status": 202,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "code": 202,
+      "accepted": true,
+      "message": "Simulation läuft – es wird nichts gesendet."
+    }
+  },
+  {
+    "request": "POST /api/action",
+    "status": 202,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "code": 202,
+      "accepted": true,
+      "message": "Simulation gestoppt."
+    }
+  },
+  {
+    "request": "POST /api/settings",
+    "status": 202,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "code": 202,
+      "accepted": true
+    }
+  },
+  {
+    "request": "POST /api/settings",
+    "status": 400,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "code": 400,
+      "error": "Wert außerhalb des zulässigen Bereichs oder Schritts"
+    }
+  },
+  {
+    "request": "POST /api/settings",
+    "status": 400,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "code": 400,
+      "error": "Einstellung nicht freigegeben"
+    }
+  },
+  {
+    "request": "POST /api/athlete",
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "ok": true,
+      "athlete": {
+        "ftp": 250,
+        "weightKg": 75.5,
+        "hrMax": 185
+      }
+    }
+  },
+  {
+    "request": "POST /api/athlete",
+    "status": 400,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "ok": false,
+      "error": "FTP muss 70–600 W und Gewicht 30–250 kg betragen"
+    }
+  },
+  {
+    "request": "GET /api/athlete",
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "ftp": 250,
+      "weightKg": 75.5,
+      "hrMax": 185
+    }
+  },
+  {
+    "request": "POST /api/workouts/notes",
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "ok": true,
+      "workout": {
+        "id": 1,
+        "started_at": 1793725200000,
+        "ended_at": 1793726100000,
+        "title": "Vertrag",
+        "notes": "Vertragstest",
+        "stop_reason": "Manuell beendet",
+        "ftp_at_start": 200,
+        "weight_at_start": 75,
+        "sample_interval_ms": 1000,
+        "hr_max_at_start": null,
+        "stats": {
+          "samples": 901,
+          "avgPower": 238.5,
+          "maxPower": 327,
+          "avgHeartRate": 139.3,
+          "maxHeartRate": 159,
+          "avgCadence": 88,
+          "powerSamples": 901
+        },
+        "laps": [
+          {
+            "number": 1,
+            "label": "Runde 1",
+            "started_at": 1793725200000,
+            "ended_at": 1793725650000
+          },
+          {
+            "number": 2,
+            "label": "Runde 2",
+            "started_at": 1793725650000,
+            "ended_at": 1793726100000
+          }
+        ]
+      }
+    }
+  },
+  {
+    "request": "POST /api/workouts/notes",
+    "status": 409,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "ok": false,
+      "error": "Ungültige Notiz oder Trainings-ID"
+    }
+  },
+  {
+    "request": "POST /api/workouts/lap",
+    "status": 409,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "ok": false,
+      "error": "Kein aktives Training"
+    }
+  },
+  {
+    "request": "POST /api/workouts/stop",
+    "status": 409,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "ok": false,
+      "error": "Kein aktives Training"
+    }
+  },
+  {
+    "request": "POST /api/workouts/start",
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "ok": true,
+      "workout": {
+        "id": 2,
+        "started_at": 1793728800000,
+        "ended_at": null,
+        "title": "Zweite",
+        "notes": "",
+        "stop_reason": null,
+        "ftp_at_start": 250,
+        "weight_at_start": 75.5,
+        "sample_interval_ms": 1000,
+        "hr_max_at_start": 185,
+        "stats": {
+          "samples": 1,
+          "avgPower": null,
+          "maxPower": null,
+          "avgHeartRate": null,
+          "maxHeartRate": null,
+          "avgCadence": null,
+          "powerSamples": 0
+        },
+        "laps": [
+          {
+            "number": 1,
+            "label": "Runde 1",
+            "started_at": 1793728800000,
+            "ended_at": null
+          }
+        ]
+      }
+    }
+  },
+  {
+    "request": "POST /api/workouts/start",
+    "status": 409,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "ok": false,
+      "error": "Training läuft bereits"
+    }
+  },
+  {
+    "request": "DELETE /api/workouts/2",
+    "status": 409,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "ok": false,
+      "code": 409,
+      "error": "Aktives Training zuerst beenden"
+    }
+  },
+  {
+    "request": "POST /api/workouts/stop",
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "ok": true,
+      "workout": {
+        "id": 2,
+        "started_at": 1793728800000,
+        "ended_at": 1793728800000,
+        "title": "Zweite",
+        "notes": "",
+        "stop_reason": "Manuell beendet",
+        "ftp_at_start": 250,
+        "weight_at_start": 75.5,
+        "sample_interval_ms": 1000,
+        "hr_max_at_start": 185,
+        "stats": {
+          "samples": 1,
+          "avgPower": null,
+          "maxPower": null,
+          "avgHeartRate": null,
+          "maxHeartRate": null,
+          "avgCadence": null,
+          "powerSamples": 0
+        },
+        "laps": [
+          {
+            "number": 1,
+            "label": "Runde 1",
+            "started_at": 1793728800000,
+            "ended_at": 1793728800000
+          }
+        ]
+      }
+    }
+  },
+  {
+    "request": "DELETE /api/workouts/1",
+    "status": 403,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "Zugriff gesperrt (CSRF/Origin)"
+    }
+  },
+  {
+    "request": "DELETE /api/workouts/999",
+    "status": 404,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "ok": false,
+      "code": 404,
+      "error": "Training nicht gefunden"
+    }
+  },
+  {
+    "request": "DELETE /api/workouts/2",
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "ok": true,
+      "code": 200
+    }
+  },
+  {
+    "request": "GET /api/workouts",
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "active": null,
+      "items": [
+        {
+          "id": 1,
+          "started_at": 1793725200000,
+          "ended_at": 1793726100000,
+          "title": "Vertrag",
+          "notes": "Vertragstest",
+          "stop_reason": "Manuell beendet",
+          "ftp_at_start": 200,
+          "weight_at_start": 75,
+          "sample_interval_ms": 1000,
+          "hr_max_at_start": null,
+          "stats": {
+            "samples": 901,
+            "avgPower": 238.5,
+            "maxPower": 327,
+            "avgHeartRate": 139.3,
+            "maxHeartRate": 159,
+            "avgCadence": 88,
+            "powerSamples": 901
+          },
+          "laps": [
+            {
+              "number": 1,
+              "label": "Runde 1",
+              "started_at": 1793725200000,
+              "ended_at": 1793725650000
+            },
+            {
+              "number": 2,
+              "label": "Runde 2",
+              "started_at": 1793725650000,
+              "ended_at": 1793726100000
+            }
+          ]
+        }
+      ],
+      "recording": {
+        "sampleIntervalMs": 1000,
+        "error": null,
+        "resumed": null
+      }
+    }
+  },
+  {
+    "request": "POST /api/logout",
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": "sr_session=; HttpOnly; Path=/; SameSite=Strict; Max-Age=0",
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "ok": true
+    }
+  },
+  {
+    "request": "GET /api/me",
+    "status": 401,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "error": "PIN-Anmeldung erforderlich"
+    }
+  }
+]

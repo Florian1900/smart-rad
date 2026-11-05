@@ -1,0 +1,225 @@
+// @ts-check
+// HTTP-Server: Sicherheitsheader, PIN-Prüfung, Verteilung auf die Routen in src/routes/ und die
+// Live-Schleife (1 Hz: Regel, Aufzeichnung, Vorschau; SSE an alle angemeldeten Browser).
+import http from 'node:http';
+import {RecentHistory} from './history.js';
+import {TrainingInsights} from './insights.js';
+import {findRoute} from './http/router.js';
+import {log as rootLog} from './log.js';
+import {json, redirect, originAllowed, jsonBody, sendEvent} from './http/respond.js';
+import * as staticRoutes from './routes/static.js';
+import * as authRoutes from './routes/auth.js';
+import * as telemetryRoutes from './routes/telemetry.js';
+import * as controlRoutes from './routes/control.js';
+import * as workoutRoutes from './routes/workouts.js';
+import * as exportRoutes from './routes/export.js';
+import * as trainingRoutes from './routes/training.js';
+import * as deviceRoutes from './routes/devices.js';
+
+export {MODULES, SHARED} from './routes/static.js';
+
+/** Ohne Anmeldung erreichbar: Gesundheitsprüfung und Anmeldeseite. */
+const PUBLIC = [...telemetryRoutes.publicRoutes, ...staticRoutes.publicRoutes, ...authRoutes.publicRoutes];
+/** Nur mit gültiger Sitzung. API zuerst, statische Dateien zuletzt. */
+const PROTECTED = [
+  ...authRoutes.routes,
+  ...telemetryRoutes.routes,
+  ...controlRoutes.routes,
+  ...workoutRoutes.routes,
+  ...exportRoutes.routes,
+  ...trainingRoutes.routes,
+  ...deviceRoutes.routes,
+  ...staticRoutes.routes,
+];
+
+const log = rootLog.child('http');
+
+/** Abstand der Vorschaupunkte (15-min-Verlauf) und der regulären SSE-Telemetrie. */
+const PREVIEW_MS = 1800;
+const HEARTBEAT_MS = 15000;
+
+/**
+ * @typedef {object} AppServerOptions
+ * @property {import('./types.js').Clock} [clock]
+ * @property {RecentHistory} [history]
+ * @property {import('./control.js').FanController | null} [controller]
+ * @property {import('./auth.js').PinAuth} auth
+ * @property {import('./workouts.js').WorkoutStore | null} [workouts]
+ * @property {boolean} [cookieSecure]
+ * @property {string | null} [publicOrigin]
+ * @property {{setText(name: string, value: string): Promise<boolean>} | null} [sensor] Sensorstation (Geräteauswahl)
+ */
+/**
+ * @param {import('./store.js').TelemetryStore} store
+ * @param {AppServerOptions} options
+ */
+export function createAppServer(
+  store,
+  {
+    clock = () => Date.now(),
+    history = new RecentHistory(),
+    controller = null,
+    auth,
+    workouts = null,
+    cookieSecure = false,
+    publicOrigin = null,
+    sensor = null,
+  } = /** @type {any} */ ({}),
+) {
+  if (!auth || typeof auth.check !== 'function' || typeof auth.login !== 'function')
+    throw new Error('PIN-Authentifizierung ist Pflicht');
+
+  /** @type {import('./http/router.js').Context} */
+  const ctx = {
+    store,
+    clock,
+    history,
+    controller,
+    auth,
+    workouts,
+    insights: workouts ? new TrainingInsights(workouts) : null,
+    cookieSecure,
+    publicOrigin,
+    clients: new Set(),
+    sensor,
+    recording: {error: null},
+  };
+  const live = startLiveLoop(ctx);
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      await handle(ctx, req, res);
+    } catch (e) {
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      const kind = e?.message;
+      json(res, kind === 'too-large' ? 413 : kind === 'bad-json' ? 400 : 500, {
+        error:
+          kind === 'too-large'
+            ? 'Anfrage zu groß'
+            : kind === 'bad-json'
+              ? 'Ungültiges JSON'
+              : 'Interner Serverfehler',
+      });
+    }
+  });
+  const close = server.close.bind(server);
+  server.close = (...args) => {
+    live.stop();
+    return close(...args);
+  };
+  server.on('close', live.stop);
+  return server;
+}
+
+/**
+ * Reihenfolge der Prüfungen: öffentliche Route → Sitzung → Route und Methode → Herkunft (CSRF) → Body.
+ * @param {import('./http/router.js').Context} ctx
+ * @param {import('node:http').IncomingMessage} req
+ * @param {import('node:http').ServerResponse} res
+ */
+async function handle(ctx, req, res) {
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cache-Control', 'no-store');
+
+  const open = findRoute(PUBLIC, req.method, url.pathname);
+  if (open) return open.route.handler(ctx, req, res, {url, params: open.params, body: null});
+
+  if (!ctx.auth.check(req)) {
+    if (req.method === 'GET' && url.pathname === '/') return redirect(res, '/login');
+    return json(res, 401, {error: 'PIN-Anmeldung erforderlich'});
+  }
+
+  const hit = findRoute(PROTECTED, req.method, url.pathname);
+  if (!hit) {
+    if (req.method === 'GET') return json(res, 404, {error: 'not found'});
+    return json(res, 405, {error: 'Methode nicht erlaubt'});
+  }
+  let body = null;
+  if (req.method !== 'GET') {
+    if (!originAllowed(req, ctx.publicOrigin))
+      return json(res, 403, {error: 'Zugriff gesperrt (CSRF/Origin)'});
+    if (req.method === 'POST') body = await jsonBody(req);
+  }
+  return hit.route.handler(ctx, req, res, {url, params: hit.params, body});
+}
+
+/**
+ * Sekundentakt: Rollmittel, Lüfterregel, 1-Hz-Aufzeichnung; alle 1,8 s Vorschaupunkt und SSE.
+ * Änderungen aus dem Store gehen zusätzlich gebündelt (200 ms) an die Browser.
+ * @param {import('./http/router.js').Context} ctx
+ */
+function startLiveLoop(ctx) {
+  const {store, clock, controller, workouts, history, auth, clients} = ctx;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let debounceTimer = null;
+  /** @type {number | null} */
+  let lastPreviewAt = null;
+
+  function publish(snapshot = store.snapshot(clock())) {
+    for (const client of clients) {
+      if (!auth.check(client.req)) {
+        client.res.end();
+        clients.delete(client);
+        continue;
+      }
+      sendEvent(client.res, 'telemetry', snapshot);
+    }
+  }
+  const unsubscribe = store.onChange(() => {
+    if (debounceTimer) return;
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      publish();
+    }, 200);
+  });
+  const sampling = setInterval(() => {
+    const now = clock();
+    store.tick?.(now);
+    try {
+      controller?.step?.(now);
+    } catch (e) {
+      log.error('Lüfterregel', {err: e});
+    }
+    const snap = store.snapshot(now);
+    try {
+      workouts?.sample(snap);
+      ctx.recording.error = workouts?.writeError ?? null;
+    } catch (e) {
+      if (!ctx.recording.error) log.error('Trainingsaufzeichnung fehlgeschlagen', {err: e});
+      ctx.recording.error = 'Aufzeichnung fehlgeschlagen; Serverprotokoll prüfen';
+    }
+    if (lastPreviewAt === null || now - lastPreviewAt >= PREVIEW_MS) {
+      history.push(snap);
+      publish(snap);
+      lastPreviewAt = now;
+    }
+  }, 1000);
+  const heartbeat = setInterval(() => {
+    for (const client of clients) {
+      if (!auth.check(client.req)) {
+        client.res.end();
+        clients.delete(client);
+        continue;
+      }
+      if (!client.res.destroyed) client.res.write(': heartbeat\n\n');
+    }
+    auth.prune?.();
+  }, HEARTBEAT_MS);
+
+  return {
+    stop() {
+      clearInterval(sampling);
+      clearInterval(heartbeat);
+      if (debounceTimer) clearTimeout(debounceTimer);
+      unsubscribe();
+      for (const c of clients) c.res.end();
+      clients.clear();
+    },
+  };
+}

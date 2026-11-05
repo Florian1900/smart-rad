@@ -1,0 +1,62 @@
+# Prüft jeden Push und Pull Request: Formatierung, Lint, Typen, Tests, Docker-Build und Browser-Test.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Lint, Typen, Tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - name: Formatierung (Prettier)
+        run: npx prettier --check .
+      - name: ESLint
+        run: npx eslint .
+      - name: ShellCheck
+        run: docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:v0.10.0 install.sh update.sh dev.sh
+      - name: Typprüfung
+        run: npx tsc -p tsconfig.json && npx tsc -p tsconfig.web.json
+      - name: Tests
+        run: node --test tests/*.test.js
+        env:
+          LOG_LEVEL: silent
+
+  docker:
+    name: Docker-Image bauen
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t smart-rad:ci .
+      - name: Module im Image laden
+        run: docker run --rm smart-rad:ci node -e "import('/app/src/http.js').then(() => console.log('ok'))"
+
+  browser:
+    name: Browser-Smoke-Test
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.55.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci --no-audit --no-fund
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - run: node tests/browser/smoke.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: tests/browser/screenshots/

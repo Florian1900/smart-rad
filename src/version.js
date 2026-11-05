@@ -1,0 +1,2 @@
+// @ts-check
+export const VERSION = '2.1.0';

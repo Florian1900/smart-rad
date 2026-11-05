@@ -1,0 +1,80 @@
+// @ts-check
+// Ausgelieferte Dateien: feste Liste, kein Verzeichnis-Zugriff. Anmeldeseite öffentlich, Rest hinter der PIN.
+import {join, dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {page, font, redirect} from '../http/respond.js';
+
+const pub = join(dirname(fileURLToPath(import.meta.url)), '../public');
+const HTML = 'text/html; charset=utf-8';
+const JS = 'text/javascript; charset=utf-8';
+const CSS = 'text/css; charset=utf-8';
+
+/** Frontend-ES-Module unter /js/. */
+export const MODULES = [
+  'core',
+  'charts',
+  'ui',
+  'live',
+  'data',
+  'router',
+  'actions',
+  'keys',
+  'overview',
+  'ride',
+  'hud',
+  'training',
+  'cooling',
+  'system',
+];
+
+/** @type {Record<string, import('../http/respond.js').StaticFile>} */
+const files = {
+  '/': {type: HTML, file: join(pub, 'index.html')},
+  '/app.js': {type: JS, file: join(pub, 'app.js')},
+  '/style.css': {type: CSS, file: join(pub, 'style.css')},
+};
+for (const name of MODULES) files[`/js/${name}.js`] = {type: JS, file: join(pub, `js/${name}.js`)};
+
+/** Gemeinsame Module für Server und Browser unter /shared/. */
+export const SHARED = ['zones', 'efforts', 'settings'];
+for (const name of SHARED) files[`/shared/${name}.js`] = {type: JS, file: join(pub, `shared/${name}.js`)};
+
+// Eigene Schrift für das Cockpit (SIL OFL); CSP default-src 'self' erlaubt sie.
+/** @type {Record<string, import('../http/respond.js').StaticFile>} */
+const fonts = {};
+for (const w of [500, 600, 700])
+  fonts[`/fonts/barlow-semi-condensed-${w}.woff2`] = {
+    type: 'font/woff2',
+    file: join(pub, `fonts/barlow-semi-condensed-${w}.woff2`),
+  };
+
+/** @type {Record<string, import('../http/respond.js').StaticFile>} */
+const loginFiles = {
+  '/login': {type: HTML, file: join(pub, 'login.html')},
+  '/login.js': {type: JS, file: join(pub, 'login.js')},
+  '/login.css': {type: CSS, file: join(pub, 'login.css')},
+};
+
+/** @type {import('../http/router.js').Route[]} */
+export const publicRoutes = Object.entries(loginFiles).map(([path, file]) => ({
+  method: 'GET',
+  path,
+  handler: (ctx, req, res) => {
+    if (path === '/login' && ctx.auth.check(req)) return redirect(res, '/');
+    page(res, file);
+  },
+}));
+
+/** @type {import('../http/router.js').Route[]} */
+export const routes = [
+  ...Object.entries(files).map(([path, file]) => ({
+    method: /** @type {const} */ ('GET'),
+    path,
+    handler: (_ctx, _req, res) => page(res, file),
+  })),
+  ...Object.entries(fonts).map(([path, file]) => ({
+    method: /** @type {const} */ ('GET'),
+    path,
+    handler: (_ctx, _req, res) => font(res, file),
+  })),
+];

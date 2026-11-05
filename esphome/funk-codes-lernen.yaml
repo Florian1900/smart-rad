@@ -1,0 +1,38 @@
+# =====================================================================
+# SMART RAD – Funkcodes der Lüfter-Fernbedienung auslesen (einmalig)
+#
+# Ein 433-MHz-Empfänger (z. B. RXB6 oder XY-MK-5V) am ESP32 der Funkstation:
+#   DATA → GPIO27, VCC → 5 V, GND → GND, Antenne 17,3 cm.
+# Flashen, dann im ESPHome-Log jede Taste der Fernbedienung einzeln drücken.
+# Gesucht sind Zeilen wie:
+#   Received RCSwitch Raw: protocol=1 data='000010101100100111011000'
+# Diese Bitfolge kommt als code: in funkstation.yaml. Danach wieder
+# funkstation.yaml flashen. Anleitung: docs/NACHBAU.md, Abschnitt Funkcodes.
+# =====================================================================
+
+esphome:
+  name: smart-rad-fan
+  friendly_name: SMART RAD Funkcodes lernen
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+remote_receiver:
+  pin: GPIO27
+  dump: rc_switch
+  tolerance: 50%
+  filter: 250us
+  idle: 4ms

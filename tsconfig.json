@@ -1,0 +1,18 @@
+{
+  "//": "Server, gemeinsamer Code (src/public/shared) und Skripte: streng geprüft, ohne Browser-Typen.",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2023"],
+    "types": ["node"],
+    "strict": false,
+    "strictNullChecks": true,
+    "skipLibCheck": true
+  },
+  "include": ["src/**/*.js", "src/**/*.d.ts", "scripts/**/*.mjs"],
+  "exclude": ["src/public/app.js", "src/public/login.js", "src/public/js/**"]
+}

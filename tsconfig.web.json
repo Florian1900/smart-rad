@@ -1,0 +1,16 @@
+{
+  "//": "Browser-Oberfläche (src/public): mit DOM-Typen, noch ohne strictNullChecks.",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable", "DOM.AsyncIterable"],
+    "types": [],
+    "strict": false,
+    "skipLibCheck": true
+  },
+  "include": ["src/public/**/*.js"]
+}

@@ -1,0 +1,214 @@
+# =====================================================================
+# SMART RAD – Trainer per Bluetooth (FTMS Indoor Bike Data 0x2AD2, nur lesen)
+#
+# Leistung, Kadenz, Geschwindigkeit. Der ESP32 steuert den Trainer nie, Zwift
+# bleibt frei (WLAN oder Bluetooth). Ein KICKR erlaubt mehrere Bluetooth-
+# Verbindungen; steuern darf nur eine App.
+#
+# Ein Trainer-Slot statt fester MAC: Die Adresse kommt zur Laufzeit über die
+# Text-Entität „Trainer Adresse“ (von SMART RAD gesetzt: AA:BB:CC:DD:EE:FF
+# oder „auto“) und bleibt im Flash. „auto“: stärkster gefundener Trainer.
+# =====================================================================
+
+globals:
+  - id: trainer_addr
+    type: uint64_t
+    restore_value: true
+    initial_value: '0'
+  - id: trainer_auto
+    type: bool
+    restore_value: true
+    initial_value: 'true'
+  - id: kickr_packets
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: kickr_last_packet_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: kickr_packets_published
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+
+esphome:
+  on_boot:
+    priority: -100
+    then:
+      - script.execute: trainer_connect
+
+ble_client:
+  # Platzhalter-Adresse: die echte setzt trainer_connect zur Laufzeit.
+  - mac_address: "00:00:00:00:00:00"
+    id: trainer_ble
+    auto_connect: false
+    on_connect:
+      then:
+        - lambda: |-
+            ESP_LOGI("trainer", "Bluetooth verbunden: %s", smart_rad::mac_str(id(trainer_addr)).c_str());
+            id(kickr_ble_link).publish_state(true);
+    on_disconnect:
+      then:
+        - lambda: |-
+            ESP_LOGW("trainer", "Bluetooth getrennt");
+            id(kickr_ble_link).publish_state(false);
+            id(kickr_power).publish_state(NAN);
+            id(kickr_cadence).publish_state(NAN);
+            id(kickr_speed).publish_state(NAN);
+
+script:
+  # Verbindung (neu) aufbauen: alte trennen, Adresse setzen, verbinden.
+  - id: trainer_connect
+    mode: restart
+    then:
+      - ble_client.disconnect: trainer_ble
+      - if:
+          condition:
+            lambda: 'return id(trainer_addr) != 0;'
+          then:
+            - lambda: 'id(trainer_ble).set_address(id(trainer_addr));'
+            - ble_client.connect: trainer_ble
+
+text:
+  - platform: template
+    id: trainer_address_text
+    name: "Trainer Adresse"
+    icon: mdi:bike
+    mode: text
+    optimistic: true
+    max_length: 17
+    entity_category: config
+    on_value:
+      then:
+        - lambda: |-
+            if (x == "auto") {
+              id(trainer_auto) = true;
+              id(trainer_addr) = 0;
+              ESP_LOGI("trainer", "Auswahl: automatisch");
+              return;
+            }
+            const uint64_t mac = smart_rad::parse_mac(x);
+            if (mac == 0) {
+              ESP_LOGW("trainer", "Ungültige Adresse: '%s' (erwartet AA:BB:CC:DD:EE:FF oder auto)", x.c_str());
+              return;
+            }
+            id(trainer_auto) = false;
+            id(trainer_addr) = mac;
+            ESP_LOGI("trainer", "Auswahl: fest %s", x.c_str());
+        - script.execute: trainer_connect
+
+interval:
+  # Nicht verbunden? Im Modus „auto“ den stärksten Trainer wählen, dann (erneut) verbinden.
+  - interval: 10s
+    then:
+      - lambda: |-
+          if (id(trainer_ble).connected()) return;
+          if (id(trainer_auto)) {
+            const uint64_t best = smart_rad::strongest('t');
+            if (best != 0) id(trainer_addr) = best;
+          }
+          if (id(trainer_addr) != 0) id(trainer_connect).execute();
+  - interval: 2s
+    then:
+      - lambda: |-
+          // Lebenszeichen nur bei neuen Paketen senden.
+          if (id(kickr_packets) != id(kickr_packets_published)) {
+            id(kickr_packets_published) = id(kickr_packets);
+            id(kickr_packets_sensor).publish_state(id(kickr_packets));
+          }
+          // Seit 5 s nichts gekommen: keine alten Werte stehen lassen.
+          const bool stale = id(kickr_last_packet_ms) == 0 || millis() - id(kickr_last_packet_ms) > 5000;
+          if (stale && !std::isnan(id(kickr_power).state)) {
+            id(kickr_power).publish_state(NAN);
+            id(kickr_cadence).publish_state(NAN);
+            id(kickr_speed).publish_state(NAN);
+          }
+
+sensor:
+  # Rohdaten: FTMS Indoor Bike Data (Bluetooth SIG Fitness Machine Service 1.0, 4.9).
+  # Ein Paket kann Felder auslassen (Flag-Bits); nur vorhandene Felder werden gemeldet.
+  - platform: ble_client
+    type: characteristic
+    ble_client_id: trainer_ble
+    id: kickr_ftms_raw
+    internal: true
+    service_uuid: '1826'
+    characteristic_uuid: '2ad2'
+    notify: true
+    update_interval: never
+    lambda: |-
+      const size_t n = x.size();
+      if (n < 2) return NAN;
+      const uint16_t flags = x[0] | (x[1] << 8);
+      size_t i = 2;
+      float speed = NAN, cadence = NAN, power = NAN;
+      // Bit 0 "More Data" = 0 -> Momentangeschwindigkeit vorhanden (uint16, 0,01 km/h)
+      if (!(flags & 0x0001)) { if (i + 2 > n) return NAN; speed = (x[i] | (x[i + 1] << 8)) / 100.0f; i += 2; }
+      if (flags & 0x0002) i += 2;  // Durchschnittsgeschwindigkeit
+      if (flags & 0x0004) { if (i + 2 > n) return NAN; cadence = (x[i] | (x[i + 1] << 8)) / 2.0f; i += 2; }
+      if (flags & 0x0008) i += 2;  // Durchschnittskadenz
+      if (flags & 0x0010) i += 3;  // Gesamtstrecke (uint24)
+      if (flags & 0x0020) i += 2;  // Widerstandsstufe
+      if (flags & 0x0040) { if (i + 2 > n) return NAN; power = (int16_t) (x[i] | (x[i + 1] << 8)); i += 2; }
+      id(kickr_packets) += 1;
+      id(kickr_last_packet_ms) = millis();
+      if (!std::isnan(speed)) id(kickr_speed).publish_state(speed);
+      if (!std::isnan(cadence)) id(kickr_cadence).publish_state(cadence);
+      if (!std::isnan(power)) id(kickr_power).publish_state(power < 0 ? 0 : power);
+      return power;
+
+  # Werte höchstens 1x pro Sekunde (SMART RAD rechnet mit 1-Hz-Werten).
+  - platform: template
+    id: kickr_power
+    name: "KICKR BLE Leistung"
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+    filters:
+      - throttle: 1s
+  - platform: template
+    id: kickr_cadence
+    name: "KICKR BLE Kadenz"
+    unit_of_measurement: "rpm"
+    icon: "mdi:rotate-right"
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+    filters:
+      - throttle: 1s
+  - platform: template
+    id: kickr_speed
+    name: "KICKR BLE Geschwindigkeit"
+    unit_of_measurement: "km/h"
+    device_class: speed
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: never
+    filters:
+      - throttle: 1s
+
+  # Lebenszeichen: zählt empfangene Pakete. Ändert sich nur, solange Daten fließen.
+  - platform: template
+    id: kickr_packets_sensor
+    name: "KICKR BLE Pakete"
+    icon: "mdi:heart-pulse"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: never
+
+  - platform: ble_client
+    type: rssi
+    ble_client_id: trainer_ble
+    name: "KICKR BLE Signal"
+    entity_category: diagnostic
+    update_interval: 30s
+
+binary_sensor:
+  - platform: template
+    id: kickr_ble_link
+    name: "KICKR BLE verbunden"
+    device_class: connectivity
+    entity_category: diagnostic

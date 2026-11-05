@@ -1,0 +1,101 @@
+{
+  "//": "SMART RAD – Beispielkonfiguration. Als data/config.json speichern und anpassen. Alle Felder sind optional: Fehlt eins, gilt der hier gezeigte Standard. Schlüssel, die mit // beginnen, sind Kommentare. Umgebungsvariablen aus .env (z. B. SENSOR_URL) haben Vorrang vor dieser Datei.",
+
+  "server": {
+    "// port": "Port im Container (1024–65535). Standard 3000.",
+    "port": 3000,
+    "// bind": "Adresse, an die der Server bindet. Mit network_mode: host die LAN-Adresse des Servers, sonst 0.0.0.0 im Container. Umgebungsvariable: SMART_RAD_BIND.",
+    "bind": "0.0.0.0",
+    "// publicOrigin": "Nur hinter einem Reverse-Proxy mit eigener Adresse nötig, z. B. https://rad.example.org. Sonst null.",
+    "publicOrigin": null,
+    "// cookieSecure": "true, wenn SMART RAD nur über HTTPS erreichbar ist (Sitzungs-Cookie mit Secure).",
+    "cookieSecure": false
+  },
+
+  "sensor": {
+    "// host": "ESPHome-Name der Sensorstation (esphome: name: im YAML). SMART RAD findet sie damit per mDNS – auch nach einem Wechsel der IP.",
+    "host": "smart-rad-sensor",
+    "// url": "Nur falls mDNS in deinem Netz nicht geht: feste Adresse, z. B. http://192.168.1.50. Umgebungsvariable: SENSOR_URL.",
+    "url": null,
+    "// entities": "Nur nötig, wenn deine ESPHome-Entitäten anders heißen als im mitgelieferten esphome/sensorstation.yaml. null = Standardname.",
+    "entities": {
+      "power": null,
+      "cadence": null,
+      "speed": null,
+      "packets": null,
+      "bleLink": null,
+      "bleRssi": null,
+      "heartRate": null,
+      "pulsePresent": null,
+      "activeCoros": null,
+      "temperature": null,
+      "humidity": null,
+      "sensorWifi": null,
+      "sensorUptime": null,
+      "sensorHeap": null,
+      "nearby": null,
+      "hrAddress": null,
+      "trainerAddress": null
+    }
+  },
+
+  "fan": {
+    "// host": "ESPHome-Name der Funkstation (ESP32 mit 433-MHz-Sender) für die Suche per mDNS.",
+    "host": "smart-rad-fan",
+    "// url": "Nur falls mDNS nicht geht: feste Adresse. Umgebungsvariable: FAN_URL.",
+    "url": null,
+    "// levels": "Lüfterstufen von der schwächsten zur stärksten (1–8). label: Name in der Oberfläche. button: Name der Taste (button) im ESPHome-YAML der Funkstation.",
+    "levels": [
+      {"label": "Stufe I", "button": "Stufe I"},
+      {"label": "Stufe II", "button": "Stufe II"},
+      {"label": "Stufe III", "button": "Stufe III"}
+    ],
+    "// powerButton": "ESPHome-Taste für Ein/Aus. Wird nur manuell und mit Bestätigung gesendet, nie von der Automatik. null = keine Power-Taste.",
+    "powerButton": "Power umschalten",
+    "// entities": "Diagnosewerte der Funkstation; null = Standardname.",
+    "entities": {
+      "fanWifi": null,
+      "fanUptime": null
+    }
+  },
+
+  "devices": {
+    "// ": "Welche Geräte es gibt und wie sie in der Oberfläche heißen. enabled: false blendet ein Gerät aus – kein Fehler, kein Hinweis.",
+    "trainer": {"enabled": true, "name": "Smart-Trainer"},
+    "heartRate": {"enabled": true, "name": "Pulsgurt"},
+    "room": {"enabled": true, "name": "Raumsensor"},
+    "fan": {"enabled": true, "name": "Lüfter"}
+  },
+
+  "rule": {
+    "// signals": "Eingänge der Lüfterautomatik: power (Regelwatt), hr (Puls), temp (Raumtemperatur). null = alle vorhandenen Geräte. Schwellen je Stufe stellst du in der Oberfläche unter Kühlung ein.",
+    "signals": null
+  },
+
+  "esp": {
+    "// user": "Benutzername des ESPHome-Webservers (beide ESP32). Das Passwort steht in secrets/esp_password.",
+    "user": "smart-rad",
+    "// watchdogSeconds": "Kommt so lange gar nichts vom ESP (auch kein Ping), gilt die Verbindung als tot und wird neu aufgebaut (5–120).",
+    "watchdogSeconds": 25
+  },
+
+  "backup": {
+    "// time": "Uhrzeit der nächtlichen Sicherung der Trainingsdatenbank (lokale Zeit). Läuft nie während einer Aufzeichnung.",
+    "time": "03:30",
+    "// keepDays": "So viele Tage werden Sicherungen aufbewahrt (1–365).",
+    "keepDays": 14
+  },
+
+  "paths": {
+    "// ": "Dateipfade im Container. Normalerweise nicht ändern.",
+    "db": "/app/data/workouts.sqlite",
+    "control": "/app/data/control.json",
+    "sessions": "/app/data/sessions.json",
+    "pinHash": "/run/secrets/pin_hash",
+    "espPassword": "/run/secrets/esp_password",
+    "// backups": "null = Ordner backups neben der Datenbank.",
+    "backups": null,
+    "// discovery": "Zuletzt per mDNS gefundene Adressen (Rückfall, falls die Suche einmal nicht antwortet). null = neben der Datenbank.",
+    "discovery": null
+  }
+}

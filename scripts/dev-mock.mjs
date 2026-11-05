@@ -1,0 +1,147 @@
+#!/usr/bin/env node
+// @ts-check
+// DEVELOPMENT ONLY - never deploy. Runs the real SMART RAD server (src/server.js) against two
+// simulated ESP32s (Sensorstation + Funkstation, ESPHome web_server with Digest auth).
+//
+//   node scripts/dev-mock.mjs                 -> http://127.0.0.1:3100  (PIN 135790)
+//   Scenarios while running:  http://127.0.0.1:3101/mock?kickr=off|on&pulse=off|on&sensor=drop&fan=drop|silent|on&ride=off|on
+import http from 'node:http';
+import {mkdtempSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {FakeEsphome} from './fake-esphome.mjs';
+import {hashPin} from '../src/auth.js';
+import {FAN_BUTTONS} from '../src/devices.js';
+
+const PIN = process.env.SMART_RAD_DEV_PIN ?? '135790';
+const PORT = Number(process.env.PORT ?? 3100);
+const dir = mkdtempSync(join(tmpdir(), 'smart-rad-dev-'));
+writeFileSync(join(dir, 'pin_hash'), hashPin(PIN));
+writeFileSync(join(dir, 'esp_password'), 'dev-esp');
+// Gerätenamen wie in der Hütte des Entwicklers; zeigt nebenbei, wie config.json Namen setzt.
+// MOCK_CONFIG (JSON) ergänzt oder ersetzt Teile, z. B. andere Lüfterstufen oder fehlende Geräte.
+const extra = JSON.parse(process.env.MOCK_CONFIG || '{}');
+const config = {
+  ...extra,
+  devices: {
+    trainer: {name: 'KICKR CORE 2', ...extra.devices?.trainer},
+    heartRate: {name: 'COROS', ...extra.devices?.heartRate},
+    room: {name: 'SHT31', ...extra.devices?.room},
+    fan: {name: 'Vacmaster', ...extra.devices?.fan},
+  },
+};
+writeFileSync(join(dir, 'config.json'), JSON.stringify(config));
+/** @type {{label: string, button: string}[] | undefined} */
+const levels = config.fan?.levels;
+const buttons = levels
+  ? [...levels.map(l => l.button), config.fan?.powerButton].filter(Boolean)
+  : Object.values(FAN_BUTTONS);
+
+const sensor = new FakeEsphome({
+  auth: 'digest',
+  password: 'dev-esp',
+  texts: ['Puls Adresse', 'Trainer Adresse'],
+});
+const fan = new FakeEsphome({auth: 'digest', password: 'dev-esp', buttons});
+const sim = {
+  t0: Date.now(),
+  ride: true,
+  kickr: true,
+  pulse: true,
+  hr: 105,
+  temp: 21.2,
+  packets: 0,
+  uptime: 0,
+};
+const target = sec => {
+  const s = sec % 3000;
+  if (s < 480) return 140 + (s / 480) * 50;
+  if (s < 480 + 5 * 420) return (s - 480) % 420 < 240 ? 310 : 150;
+  return 205;
+};
+const level = () => {
+  const i = (levels?.map(l => l.button) ?? ['Stufe I', 'Stufe II', 'Stufe III']).indexOf(
+    fan.presses.at(-1) ?? '',
+  );
+  return Math.min(3, i + 1);
+};
+
+setInterval(() => {
+  const sec = (Date.now() - sim.t0) / 1000,
+    riding = sim.ride && sim.kickr;
+  const p = riding ? Math.max(0, Math.round(target(sec) + (Math.random() - 0.5) * 36)) : 0;
+  sim.hr += ((riding ? 95 + p * 0.22 : 72) - sim.hr) / 25;
+  sim.temp = Math.min(
+    26.5,
+    Math.max(19, sim.temp + (riding ? 0.0012 : -0.0005) - [0, 0.0004, 0.0009, 0.0016][level()]),
+  );
+  sim.uptime++;
+  if (sim.kickr) {
+    sensor.publish('sensor', 'KICKR BLE Leistung', p, 'W');
+    sensor.publish('sensor', 'KICKR BLE Kadenz', p > 0 ? Math.round(84 + Math.random() * 10) : 0, 'rpm');
+    sensor.publish('sensor', 'KICKR BLE Geschwindigkeit', p > 0 ? +(17 + p * 0.06).toFixed(1) : 0, 'km/h');
+    if (sim.uptime % 2 === 0) sensor.publish('sensor', 'KICKR BLE Pakete', (sim.packets += 8));
+  }
+  sensor.publish('binary_sensor', 'KICKR BLE verbunden', sim.kickr);
+  if (sim.uptime % 2 === 0) {
+    const hr = sim.pulse ? Math.round(sim.hr) : null;
+    sensor.publish('sensor', 'SMART RAD Puls', hr, 'bpm');
+    sensor.publish('binary_sensor', 'SMART RAD Pulssignal', hr !== null);
+    sensor.publish('text_sensor', 'Aktiver Pulsgurt', hr !== null ? 'COROS HRM 4F1A' : 'Keiner');
+  }
+  if (sim.uptime % 5 === 0 || sim.uptime === 1) {
+    sensor.publish('sensor', 'Hüttentemperatur', +sim.temp.toFixed(1), '°C');
+    sensor.publish('sensor', 'Luftfeuchtigkeit', 48, '%');
+  }
+  if (sim.uptime % 5 === 0) {
+    // Gerätesuche der Sensorstation: zwei Pulsgurte und ein Trainer in Reichweite.
+    const jitter = () => Math.round((Math.random() - 0.5) * 6);
+    sensor.publish(
+      'text_sensor',
+      'BLE Geräte in der Nähe',
+      JSON.stringify([
+        {k: 'h', m: 'C4:2A:11:00:00:01', n: 'COROS HRM 4F1A', r: -58 + jitter(), a: 1},
+        {k: 'h', m: 'C4:2A:11:00:00:02', n: 'COROS HRM 77B0', r: -79 + jitter(), a: 2},
+        {k: 't', m: 'C0:FF:EE:00:00:10', n: 'KICKR CORE 2 1A2B', r: -64 + jitter(), a: 0},
+      ]),
+    );
+  }
+  if (sim.uptime === 1) for (const [name, value] of sensor.texts) sensor.publish('text', name, value);
+  if (sim.uptime % 30 === 1) {
+    sensor.publish('sensor', 'WLAN Signal', -63, 'dBm');
+    sensor.publish('sensor', 'Laufzeit', sim.uptime, 's');
+    sensor.publish('sensor', 'Freier Speicher', 61234, 'B');
+    sensor.publish('sensor', 'KICKR BLE Signal', -71, 'dBm');
+    fan.publish('sensor', 'Funkstation WLAN Signal', -58, 'dBm');
+    fan.publish('sensor', 'Funkstation Laufzeit', sim.uptime, 's');
+  }
+}, 1000);
+
+const [sensorUrl, fanUrl] = [await sensor.listen(), await fan.listen()];
+http
+  .createServer((req, res) => {
+    const q = new URL(req.url ?? '/', 'http://x').searchParams;
+    for (const k of ['kickr', 'pulse', 'ride']) if (q.has(k)) sim[k] = q.get(k) !== 'off';
+    if (q.get('sensor') === 'drop') sensor.drop();
+    if (q.get('fan') === 'drop') fan.drop();
+    if (q.has('fan')) fan.silent = q.get('fan') === 'silent';
+    res.writeHead(200, {'Content-Type': 'application/json'});
+    res.end(JSON.stringify({...sim, presses: fan.presses}));
+  })
+  .listen(PORT + 1, process.env.MOCK_BIND ?? '127.0.0.1');
+
+Object.assign(process.env, {
+  PORT: String(PORT),
+  SENSOR_URL: sensorUrl,
+  FAN_URL: fanUrl,
+  ESP_PASSWORD_FILE: join(dir, 'esp_password'),
+  PIN_HASH_FILE: join(dir, 'pin_hash'),
+  DB_FILE: join(dir, 'workouts.sqlite'),
+  CONTROL_FILE: join(dir, 'control.json'),
+  SESSION_FILE: join(dir, 'sessions.json'),
+  CONFIG_FILE: join(dir, 'config.json'), // nie die echte data/config.json des Repos lesen
+});
+console.log(
+  `DEV-MOCK: http://127.0.0.1:${PORT}  PIN ${PIN}  ·  Szenarien: http://127.0.0.1:${PORT + 1}/mock?kickr=off`,
+);
+await import('../src/server.js');

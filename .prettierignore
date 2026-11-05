@@ -1,0 +1,9 @@
+node_modules/
+data/
+secrets/
+package-lock.json
+src/public/fonts/
+# ESPHome-Dateien werden nicht automatisch umformatiert (eigene Konventionen).
+esphome/
+# Vom Vertragstest erzeugt (UPDATE_CONTRACT=1).
+tests/fixtures/

@@ -1,0 +1,1232 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#0C1116" />
+    <meta name="color-scheme" content="dark" />
+    <title>SMART RAD</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230C1116'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2396A4AC' stroke-width='2.4' opacity='.5'/%3E%3Cpath d='M16 6a10 10 0 0 1 9.7 7.6' fill='none' stroke='%23C9F66F' stroke-width='3.4' stroke-linecap='round'/%3E%3Cpath d='M16 16l5.6-5' stroke='%23F1F4F3' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body class="mode-standard">
+    <svg class="sprite" aria-hidden="true" focusable="false">
+      <symbol id="i-overview" viewBox="0 0 24 24">
+        <rect x="3.5" y="3.5" width="7" height="9" rx="1.5" />
+        <rect x="13.5" y="3.5" width="7" height="5" rx="1.5" />
+        <rect x="13.5" y="11.5" width="7" height="9" rx="1.5" />
+        <rect x="3.5" y="15.5" width="7" height="5" rx="1.5" />
+      </symbol>
+      <symbol id="i-ride" viewBox="0 0 24 24"><path d="M3 12h3.5l2.5-6 4 12 2.5-6H21" /></symbol>
+      <symbol id="i-training" viewBox="0 0 24 24"><path d="M4 20h16M7 16v-5M12 16V6M17 16v-8" /></symbol>
+      <symbol id="i-cooling" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="1.8" />
+        <path
+          d="M12 10.2C11 6.5 12.5 3.5 15 3.8c2.6.3 2.2 4.4-1.3 6.9M13.6 12.9c3.7 1.1 5.6 3.8 4.2 5.9-1.5 2.2-5.1.3-5.8-3.9M10.5 12.8c-2.7 2.8-6 3.2-7 .9-1-2.4 2.6-4.3 6.6-3"
+        />
+      </symbol>
+      <symbol id="i-system" viewBox="0 0 24 24">
+        <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+        <circle cx="15" cy="7" r="2" />
+        <circle cx="9" cy="17" r="2" />
+      </symbol>
+      <symbol id="i-race" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></symbol>
+      <symbol id="i-tv" viewBox="0 0 24 24">
+        <rect x="3" y="4.5" width="18" height="12" rx="2" />
+        <path d="M8.5 20h7M12 16.5V20" />
+      </symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24">
+        <rect x="5" y="10.5" width="14" height="10" rx="2" />
+        <path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3" />
+      </symbol>
+      <symbol id="i-flag" viewBox="0 0 24 24"><path d="M6 21V4M6 4.5h10.5l-2 4 2 4H6" /></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" /></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" /></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24">
+        <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" />
+      </symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5" /></symbol>
+      <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3.5v8M7 6.5a7.5 7.5 0 1 0 10 0" /></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24">
+        <path d="M12 4 2.8 19.5h18.4z" />
+        <path d="M12 10v4.2M12 17v.01" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5 9.5 17 19 7.5" /></symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4.5L19.5 9 15 4.5 4 15.5z" /></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13" /></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <circle cx="11" cy="11" r="6.5" />
+        <path d="M16 16l4.5 4.5" />
+      </symbol>
+      <symbol id="i-exit" viewBox="0 0 24 24">
+        <path d="M10 4H5.5A1.5 1.5 0 0 0 4 5.5v13A1.5 1.5 0 0 0 5.5 20H10M15 8l4 4-4 4M19 12H9.5" />
+      </symbol>
+      <symbol id="i-keyboard" viewBox="0 0 24 24">
+        <rect x="2.5" y="6" width="19" height="12" rx="2" />
+        <path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M7 14h10" />
+      </symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M9.5 5.5 16 12l-6.5 6.5" /></symbol>
+    </svg>
+
+    <a class="skip-link" href="#main">Zum Inhalt springen</a>
+
+    <div class="shell">
+      <aside class="rail" aria-label="Hauptnavigation">
+        <a class="brand" href="#/overview" aria-label="SMART RAD Übersicht">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <circle class="brand-ring" cx="16" cy="16" r="11" />
+            <path class="brand-arc" d="M16 5a11 11 0 0 1 10.7 8.4" />
+            <path class="brand-needle" d="M16 16l6.2-5.6" />
+            <circle class="brand-hub" cx="16" cy="16" r="2.1" />
+          </svg>
+          <span class="brand-text"
+            ><span class="brand-name">SMART RAD</span><span class="brand-sub">Performance System</span></span
+          >
+        </a>
+        <nav class="nav">
+          <a class="nav-item" href="#/overview" data-nav="overview"
+            ><svg class="icon"><use href="#i-overview" /></svg><span>Übersicht</span><kbd>1</kbd></a
+          >
+          <a class="nav-item" href="#/ride" data-nav="ride"
+            ><svg class="icon"><use href="#i-ride" /></svg><span>Fahrt</span
+            ><span class="nav-rec" data-rec-dot hidden aria-label="Aufzeichnung läuft"></span><kbd>2</kbd></a
+          >
+          <a class="nav-item" href="#/training" data-nav="training"
+            ><svg class="icon"><use href="#i-training" /></svg><span>Training</span><kbd>3</kbd></a
+          >
+          <a class="nav-item" href="#/cooling" data-nav="cooling"
+            ><svg class="icon"><use href="#i-cooling" /></svg><span>Kühlung</span><kbd>4</kbd></a
+          >
+          <a class="nav-item" href="#/system" data-nav="system"
+            ><svg class="icon"><use href="#i-system" /></svg><span>System</span><kbd>5</kbd></a
+          >
+        </nav>
+        <div class="rail-foot">
+          <div class="rail-modes">
+            <a class="nav-item nav-mode" href="#/race"
+              ><svg class="icon"><use href="#i-race" /></svg><span>Race-Modus</span><kbd>F</kbd></a
+            >
+            <a class="nav-item nav-mode" href="#/tv"
+              ><svg class="icon"><use href="#i-tv" /></svg><span>TV-Modus</span><kbd>T</kbd></a
+            >
+          </div>
+          <div class="link-status" data-link-status data-tone="idle">
+            <span class="dot" aria-hidden="true"></span>
+            <span class="link-text"
+              ><span data-link-text>Verbinde …</span><span class="link-sub num" data-link-sub></span
+            ></span>
+          </div>
+          <button type="button" class="nav-item nav-lock" data-cmd="lock">
+            <svg class="icon"><use href="#i-lock" /></svg><span>Sperren</span>
+          </button>
+        </div>
+      </aside>
+
+      <div class="main-col">
+        <header class="appbar">
+          <a class="appbar-brand" href="#/overview" aria-label="SMART RAD Übersicht">
+            <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+              <circle class="brand-ring" cx="16" cy="16" r="11" />
+              <path class="brand-arc" d="M16 5a11 11 0 0 1 10.7 8.4" />
+              <path class="brand-needle" d="M16 16l6.2-5.6" />
+              <circle class="brand-hub" cx="16" cy="16" r="2.1" />
+            </svg>
+            <span class="brand-name">SMART RAD</span>
+          </a>
+          <a class="rec-chip" href="#/ride" data-rec-chip hidden
+            ><span class="rec-indicator" aria-hidden="true"></span><span>Aufzeichnung</span
+            ><span class="num" data-bind="recordTime">—</span></a
+          >
+          <button type="button" class="issue-chip" data-issue-chip hidden></button>
+          <span class="appbar-spacer"></span>
+          <span class="appbar-clock num" data-bind="clock" aria-hidden="true">—</span>
+        </header>
+
+        <main id="main" tabindex="-1">
+          <!-- ======================= Übersicht ======================= -->
+          <section class="view" id="view-overview" data-view="overview" aria-labelledby="h-overview" hidden>
+            <header class="view-head">
+              <div class="view-title">
+                <h1 id="h-overview">Übersicht</h1>
+                <p class="view-sub" data-bind="dateLine">—</p>
+              </div>
+            </header>
+            <div class="issues" data-issues hidden></div>
+
+            <section class="hero-status" data-hero aria-label="Trainingsstatus">
+              <div class="hero-main">
+                <p class="hero-kicker">
+                  <span class="rec-indicator" aria-hidden="true"></span
+                  ><span data-bind="sessionLabel">Bereit</span>
+                </p>
+                <p class="hero-line" data-bind="heroLine">Bereit für die nächste Einheit</p>
+                <div class="hero-actions">
+                  <form class="start-form" data-start-form>
+                    <label class="sr-only" for="ovTitle">Titel der Einheit</label>
+                    <input
+                      class="input"
+                      id="ovTitle"
+                      name="title"
+                      maxlength="80"
+                      value="Indoor Cycling"
+                      autocomplete="off"
+                    />
+                    <button class="btn btn-primary" type="submit">
+                      <svg class="icon solid"><use href="#i-play" /></svg>Training starten
+                    </button>
+                  </form>
+                  <a class="btn btn-secondary" href="#/ride" data-when-rec
+                    >Zur Live-Ansicht<svg class="icon"><use href="#i-chevron" /></svg
+                  ></a>
+                </div>
+                <p class="feedback" data-feedback="session" role="status" aria-live="polite"></p>
+              </div>
+              <dl class="hero-live">
+                <div data-metric="power">
+                  <dt>Leistung</dt>
+                  <dd><span class="num" data-bind="power">—</span><small>W</small></dd>
+                  <dd class="state-line" data-tag="power"></dd>
+                </div>
+                <div data-metric="heartRate">
+                  <dt>Puls</dt>
+                  <dd><span class="num" data-bind="heartRate">—</span><small>bpm</small></dd>
+                  <dd class="state-line" data-tag="heartRate"></dd>
+                </div>
+                <div data-metric="cadence">
+                  <dt>Kadenz</dt>
+                  <dd><span class="num" data-bind="cadence">—</span><small>rpm</small></dd>
+                  <dd class="state-line" data-tag="cadence"></dd>
+                </div>
+                <div data-metric="temperature">
+                  <dt>Raum</dt>
+                  <dd><span class="num" data-bind="temperature">—</span><small>°C</small></dd>
+                  <dd class="state-line" data-tag="temperature"></dd>
+                </div>
+              </dl>
+            </section>
+
+            <section class="panel panel-flush" aria-labelledby="h-ov-devices">
+              <header class="panel-head">
+                <h2 id="h-ov-devices">Geräte</h2>
+                <a class="link" href="#/system">Diagnose</a>
+              </header>
+              <ul class="device-strip" data-devices></ul>
+            </section>
+
+            <div class="ov-grid">
+              <section class="panel" aria-labelledby="h-ov-last">
+                <header class="panel-head">
+                  <h2 id="h-ov-last">Letzte Einheit</h2>
+                  <a class="link" href="#/training">Alle Einheiten</a>
+                </header>
+                <div id="ovLast" class="ov-last"><p class="empty">Noch keine Einheit gespeichert.</p></div>
+              </section>
+              <section class="panel" aria-labelledby="h-ov-volume">
+                <header class="panel-head">
+                  <h2 id="h-ov-volume">Umfang</h2>
+                  <span class="panel-meta">Stunden pro Woche</span>
+                </header>
+                <dl class="kpis kpis-compact" id="ovVolume"></dl>
+                <div class="bars-host" id="ovBars"></div>
+              </section>
+              <section class="panel" aria-labelledby="h-ov-perf">
+                <header class="panel-head">
+                  <h2 id="h-ov-perf">Leistungsprofil</h2>
+                  <span class="panel-meta">letzte 90 Tage</span>
+                </header>
+                <dl class="kpis kpis-compact" id="ovProfile"></dl>
+                <div id="ovBests" class="bests"></div>
+              </section>
+              <section class="panel" aria-labelledby="h-ov-cool">
+                <header class="panel-head">
+                  <h2 id="h-ov-cool">Kühlung</h2>
+                  <a class="link" href="#/cooling">Steuerung</a>
+                </header>
+                <dl class="facts" id="ovCooling"></dl>
+              </section>
+            </div>
+          </section>
+
+          <!-- ======================= Fahrt ======================= -->
+          <section class="view" id="view-ride" data-view="ride" aria-labelledby="h-ride" hidden>
+            <header class="view-head">
+              <div class="view-title">
+                <h1 id="h-ride">Fahrt</h1>
+                <p class="view-sub" data-ride-sub>Live vom Trainer · große Wattzahl ungefiltert</p>
+              </div>
+              <div class="view-tools">
+                <a class="btn btn-secondary" href="#/race"
+                  ><svg class="icon"><use href="#i-race" /></svg>Race-Modus</a
+                >
+                <a class="btn btn-secondary" href="#/tv"
+                  ><svg class="icon"><use href="#i-tv" /></svg>TV-Modus</a
+                >
+              </div>
+            </header>
+            <div class="issues" data-issues hidden></div>
+
+            <section class="session" data-session aria-label="Aufzeichnung">
+              <div class="session-status">
+                <span class="rec-indicator" aria-hidden="true"></span>
+                <div>
+                  <p class="session-label" data-bind="sessionLabel">Bereit</p>
+                  <p class="session-sub" data-bind="sessionSub">Aufzeichnung startet erst auf Knopfdruck</p>
+                </div>
+              </div>
+              <dl class="session-clock">
+                <div>
+                  <dt>Trainingszeit</dt>
+                  <dd class="num" data-bind="recordTime">—</dd>
+                </div>
+                <div>
+                  <dt>Runde</dt>
+                  <dd class="num" data-bind="lapNumber">—</dd>
+                </div>
+                <div>
+                  <dt>Rundenzeit</dt>
+                  <dd class="num" data-bind="lapTime">—</dd>
+                </div>
+              </dl>
+              <div class="session-controls">
+                <form class="start-form" data-start-form>
+                  <label class="sr-only" for="rideTitle">Titel der Einheit</label>
+                  <input
+                    class="input"
+                    id="rideTitle"
+                    name="title"
+                    maxlength="80"
+                    value="Indoor Cycling"
+                    autocomplete="off"
+                  />
+                  <button class="btn btn-primary btn-lg" type="submit">
+                    <svg class="icon solid"><use href="#i-play" /></svg>Training starten
+                  </button>
+                </form>
+                <div class="rec-actions" data-rec-actions hidden>
+                  <button type="button" class="btn btn-strong btn-lg" data-cmd="lap">
+                    <svg class="icon"><use href="#i-flag" /></svg>Neue Runde<kbd>L</kbd>
+                  </button>
+                  <button type="button" class="btn btn-danger btn-lg" data-cmd="stop">
+                    <svg class="icon solid"><use href="#i-stop" /></svg>Beenden
+                  </button>
+                </div>
+              </div>
+              <p class="feedback" data-feedback="session" role="status" aria-live="polite"></p>
+            </section>
+
+            <div class="instrument">
+              <section class="inst-power" data-metric="power" aria-label="Leistung">
+                <header class="inst-head">
+                  <span class="inst-label">Leistung</span><span class="state-tag" data-tag="power"></span>
+                </header>
+                <div class="readout readout-xl">
+                  <span class="readout-value num" data-bind="power">—</span
+                  ><span class="readout-unit">W</span>
+                </div>
+                <div class="intensity" data-intensity></div>
+                <dl class="inst-sub">
+                  <div>
+                    <dt>Zone</dt>
+                    <dd><span class="zone-tag" data-zone-tag>—</span></dd>
+                  </div>
+                  <div>
+                    <dt>FTP-Anteil</dt>
+                    <dd><span class="num" data-bind="pctFtp">—</span><small>%</small></dd>
+                  </div>
+                  <div>
+                    <dt>Watt pro kg</dt>
+                    <dd><span class="num" data-bind="wkg">—</span><small>W/kg</small></dd>
+                  </div>
+                </dl>
+                <dl class="inst-avgs">
+                  <div data-metric="avg3">
+                    <dt>3 s Ø</dt>
+                    <dd><span class="num" data-bind="avg3">—</span><small>W</small></dd>
+                  </div>
+                  <div data-metric="avg15">
+                    <dt>15 s Ø</dt>
+                    <dd><span class="num" data-bind="avg15">—</span><small>W</small></dd>
+                  </div>
+                  <div data-metric="avg30">
+                    <dt>30 s Ø</dt>
+                    <dd><span class="num" data-bind="avg30">—</span><small>W</small></dd>
+                  </div>
+                </dl>
+              </section>
+              <section class="inst-cell" data-metric="heartRate" aria-label="Puls">
+                <header class="inst-head">
+                  <span class="inst-label"><i class="key key-hr" aria-hidden="true"></i>Puls</span
+                  ><span class="state-tag" data-tag="heartRate"></span>
+                </header>
+                <div class="readout readout-lg">
+                  <span class="readout-value num" data-bind="heartRate">—</span
+                  ><span class="readout-unit">bpm</span>
+                </div>
+                <dl class="inst-sub inst-sub-hr">
+                  <div>
+                    <dt>HF-Zone</dt>
+                    <dd><span class="num" data-bind="hrZone">—</span></dd>
+                  </div>
+                  <div>
+                    <dt>HFmax-Anteil</dt>
+                    <dd><span class="num" data-bind="pctHrMax">—</span><small>%</small></dd>
+                  </div>
+                </dl>
+              </section>
+              <section class="inst-cell" data-metric="cadence" aria-label="Kadenz">
+                <header class="inst-head">
+                  <span class="inst-label"><i class="key key-cad" aria-hidden="true"></i>Kadenz</span
+                  ><span class="state-tag" data-tag="cadence"></span>
+                </header>
+                <div class="readout readout-lg">
+                  <span class="readout-value num" data-bind="cadence">—</span
+                  ><span class="readout-unit">rpm</span>
+                </div>
+              </section>
+              <section
+                class="inst-cell inst-cell-minor"
+                data-metric="speed"
+                aria-label="Trainer-Geschwindigkeit"
+              >
+                <header class="inst-head">
+                  <span class="inst-label">Trainer-Speed</span
+                  ><span class="state-tag" data-tag="speed"></span>
+                </header>
+                <div class="readout readout-md">
+                  <span class="readout-value num" data-bind="speed">—</span
+                  ><span class="readout-unit">km/h</span>
+                </div>
+              </section>
+            </div>
+
+            <section class="fields-panel" aria-labelledby="h-fields">
+              <header class="panel-head">
+                <h2 id="h-fields">Datenfelder</h2>
+                <div class="panel-tools">
+                  <div class="seg" role="group" aria-label="Voreinstellung" data-presets></div>
+                  <button type="button" class="btn btn-quiet btn-sm" data-edit-fields aria-pressed="false">
+                    <svg class="icon"><use href="#i-edit" /></svg>Anpassen
+                  </button>
+                </div>
+              </header>
+              <div class="fields" data-fields></div>
+            </section>
+
+            <section class="panel" aria-labelledby="h-live-charts">
+              <header class="panel-head">
+                <h2 id="h-live-charts">Verlauf</h2>
+                <div class="panel-tools">
+                  <div class="seg" role="group" aria-label="Zeitfenster" data-window>
+                    <button type="button" data-min="1" aria-pressed="false">1 min</button>
+                    <button type="button" data-min="5" aria-pressed="true">5 min</button>
+                    <button type="button" data-min="15" aria-pressed="false">15 min</button>
+                  </div>
+                </div>
+              </header>
+              <div class="seg seg-tabs" role="tablist" aria-label="Kanal" data-chart-tabs>
+                <button type="button" role="tab" data-tab="power" aria-selected="true">Leistung</button>
+                <button type="button" role="tab" data-tab="heartRate" aria-selected="false">Puls</button>
+                <button type="button" role="tab" data-tab="cadence" aria-selected="false">Kadenz</button>
+                <button type="button" role="tab" data-tab="temperature" aria-selected="false">Raum</button>
+              </div>
+              <div class="chart-stack" data-live-charts></div>
+              <p class="hint">
+                Gleiche Zeitachse für alle Kanäle. Graue Flächen = keine gültigen Messwerte. Der Verlauf liegt
+                nur im Arbeitsspeicher des Servers (max. 15 Minuten).
+              </p>
+            </section>
+
+            <section class="panel" aria-labelledby="h-ride-env">
+              <header class="panel-head">
+                <h2 id="h-ride-env">Raumklima und Kühlung</h2>
+                <a class="link" href="#/cooling">Steuerung</a>
+              </header>
+              <dl class="facts facts-row" id="rideEnv"></dl>
+            </section>
+          </section>
+
+          <!-- ======================= Training ======================= -->
+          <section class="view" id="view-training" data-view="training" aria-labelledby="h-training" hidden>
+            <div data-sub="library">
+              <header class="view-head">
+                <div class="view-title">
+                  <h1 id="h-training">Training</h1>
+                  <p class="view-sub">Gespeicherte Einheiten und Auswertung</p>
+                </div>
+              </header>
+              <div class="filterbar">
+                <div class="seg" role="group" aria-label="Zeitraum" data-period>
+                  <button type="button" data-days="7" aria-pressed="false">7 Tage</button>
+                  <button type="button" data-days="30" aria-pressed="true">30 Tage</button>
+                  <button type="button" data-days="90" aria-pressed="false">90 Tage</button>
+                  <button type="button" data-days="365" aria-pressed="false">12 Monate</button>
+                </div>
+                <label class="search"
+                  ><svg class="icon"><use href="#i-search" /></svg
+                  ><span class="sr-only">Nach Titel suchen</span
+                  ><input
+                    class="input"
+                    type="search"
+                    id="libSearch"
+                    placeholder="Titel suchen"
+                    autocomplete="off"
+                /></label>
+              </div>
+              <dl class="kpis" id="libKpis"></dl>
+              <div class="lib-grid">
+                <section class="panel" aria-labelledby="h-lib-volume">
+                  <header class="panel-head">
+                    <h2 id="h-lib-volume">Trainingsvolumen</h2>
+                    <div class="seg seg-sm" role="group" aria-label="Messgröße" data-volume-metric>
+                      <button type="button" data-metric-key="hours" aria-pressed="true">Stunden</button>
+                      <button type="button" data-metric-key="kj" aria-pressed="false">kJ</button>
+                      <button type="button" data-metric-key="tss" aria-pressed="false">TSS</button>
+                    </div>
+                  </header>
+                  <div class="bars-host" id="libBars"></div>
+                  <p class="hint" id="libBarsHint"></p>
+                </section>
+                <section class="panel" aria-labelledby="h-lib-zones">
+                  <header class="panel-head"><h2 id="h-lib-zones">Zeit in Leistungszonen</h2></header>
+                  <div id="libZones"></div>
+                </section>
+                <section class="panel" aria-labelledby="h-lib-best">
+                  <header class="panel-head"><h2 id="h-lib-best">Bestwerte im Zeitraum</h2></header>
+                  <div id="libBests" class="bests"></div>
+                </section>
+              </div>
+              <section class="panel panel-flush" aria-labelledby="h-lib-list">
+                <header class="panel-head">
+                  <h2 id="h-lib-list">Einheiten</h2>
+                  <span class="panel-meta" id="libCount"></span>
+                </header>
+                <div class="table-wrap">
+                  <table class="table table-rides">
+                    <thead>
+                      <tr>
+                        <th scope="col">Datum</th>
+                        <th scope="col">Titel</th>
+                        <th scope="col" class="r">Dauer</th>
+                        <th scope="col" class="r">Ø Leistung</th>
+                        <th scope="col" class="r">NP</th>
+                        <th scope="col" class="r">Ø Puls</th>
+                        <th scope="col" class="r">Arbeit</th>
+                        <th scope="col" class="r">TSS</th>
+                        <th scope="col">Zonen</th>
+                      </tr>
+                    </thead>
+                    <tbody id="libRows"></tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+
+            <article data-sub="detail" hidden aria-labelledby="dTitle">
+              <header class="view-head">
+                <div class="view-title">
+                  <a class="back-link" href="#/training"
+                    ><svg class="icon"><use href="#i-back" /></svg>Training</a
+                  >
+                  <h1 id="dTitle">Einheit</h1>
+                  <p class="view-sub" id="dSub"></p>
+                </div>
+                <div class="view-tools">
+                  <a
+                    class="btn btn-secondary"
+                    id="dTcx"
+                    href="#"
+                    download
+                    title="Für Strava, intervals.icu, TrainingPeaks"
+                    ><svg class="icon"><use href="#i-download" /></svg>TCX</a
+                  >
+                  <a class="btn btn-secondary" id="dCsv" href="#" download
+                    ><svg class="icon"><use href="#i-download" /></svg>CSV</a
+                  >
+                  <button type="button" class="btn btn-quiet btn-danger-text" id="dDelete">
+                    <svg class="icon"><use href="#i-trash" /></svg>Löschen
+                  </button>
+                </div>
+              </header>
+              <div class="issues" id="dIssues" hidden></div>
+              <dl class="kpis" id="dKpis"></dl>
+              <p class="note" id="dMetricNote"></p>
+
+              <section class="panel" aria-labelledby="h-d-charts">
+                <header class="panel-head">
+                  <h2 id="h-d-charts">Verlauf</h2>
+                  <div class="panel-tools">
+                    <span class="panel-meta num" id="dRange"></span>
+                    <button type="button" class="btn btn-quiet btn-sm" id="dZoomReset" hidden>
+                      Gesamte Einheit
+                    </button>
+                  </div>
+                </header>
+                <div class="replay" id="dReplay">
+                  <label class="replay-slider"
+                    ><span class="sr-only">Zeitpunkt in der Einheit</span
+                    ><input type="range" id="dScrub" min="0" max="1000" step="1" value="1000"
+                  /></label>
+                  <dl class="replay-values" id="dReplayValues"></dl>
+                </div>
+                <div class="chart-stack" id="dCharts"></div>
+                <p class="hint">
+                  Ziehen zum Zoomen, Doppelklick zeigt die gesamte Einheit. Fokus auf ein Diagramm:
+                  Pfeiltasten bewegen den Cursor, + und − zoomen.
+                </p>
+              </section>
+
+              <div class="detail-grid">
+                <section class="panel panel-flush detail-laps" aria-labelledby="h-d-laps">
+                  <header class="panel-head">
+                    <h2 id="h-d-laps">Runden und Intervalle</h2>
+                    <span class="panel-meta" id="dLapsMeta"></span>
+                  </header>
+                  <div class="table-wrap">
+                    <table class="table table-laps">
+                      <thead>
+                        <tr>
+                          <th scope="col">Runde</th>
+                          <th scope="col" class="r">Dauer</th>
+                          <th scope="col" class="r">Ø Leistung</th>
+                          <th scope="col">Vergleich</th>
+                          <th scope="col" class="r">Δ zum Mittel</th>
+                          <th scope="col" class="r">NP</th>
+                          <th scope="col" class="r">FTP</th>
+                          <th scope="col" class="r">Ø Puls</th>
+                          <th scope="col" class="r">Ø Kadenz</th>
+                          <th scope="col" class="r">Arbeit</th>
+                        </tr>
+                      </thead>
+                      <tbody id="dLaps"></tbody>
+                    </table>
+                  </div>
+                </section>
+                <section class="panel" aria-labelledby="h-d-zones">
+                  <header class="panel-head">
+                    <h2 id="h-d-zones">Zeit in Leistungszonen</h2>
+                    <span class="panel-meta" id="dFtp"></span>
+                  </header>
+                  <div id="dZones"></div>
+                </section>
+                <section class="panel" aria-labelledby="h-d-hrzones">
+                  <header class="panel-head">
+                    <h2 id="h-d-hrzones">Zeit in Herzfrequenzzonen</h2>
+                    <span class="panel-meta" id="dHrMax"></span>
+                  </header>
+                  <div id="dHrZones"></div>
+                </section>
+                <section class="panel" aria-labelledby="h-d-best">
+                  <header class="panel-head"><h2 id="h-d-best">Bestwerte dieser Einheit</h2></header>
+                  <div id="dBests" class="bests"></div>
+                </section>
+                <section class="panel" aria-labelledby="h-d-cool">
+                  <header class="panel-head"><h2 id="h-d-cool">Kühlung und Raumklima</h2></header>
+                  <dl class="facts" id="dCooling"></dl>
+                  <p class="note">
+                    Beobachtungen aus den Messpunkten, keine nachgewiesenen Ursachen. Lüfterstufen sind
+                    Sendeversuche oder Simulation, nicht der bestätigte Gerätezustand.
+                  </p>
+                </section>
+                <section class="panel detail-notes" aria-labelledby="h-d-notes">
+                  <header class="panel-head"><h2 id="h-d-notes">Notizen</h2></header>
+                  <label class="sr-only" for="dNotes">Notiz zur Einheit</label>
+                  <textarea
+                    class="input textarea"
+                    id="dNotes"
+                    maxlength="2000"
+                    rows="4"
+                    placeholder="Wie lief die Einheit? Gefühl, Ernährung, Besonderheiten …"
+                  ></textarea>
+                  <div class="row-end">
+                    <span class="panel-meta" id="dNotesCount"></span
+                    ><button type="button" class="btn btn-secondary" id="dSaveNotes">Notiz speichern</button>
+                  </div>
+                  <p class="feedback" id="dNotesFeedback" role="status" aria-live="polite"></p>
+                </section>
+              </div>
+            </article>
+          </section>
+
+          <!-- ======================= Kühlung ======================= -->
+          <section class="view" id="view-cooling" data-view="cooling" aria-labelledby="h-cooling" hidden>
+            <header class="view-head">
+              <div class="view-title">
+                <h1 id="h-cooling">Kühlung</h1>
+                <p class="view-sub">
+                  <span data-fan-name>Lüfter</span> · 433 MHz über ESP32-Funkstation · ohne Rückmeldung vom
+                  Gerät
+                </p>
+              </div>
+              <div class="mode-badge" id="cModeBadge" data-tone="idle">—</div>
+            </header>
+            <div class="safety-note" role="note">
+              <svg class="icon"><use href="#i-alert" /></svg>
+              <p>
+                <strong>Gesendet ist nicht bestätigt.</strong> Der Ventilator meldet seinen Zustand nicht
+                zurück. Alle Stufen hier sind Sendeversuche oder Simulation. Vor dem Freigeben der Automatik
+                den Lüfter selbst einschalten und die Fahrt beaufsichtigen.
+              </p>
+            </div>
+            <div class="cool-grid">
+              <section class="panel cool-control" aria-labelledby="h-c-control">
+                <header class="panel-head"><h2 id="h-c-control">Steuerung</h2></header>
+                <dl class="facts facts-row" id="cState"></dl>
+                <h3 class="sub-head">Manuelle Stufe</h3>
+                <!-- Stufentasten erzeugt cooling.js aus den Stufen der Konfiguration. -->
+                <div
+                  class="stage-group"
+                  role="group"
+                  aria-label="Manuelle Lüfterstufe senden"
+                  data-stage-buttons
+                ></div>
+                <p class="hint">Eine manuelle Stufe beendet die Automatik. Die Regel läuft in SMART RAD.</p>
+                <h3 class="sub-head">Automatik</h3>
+                <div class="btn-row">
+                  <button type="button" class="btn btn-primary" data-action="auto_start">
+                    Automatik freigeben …
+                  </button>
+                  <button type="button" class="btn btn-danger" data-action="auto_stop">
+                    <svg class="icon solid"><use href="#i-stop" /></svg>Automatik stoppen
+                  </button>
+                  <button type="button" class="btn btn-secondary" data-action="simulation_start">
+                    Simulation starten
+                  </button>
+                </div>
+                <p class="hint" id="cAutoHint"></p>
+                <div data-power-section>
+                  <h3 class="sub-head">Netzschalter</h3>
+                  <div class="btn-row">
+                    <button type="button" class="btn btn-warn" data-action="toggle_power">
+                      <svg class="icon"><use href="#i-power" /></svg>Power-Taste senden …
+                    </button>
+                  </div>
+                  <p class="hint">
+                    Umschaltsignal mit unbekanntem Ergebnis: kann ein- oder ausschalten. Wird nie automatisch
+                    gesendet.
+                  </p>
+                </div>
+                <p class="feedback" id="cFeedback" role="status" aria-live="polite"></p>
+              </section>
+
+              <section class="panel cool-chain" aria-labelledby="h-c-chain">
+                <header class="panel-head">
+                  <h2 id="h-c-chain">Regelkette</h2>
+                  <span class="panel-meta" id="cSource"></span>
+                </header>
+                <ol class="chain">
+                  <li class="chain-step chain-inputs">
+                    <span class="chain-label">Eingänge und Schwellen</span>
+                    <div class="meters" id="cMeters"></div>
+                  </li>
+                  <li class="chain-step">
+                    <span class="chain-label">Empfehlung der Regel</span
+                    ><strong class="chain-value" id="cRequested">—</strong>
+                  </li>
+                  <li class="chain-step">
+                    <span class="chain-label">Nach Hysterese</span
+                    ><strong class="chain-value" id="cHysteresis">—</strong>
+                  </li>
+                  <li class="chain-step">
+                    <span class="chain-label">Stabilisierte Sollstufe</span
+                    ><strong class="chain-value" id="cTarget">—</strong>
+                  </li>
+                  <li class="chain-step chain-last">
+                    <span class="chain-label">Letzter Funkbefehl</span
+                    ><strong class="chain-value" id="cLast">—</strong
+                    ><span class="chain-note" id="cLastTime"></span>
+                  </li>
+                </ol>
+                <dl class="facts" id="cReason"></dl>
+              </section>
+            </div>
+
+            <section class="panel" aria-labelledby="h-c-params">
+              <header class="panel-head">
+                <h2 id="h-c-params">Regelparameter</h2>
+                <span class="panel-meta" id="cParamsLock"></span>
+              </header>
+              <form class="params" id="cParams" novalidate>
+                <div class="table-wrap">
+                  <table class="table table-params">
+                    <!-- Kopf und Zeilen erzeugt cooling.js: je Signal eine Zeile, je Stufe ab 2 eine Spalte. -->
+                    <thead id="cParamsHead"></thead>
+                    <tbody id="cParamsBody"></tbody>
+                  </table>
+                </div>
+                <div class="params-timing">
+                  <div class="param-field" data-param="riseSeconds"></div>
+                  <div class="param-field" data-param="fallSeconds"></div>
+                  <div class="param-field" data-param="minSeconds"></div>
+                  <div class="param-field" data-param="gapSeconds"></div>
+                  <div class="param-field" data-param="resendSeconds"></div>
+                </div>
+                <div class="row-end">
+                  <p class="feedback" id="cParamsFeedback" role="status" aria-live="polite"></p>
+                  <button type="button" class="btn btn-quiet" id="cParamsReset" disabled>Verwerfen</button>
+                  <button type="submit" class="btn btn-primary" id="cParamsSave" disabled>
+                    Änderungen übernehmen
+                  </button>
+                </div>
+              </form>
+            </section>
+
+            <section class="panel panel-flush" aria-labelledby="h-c-log">
+              <header class="panel-head">
+                <h2 id="h-c-log">Steuerprotokoll</h2>
+                <span class="panel-meta">Befehle, Automatik und Regel · seit Serverstart</span>
+              </header>
+              <ol class="log" id="cLog"></ol>
+            </section>
+          </section>
+
+          <!-- ======================= System ======================= -->
+          <section class="view" id="view-system" data-view="system" aria-labelledby="h-system" hidden>
+            <header class="view-head">
+              <div class="view-title">
+                <h1 id="h-system">System</h1>
+                <p class="view-sub">Profil, Anzeige, Geräte und Diagnose</p>
+              </div>
+              <span class="panel-meta num" id="sVersion"></span>
+            </header>
+            <div class="sys-grid">
+              <section class="panel" aria-labelledby="h-s-profile">
+                <header class="panel-head"><h2 id="h-s-profile">Athletenprofil</h2></header>
+                <form class="form-grid" id="sProfile" novalidate>
+                  <label class="field-input"
+                    ><span>FTP</span
+                    ><span class="input-unit"
+                      ><input
+                        class="input"
+                        type="number"
+                        id="sFtp"
+                        min="70"
+                        max="600"
+                        step="1"
+                        inputmode="numeric"
+                        required
+                      /><span>W</span></span
+                    ></label
+                  >
+                  <label class="field-input"
+                    ><span>Körpergewicht</span
+                    ><span class="input-unit"
+                      ><input
+                        class="input"
+                        type="number"
+                        id="sWeight"
+                        min="30"
+                        max="250"
+                        step="0.1"
+                        inputmode="decimal"
+                        required
+                      /><span>kg</span></span
+                    ></label
+                  >
+                  <label class="field-input"
+                    ><span>Max. Herzfrequenz</span
+                    ><span class="input-unit"
+                      ><input
+                        class="input"
+                        type="number"
+                        id="sHrMax"
+                        min="120"
+                        max="230"
+                        step="1"
+                        inputmode="numeric"
+                        placeholder="leer"
+                      /><span>bpm</span></span
+                    ></label
+                  >
+                  <button type="submit" class="btn btn-primary">Profil speichern</button>
+                </form>
+                <p class="feedback" id="sProfileFeedback" role="status" aria-live="polite"></p>
+                <p class="note">
+                  Neue Aufzeichnungen speichern FTP und Gewicht als Momentaufnahme. Frühere Einheiten behalten
+                  ihre damaligen Werte.
+                </p>
+                <table class="table table-zones">
+                  <caption class="sr-only">
+                    Leistungszonen nach FTP
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Zone</th>
+                      <th scope="col">Bereich</th>
+                      <th scope="col" class="r">Watt</th>
+                      <th scope="col" class="r">W/kg</th>
+                    </tr>
+                  </thead>
+                  <tbody id="sZones"></tbody>
+                </table>
+                <table class="table table-zones" id="sHrZonesTable">
+                  <caption class="sr-only">
+                    Herzfrequenzzonen nach maximaler Herzfrequenz
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">HF-Zone</th>
+                      <th scope="col">Bereich</th>
+                      <th scope="col" class="r">bpm</th>
+                      <th scope="col" class="r">% HFmax</th>
+                    </tr>
+                  </thead>
+                  <tbody id="sHrZones"></tbody>
+                </table>
+                <p class="note" id="sHrNote"></p>
+              </section>
+
+              <section class="panel" aria-labelledby="h-s-display">
+                <header class="panel-head">
+                  <h2 id="h-s-display">Anzeige</h2>
+                  <span class="panel-meta">gespeichert in diesem Browser</span>
+                </header>
+                <div class="setting-row">
+                  <div>
+                    <p class="setting-title">Datenfelder der Fahrt-Ansicht</p>
+                    <p class="setting-sub" id="sFieldsSummary"></p>
+                  </div>
+                  <a class="btn btn-secondary btn-sm" href="#/ride">Anpassen</a>
+                </div>
+                <div class="setting-row">
+                  <div><p class="setting-title">Standard-Zeitfenster der Live-Diagramme</p></div>
+                  <div class="seg seg-sm" role="group" aria-label="Standard-Zeitfenster" data-default-window>
+                    <button type="button" data-min="1" aria-pressed="false">1 min</button
+                    ><button type="button" data-min="5" aria-pressed="true">5 min</button
+                    ><button type="button" data-min="15" aria-pressed="false">15 min</button>
+                  </div>
+                </div>
+                <label class="setting-row check-row">
+                  <div>
+                    <p class="setting-title">Bildschirm während der Fahrt wach halten</p>
+                    <p class="setting-sub" id="sWakeNote">Nur über HTTPS oder localhost verfügbar.</p>
+                  </div>
+                  <input type="checkbox" class="switch" id="sWake" />
+                </label>
+                <div class="setting-row">
+                  <div>
+                    <p class="setting-title">Anzeigemodi</p>
+                    <p class="setting-sub">
+                      Race: Vollbild für harte Intervalle. TV: für 16:9 aus mehreren Metern, mit Fernbedienung
+                      steuerbar.
+                    </p>
+                  </div>
+                  <div class="btn-row">
+                    <a class="btn btn-secondary btn-sm" href="#/race">Race</a
+                    ><a class="btn btn-secondary btn-sm" href="#/tv">TV</a>
+                  </div>
+                </div>
+                <h3 class="sub-head">
+                  <svg class="icon"><use href="#i-keyboard" /></svg>Tastenkürzel
+                </h3>
+                <dl class="shortcuts">
+                  <div>
+                    <dt><kbd>1</kbd>–<kbd>5</kbd></dt>
+                    <dd>Bereiche wechseln</dd>
+                  </div>
+                  <div>
+                    <dt><kbd>L</kbd></dt>
+                    <dd>Neue Runde (während der Aufzeichnung)</dd>
+                  </div>
+                  <div>
+                    <dt><kbd>F</kbd></dt>
+                    <dd>Race-Modus ein/aus</dd>
+                  </div>
+                  <div>
+                    <dt><kbd>T</kbd></dt>
+                    <dd>TV-Modus ein/aus</dd>
+                  </div>
+                  <div>
+                    <dt><kbd>Esc</kbd></dt>
+                    <dd>Modus verlassen, Dialog schließen</dd>
+                  </div>
+                  <div>
+                    <dt><kbd>Play/Pause</kbd></dt>
+                    <dd>Neue Runde mit der Fire-TV-Fernbedienung (Race/TV)</dd>
+                  </div>
+                </dl>
+                <p class="note">
+                  Steueraktionen für Lüfter und das Beenden einer Einheit haben bewusst kein Tastenkürzel.
+                </p>
+              </section>
+
+              <section class="panel panel-flush" aria-labelledby="h-s-devices">
+                <header class="panel-head"><h2 id="h-s-devices">Geräte und Verbindungen</h2></header>
+                <div class="table-wrap">
+                  <table class="table table-devices">
+                    <tbody id="sDevices"></tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section class="panel" aria-labelledby="h-s-nearby" data-nearby-panel>
+                <header class="panel-head">
+                  <h2 id="h-s-nearby">Geräte in der Nähe</h2>
+                  <span class="panel-meta" id="sNearbyMeta"></span>
+                </header>
+                <p class="hint">
+                  Die Sensorstation sucht Pulsgurte und Trainer per Bluetooth. „Automatisch“: Puls nimmt das
+                  stärkste Signal, Trainer den stärksten Trainer. Oder ein Gerät antippen, um es fest zu
+                  wählen – die Auswahl bleibt nach einem Neustart der Sensorstation erhalten.
+                </p>
+                <div class="nearby" id="sNearby"></div>
+                <p class="feedback" id="sNearbyFeedback" role="status" aria-live="polite"></p>
+              </section>
+
+              <section class="panel panel-flush" aria-labelledby="h-s-quality">
+                <header class="panel-head">
+                  <h2 id="h-s-quality">Datenqualität</h2>
+                  <span class="panel-meta">Live-Kanäle</span>
+                </header>
+                <div class="table-wrap">
+                  <table class="table table-quality">
+                    <thead>
+                      <tr>
+                        <th scope="col">Kanal</th>
+                        <th scope="col">Status</th>
+                        <th scope="col" class="r">Wert</th>
+                        <th scope="col" class="r">Gemeldet</th>
+                      </tr>
+                    </thead>
+                    <tbody id="sQuality"></tbody>
+                  </table>
+                </div>
+                <details class="tech">
+                  <summary>ESPHome-Namen anzeigen</summary>
+                  <ul class="entity-list" id="sEntities"></ul>
+                </details>
+              </section>
+
+              <section class="panel" aria-labelledby="h-s-session">
+                <header class="panel-head"><h2 id="h-s-session">Zugang</h2></header>
+                <p class="setting-sub">
+                  PIN-geschützte Sitzung als HttpOnly-Cookie, 30 Tage gültig und auch nach Updates erhalten.
+                  Die PIN wird auf dem Server mit <code>./install.sh --pin</code> geändert.
+                </p>
+                <div class="btn-row">
+                  <button type="button" class="btn btn-secondary" data-cmd="lock">
+                    <svg class="icon"><use href="#i-lock" /></svg>Jetzt sperren
+                  </button>
+                </div>
+              </section>
+
+              <section class="panel panel-flush" aria-labelledby="h-s-events">
+                <header class="panel-head">
+                  <h2 id="h-s-events">Ereignisse</h2>
+                  <span class="panel-meta">in diesem Browser beobachtet</span>
+                </header>
+                <ol class="log" id="sEvents"></ol>
+              </section>
+            </div>
+          </section>
+        </main>
+      </div>
+
+      <nav class="tabbar" aria-label="Hauptnavigation mobil">
+        <a href="#/overview" data-nav="overview"
+          ><svg class="icon"><use href="#i-overview" /></svg><span>Übersicht</span></a
+        >
+        <a href="#/ride" data-nav="ride"
+          ><svg class="icon"><use href="#i-ride" /></svg><span>Fahrt</span
+          ><span class="nav-rec" data-rec-dot hidden></span
+        ></a>
+        <a href="#/training" data-nav="training"
+          ><svg class="icon"><use href="#i-training" /></svg><span>Training</span></a
+        >
+        <a href="#/cooling" data-nav="cooling"
+          ><svg class="icon"><use href="#i-cooling" /></svg><span>Kühlung</span></a
+        >
+        <a href="#/system" data-nav="system"
+          ><svg class="icon"><use href="#i-system" /></svg><span>System</span></a
+        >
+      </nav>
+    </div>
+
+    <!-- ======================= Cockpit: Race und TV ======================= -->
+    <section class="cockpit" id="cockpit" aria-label="Cockpit" hidden>
+      <header class="ck-top">
+        <div class="ck-brand">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <circle class="brand-ring" cx="16" cy="16" r="11" />
+            <path class="brand-arc" d="M16 5a11 11 0 0 1 10.7 8.4" />
+            <path class="brand-needle" d="M16 16l6.2-5.6" />
+            <circle class="brand-hub" cx="16" cy="16" r="2.1" />
+          </svg>
+          <span class="ck-mode" data-ck-mode>Race</span>
+        </div>
+        <div class="ck-session">
+          <span class="rec-indicator" aria-hidden="true"></span><span data-bind="sessionLabel">Bereit</span
+          ><span class="num ck-session-time" data-bind="recordTime"></span>
+        </div>
+        <div class="ck-alert" data-ck-alert role="status" hidden></div>
+        <ul class="ck-chips" data-ck-chips aria-label="Verbindungen"></ul>
+        <span class="ck-clock num" data-bind="clock"></span>
+        <button type="button" class="btn btn-quiet ck-exit" data-cmd="exit-mode">
+          <svg class="icon"><use href="#i-exit" /></svg><span>Verlassen</span><kbd>Esc</kbd>
+        </button>
+      </header>
+
+      <section class="hud-tile hud-power" data-metric="power" data-hud-power aria-label="Leistung">
+        <div class="hud-label">Leistung <span class="state-tag" data-tag="power"></span></div>
+        <div class="hud-read hud-read-xl">
+          <span class="hud-num" data-bind="power">—</span><span class="hud-unit">W</span>
+        </div>
+        <div class="hud-zone-line">
+          <span class="hud-zone" data-hud-zone>—</span
+          ><span class="hud-pct"><b class="hud-num-sm" data-bind="pctFtp">—</b> % FTP</span>
+        </div>
+        <div class="ruler" data-hud-ruler="power" aria-hidden="true"></div>
+        <dl class="hud-sub">
+          <div data-metric="avg3">
+            <dt>3 s</dt>
+            <dd><span class="hud-num-sm" data-bind="avg3">—</span><small>W</small></dd>
+          </div>
+          <div data-metric="avg30">
+            <dt>30 s</dt>
+            <dd><span class="hud-num-sm" data-bind="avg30">—</span><small>W</small></dd>
+          </div>
+          <div>
+            <dt>Watt pro kg</dt>
+            <dd><span class="hud-num-sm" data-bind="wkg">—</span></dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="hud-tile hud-hr" data-metric="heartRate" data-hud-hr aria-label="Puls">
+        <div class="hud-label">Puls <span class="state-tag" data-tag="heartRate"></span></div>
+        <div class="hud-read hud-read-lg">
+          <span class="hud-num" data-bind="heartRate">—</span><span class="hud-unit">bpm</span>
+        </div>
+        <div class="hud-zone-line">
+          <span class="hud-zone" data-hud-hrzone>—</span
+          ><span class="hud-pct"><b class="hud-num-sm" data-bind="pctHrMax">—</b> % HFmax</span>
+        </div>
+        <div class="ruler" data-hud-ruler="hr" aria-hidden="true"></div>
+      </section>
+
+      <section class="hud-tile hud-cad" aria-label="Kadenz und Trainer-Geschwindigkeit">
+        <div data-metric="cadence">
+          <div class="hud-label">Kadenz <span class="state-tag" data-tag="cadence"></span></div>
+          <div class="hud-read hud-read-md">
+            <span class="hud-num" data-bind="cadence">—</span><span class="hud-unit">rpm</span>
+          </div>
+        </div>
+        <div data-metric="speed">
+          <div class="hud-label">Trainer-Speed</div>
+          <div class="hud-read hud-read-md">
+            <span class="hud-num" data-bind="speed">—</span><span class="hud-unit">km/h</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="hud-tile hud-lap" data-hud-lap aria-label="Aktuelle Runde">
+        <div class="hud-label">Runde <b class="hud-num-sm" data-bind="lapNumber">—</b></div>
+        <div class="hud-read hud-read-lg"><span class="hud-num" data-bind="lapTime">—</span></div>
+        <dl class="hud-lap-stats">
+          <div>
+            <dt>Ø Leistung</dt>
+            <dd><span class="hud-num-sm" data-bind="lapPower">—</span><small>W</small></dd>
+          </div>
+          <div>
+            <dt>Ø Puls</dt>
+            <dd><span class="hud-num-sm" data-bind="lapHr">—</span><small>bpm</small></dd>
+          </div>
+          <div>
+            <dt>NP</dt>
+            <dd><span class="hud-num-sm" data-bind="lapNp">—</span><small>W</small></dd>
+          </div>
+        </dl>
+        <p class="hud-lap-cmp" data-hud-lapcmp></p>
+      </section>
+
+      <section class="hud-tile hud-trace" aria-label="Verlauf der letzten 10 Minuten">
+        <div class="hud-trace-head">
+          <span class="hud-label">Letzte 10 Minuten</span>
+          <span class="hud-legend"
+            ><span class="lg lg-power" aria-hidden="true"></span>Leistung nach Zone<span
+              class="lg lg-hr"
+              aria-hidden="true"
+            ></span
+            >Puls</span
+          >
+        </div>
+        <div class="hud-trace-host" data-hud-trace></div>
+      </section>
+
+      <div class="hud-strip">
+        <dl class="hud-totals">
+          <div>
+            <dt>Zeit</dt>
+            <dd class="hud-num-sm" data-bind="recordTime">—</dd>
+          </div>
+          <div>
+            <dt>Ø Leistung</dt>
+            <dd><span class="hud-num-sm" data-bind="avgPower">—</span><small>W</small></dd>
+          </div>
+          <div>
+            <dt>NP</dt>
+            <dd><span class="hud-num-sm" data-bind="normalizedPower">—</span><small>W</small></dd>
+          </div>
+          <div>
+            <dt>Arbeit</dt>
+            <dd><span class="hud-num-sm" data-bind="recordKj">—</span><small>kJ</small></dd>
+          </div>
+          <div>
+            <dt>TSS</dt>
+            <dd class="hud-num-sm" data-bind="tss">—</dd>
+          </div>
+          <div>
+            <dt>Distanz</dt>
+            <dd><span class="hud-num-sm" data-bind="distance">—</span><small>km</small></dd>
+          </div>
+          <div>
+            <dt>Ø Puls</dt>
+            <dd><span class="hud-num-sm" data-bind="avgHr">—</span><small>bpm</small></dd>
+          </div>
+          <div>
+            <dt>Raum</dt>
+            <dd><span class="hud-num-sm" data-bind="temperature">—</span><small>°C</small></dd>
+          </div>
+        </dl>
+        <div class="hud-zones" hidden>
+          <span class="hud-zones-label">Zeit in Zonen</span>
+          <div class="zonebar" data-hud-zonebar aria-hidden="true"></div>
+        </div>
+      </div>
+
+      <div class="ck-actions" data-ck-actions>
+        <form class="ck-start" data-start-form>
+          <input type="hidden" name="title" value="Indoor Cycling" />
+          <button class="btn btn-primary btn-xl" type="submit">
+            <svg class="icon solid"><use href="#i-play" /></svg>Training starten
+          </button>
+        </form>
+        <button type="button" class="btn btn-strong btn-xl" data-cmd="lap" hidden>
+          <svg class="icon"><use href="#i-flag" /></svg>Neue Runde
+        </button>
+        <button type="button" class="btn btn-danger btn-xl" data-cmd="stop" hidden>
+          <svg class="icon solid"><use href="#i-stop" /></svg>Beenden
+        </button>
+        <p class="feedback" data-feedback="session" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <dialog class="dialog" id="dialog" aria-labelledby="dialogTitle" aria-describedby="dialogText">
+      <div class="dialog-body">
+        <h2 id="dialogTitle"></h2>
+        <div id="dialogText" class="dialog-text"></div>
+        <label class="check" id="dialogAckWrap" hidden
+          ><input type="checkbox" id="dialogAck" /><span id="dialogAckText"></span
+        ></label>
+        <div class="dialog-actions">
+          <button type="button" class="btn btn-secondary" id="dialogCancel">Abbrechen</button>
+          <button type="button" class="btn btn-primary" id="dialogOk">Bestätigen</button>
+        </div>
+      </div>
+    </dialog>
+    <noscript><p class="noscript">SMART RAD benötigt JavaScript.</p></noscript>
+  </body>
+</html>

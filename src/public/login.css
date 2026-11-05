@@ -1,0 +1,170 @@
+:root {
+  color-scheme: dark;
+  --bg: #0c1116;
+  --surface: #131a20;
+  --line: #242f38;
+  --line-2: #33414c;
+  --text: #f1f4f3;
+  --text-2: #a2afb6;
+  --text-3: #7e8b93;
+  --accent: #c9f66f;
+  --accent-hover: #d8fa90;
+  --ink: #0e1405;
+  --crit: #ff8a83;
+  font-family:
+    'Inter var', 'Inter', 'Geist', 'Segoe UI Variable Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    system-ui, sans-serif;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+.loginbox {
+  width: 100%;
+  max-width: 400px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 36px 32px 28px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 36px;
+}
+.brand > span {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.brand-mark {
+  width: 34px;
+  height: 34px;
+}
+.brand-ring {
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 2.2;
+  opacity: 0.55;
+}
+.brand-arc {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3.4;
+  stroke-linecap: round;
+}
+.brand-needle {
+  stroke: var(--text);
+  stroke-width: 2.3;
+  stroke-linecap: round;
+}
+.brand-hub {
+  fill: var(--text);
+}
+.brand-name {
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  font-size: 14px;
+}
+.brand-sub {
+  font-size: 12px;
+  color: var(--text-3);
+}
+h1 {
+  font-size: 26px;
+  font-weight: 620;
+  letter-spacing: -0.015em;
+  margin: 0 0 6px;
+}
+p {
+  margin: 0;
+}
+.loginbox > p {
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.5;
+  margin-bottom: 28px;
+}
+label {
+  display: block;
+  font-size: 13px;
+  color: var(--text-2);
+  margin-bottom: 6px;
+}
+input {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  padding: 14px 16px;
+  font-family: inherit;
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.3em;
+  color: var(--text);
+  margin-bottom: 14px;
+  font-variant-numeric: tabular-nums;
+}
+input::placeholder {
+  letter-spacing: 0;
+  font-size: 15px;
+  color: var(--text-3);
+}
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: transparent;
+}
+button {
+  width: 100%;
+  min-height: 52px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:hover {
+  background: var(--accent-hover);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.loginbox > .message {
+  min-height: 22px;
+  margin: 14px 0 0;
+  font-size: 14px;
+  color: var(--crit);
+}
+.loginbox > .footer {
+  margin: 22px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--text-3);
+  text-align: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

@@ -1,0 +1,570 @@
+// @ts-check
+// SMART RAD UI core: formatting, zones, live field model, aggregation.
+// DOM-free on purpose: imported by the browser and by the Node test suite.
+import {BOUNDS, HR_BOUNDS, powerZone, hrZone} from '../shared/zones.js';
+import {EFFORT_SECONDS, bestEfforts} from '../shared/efforts.js';
+import {buildSettings, defaultLevelLabels, roman} from '../shared/settings.js';
+
+const DEFAULT_RULE = buildSettings(defaultLevelLabels(3));
+
+export const ZONES = [
+  {n: 1, name: 'Regeneration', short: 'Reg'},
+  {n: 2, name: 'Ausdauer', short: 'GA'},
+  {n: 3, name: 'Tempo', short: 'Tempo'},
+  {n: 4, name: 'Schwelle', short: 'Schw'},
+  {n: 5, name: 'VO₂max', short: 'VO₂'},
+  {n: 6, name: 'Anaerob', short: 'Anae'},
+  {n: 7, name: 'Sprint', short: 'Spr'},
+];
+export {BOUNDS, HR_BOUNDS};
+export const zoneOf = powerZone;
+// Heart-rate zones as share of max heart rate (Grenzen aus ../shared/zones.js).
+export const HR_ZONES = [
+  {n: 1, name: 'Erholung'},
+  {n: 2, name: 'Grundlage'},
+  {n: 3, name: 'Aerob'},
+  {n: 4, name: 'Schwelle'},
+  {n: 5, name: 'Maximal'},
+];
+export const hrZoneOf = hrZone;
+export function hrZoneRanges(hrMax) {
+  return HR_ZONES.map((z, i) => ({
+    ...z,
+    min: i ? Math.round(HR_BOUNDS[i - 1] * hrMax) : 0,
+    max: i < 4 ? Math.round(HR_BOUNDS[i] * hrMax) - 1 : null,
+  }));
+}
+export function zoneRanges(ftp) {
+  return ZONES.map((z, i) => ({
+    ...z,
+    min: i ? Math.round(BOUNDS[i - 1] * ftp) : 0,
+    max: i < 6 ? Math.round(BOUNDS[i] * ftp) - 1 : null,
+  }));
+}
+
+// ---------- Formatting (de-DE, no grouping: "1250 W" reads unambiguously at a glance) ----------
+const nf = new Map();
+export function num(v, d = 0) {
+  if (!Number.isFinite(v)) return '—';
+  if (!nf.has(d))
+    nf.set(
+      d,
+      new Intl.NumberFormat('de-DE', {
+        minimumFractionDigits: d,
+        maximumFractionDigits: d,
+        useGrouping: false,
+      }),
+    );
+  const text = nf.get(d).format(v);
+  return text === '-0' ? '0' : text;
+}
+const pad = v => String(v).padStart(2, '0');
+// h:mm:ss, or m:ss below one hour unless hours are forced (stable width for a running clock).
+export function duration(ms, {hours = false} = {}) {
+  if (!Number.isFinite(ms)) return '—';
+  const s = Math.max(0, Math.floor(ms / 1000)),
+    h = Math.floor(s / 3600),
+    m = Math.floor((s % 3600) / 60);
+  return h || hours ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
+}
+export function minutesLabel(seconds) {
+  if (!Number.isFinite(seconds)) return '—';
+  if (seconds < 60) return `${Math.round(seconds)} s`;
+  const m = Math.round(seconds / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${pad(m % 60)} min`;
+}
+export function hoursLabel(ms) {
+  if (!Number.isFinite(ms)) return '—';
+  const m = Math.round(ms / 60000);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)}:${pad(m % 60)} h`;
+}
+export function clockTime(ts, {seconds = false} = {}) {
+  const d = new Date(ts);
+  if (!Number.isFinite(d.getTime())) return '—';
+  return d.toLocaleTimeString('de-DE', {
+    hour: '2-digit',
+    minute: '2-digit',
+    ...(seconds ? {second: '2-digit'} : {}),
+  });
+}
+export function dayLabel(ts, now = Date.now()) {
+  const d = new Date(ts);
+  if (!Number.isFinite(d.getTime())) return '—';
+  const start = x => {
+    const c = new Date(x);
+    c.setHours(0, 0, 0, 0);
+    return c.getTime();
+  };
+  const diff = Math.round((start(now) - start(ts)) / 86400000);
+  const time = clockTime(ts);
+  if (diff === 0) return `Heute, ${time}`;
+  if (diff === 1) return `Gestern, ${time}`;
+  return (
+    d.toLocaleDateString('de-DE', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      ...(diff > 300 ? {year: 'numeric'} : {}),
+    }) + `, ${time}`
+  );
+}
+export function ageLabel(seconds) {
+  if (!Number.isFinite(seconds)) return 'unbekannt';
+  if (seconds < 1.5) return 'gerade eben';
+  if (seconds < 90) return `vor ${Math.round(seconds)} s`;
+  if (seconds < 5400) return `vor ${Math.round(seconds / 60)} min`;
+  return `vor ${Math.round(seconds / 3600)} h`;
+}
+
+// ---------- Measurement state ----------
+export const STATUS_TEXT = {
+  valid: 'Live',
+  stale: 'Veraltet',
+  unavailable: 'Kein Signal',
+  disconnected: 'Getrennt',
+  invalid: 'Ungültig',
+  stream: 'Stream unterbrochen',
+  missing: 'Keine Daten',
+};
+export const isLive = m => m?.status === 'valid' && Number.isFinite(m.value);
+export const liveValue = m => (isLive(m) ? m.value : null);
+// The browser must never present an old frame as live: a stalled stream invalidates every value.
+export function effectiveMeasurements(snapshot, streamStale) {
+  const m = snapshot?.measurements;
+  if (!m) return null;
+  if (!streamStale) return m;
+  return Object.fromEntries(Object.entries(m).map(([k, v]) => [k, {...v, value: null, status: 'stream'}]));
+}
+
+// ---------- Fan / Wi-Fi ----------
+/**
+ * Stufennummer (1…N) zu einer gespeicherten oder gesendeten Beschriftung. Mit den aktuellen Stufen-
+ * beschriftungen exakt; sonst (ältere Trainings) „Stufe I…X“ oder „Stufe 1…9“.
+ * @param {unknown} text
+ * @param {string[] | null} [labels]
+ * @returns {number | null}
+ */
+export function fanStage(text, labels = null) {
+  if (typeof text !== 'string' || !text) return null;
+  if (labels?.length) {
+    const i = labels.indexOf(text);
+    if (i >= 0) return i + 1;
+  }
+  const m = /^stufe\s+([ivx]+|\d)$/i.exec(text.trim());
+  if (!m) return null;
+  if (/^\d$/.test(m[1])) return Number(m[1]) || null;
+  for (let n = 1; n <= 10; n++) if (roman(n) === m[1].toUpperCase()) return n;
+  return null;
+}
+/**
+ * Name der Stufe n: aktuelle Beschriftung oder „Stufe <römisch>“.
+ * @param {number} n
+ * @param {string[] | null} [labels]
+ */
+export const levelName = (n, labels = null) => labels?.[n - 1] ?? `Stufe ${roman(n)}`;
+/** Kurzform für knappe Anzeigen: „Stufe II“ → „II“, eigene Namen bleiben. @param {string | null | undefined} label */
+export const shortLevel = label => (label ? label.replace(/^Stufe\s+/i, '') : '—');
+export function wifiBars(dbm) {
+  if (!Number.isFinite(dbm)) return null;
+  return dbm >= -55 ? 4 : dbm >= -65 ? 3 : dbm >= -72 ? 2 : dbm >= -80 ? 1 : 0;
+}
+export const WIFI_TEXT = ['kritisch', 'schwach', 'mäßig', 'gut', 'sehr gut'];
+
+// ---------- Scales ----------
+export function niceStep(range, ticks = 4) {
+  const raw = Math.max(range, 1e-9) / Math.max(1, ticks),
+    mag = 10 ** Math.floor(Math.log10(raw)),
+    f = raw / mag;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * mag;
+}
+export function niceScale(min, max, ticks = 4) {
+  if (!Number.isFinite(min) || !Number.isFinite(max)) {
+    min = 0;
+    max = 1;
+  }
+  if (max - min < 1e-9) max = min + 1;
+  const step = niceStep(max - min, ticks),
+    lo = Math.floor(min / step + 1e-9) * step,
+    hi = Math.ceil(max / step - 1e-9) * step;
+  const out = [];
+  for (let v = lo; v <= hi + step * 1e-6; v += step) out.push(Math.round(v * 1e6) / 1e6);
+  return {min: lo, max: hi, step, ticks: out};
+}
+export function extent(values) {
+  let lo = Infinity,
+    hi = -Infinity;
+  for (const v of values)
+    if (Number.isFinite(v)) {
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+  return lo === Infinity ? null : [lo, hi];
+}
+
+// ---------- Live data fields (Ride, Race, TV) ----------
+export const FIELDS = {
+  power: {label: 'Leistung', unit: 'W'},
+  avg3: {label: '3 s Ø', unit: 'W'},
+  avg15: {label: '15 s Ø', unit: 'W'},
+  avg30: {label: '30 s Ø', unit: 'W'},
+  pctFtp: {label: 'FTP-Anteil', unit: '%'},
+  wkg: {label: 'Watt pro kg', unit: 'W/kg'},
+  zone: {label: 'Leistungszone', unit: ''},
+  heartRate: {label: 'Puls', unit: 'bpm'},
+  cadence: {label: 'Kadenz', unit: 'rpm'},
+  speed: {label: 'Trainer-Speed', unit: 'km/h'},
+  temperature: {label: 'Raumtemperatur', unit: '°C'},
+  humidity: {label: 'Luftfeuchte', unit: '%'},
+  recordTime: {label: 'Trainingszeit', unit: ''},
+  avgPower: {label: 'Ø Leistung', unit: 'W'},
+  avgHr: {label: 'Ø Puls', unit: 'bpm'},
+  recordKj: {label: 'Arbeit', unit: 'kJ'},
+  normalizedPower: {label: 'NP', unit: 'W'},
+  lapNumber: {label: 'Runde', unit: ''},
+  lapTime: {label: 'Rundenzeit', unit: ''},
+  lapPower: {label: 'Runde Ø Leistung', unit: 'W'},
+  lapHr: {label: 'Runde Ø Puls', unit: 'bpm'},
+  lapNp: {label: 'Runde NP', unit: 'W'},
+  tss: {label: 'TSS', unit: ''},
+  distance: {label: 'Distanz (virtuell)', unit: 'km'},
+  pctHrMax: {label: 'HFmax-Anteil', unit: '%'},
+  hrZone: {label: 'HF-Zone', unit: ''},
+};
+export const PRESETS = {
+  race: {label: 'Race', fields: ['avg3', 'wkg', 'lapTime', 'lapPower', 'avg30', 'recordTime']},
+  endurance: {
+    label: 'Endurance',
+    fields: ['recordTime', 'avgPower', 'avgHr', 'recordKj', 'pctFtp', 'temperature'],
+  },
+  intervals: {label: 'Intervalle', fields: ['lapNumber', 'lapTime', 'lapPower', 'lapHr', 'avg30', 'pctFtp']},
+  recovery: {
+    label: 'Recovery',
+    fields: ['recordTime', 'avgHr', 'pctFtp', 'cadence', 'temperature', 'humidity'],
+  },
+};
+export const FIELD_COUNT = 6;
+export function sanitizeFields(saved, fallback = PRESETS.endurance.fields) {
+  const out = Array.isArray(saved) ? saved.filter(k => Object.hasOwn(FIELDS, k)).slice(0, FIELD_COUNT) : [];
+  for (const k of fallback) if (out.length < FIELD_COUNT && !out.includes(k)) out.push(k);
+  return out;
+}
+// ctx: {m, ftp, weightKg, now, workout, analysis}; returns {text, unit, ok, note}
+export function fieldValue(key, ctx) {
+  const {m, ftp, weightKg, hrMax, now, workout, analysis} = ctx,
+    def = FIELDS[key] ?? {unit: ''};
+  const p = liveValue(m?.power);
+  const out = (value, d = 0, note = '') => ({
+    text: typeof value === 'string' ? value : num(value, d),
+    unit: def.unit,
+    ok: typeof value === 'string' ? value !== '—' : Number.isFinite(value),
+    note,
+  });
+  const lap = analysis?.laps?.at(-1) ?? null,
+    stats = analysis?.stats ?? null;
+  const idle = out('—', 0, 'keine Aufnahme');
+  switch (key) {
+    case 'pctFtp':
+      return p === null || !(ftp > 0) ? out(null) : out((p / ftp) * 100);
+    case 'wkg':
+      return p === null || !(weightKg > 0) ? out(null) : out(p / weightKg, 2);
+    case 'zone': {
+      const z = zoneOf(p, ftp);
+      return z ? {...out(`Z${z}`), note: ZONES[z - 1].name} : out(null);
+    }
+    case 'recordTime':
+      return workout ? out(duration(now - workout.started_at, {hours: true})) : idle;
+    case 'avgPower':
+      return workout ? out(stats?.avgPower ?? workout.stats?.avgPower ?? null) : idle;
+    case 'avgHr':
+      return workout ? out(stats?.avgHeartRate ?? workout.stats?.avgHeartRate ?? null) : idle;
+    case 'recordKj':
+      return workout ? out(stats?.workKj ?? null, 0) : idle;
+    case 'normalizedPower':
+      return workout
+        ? out(stats?.normalizedPower ?? null, 0, stats?.normalizedPowerReliable ? '' : 'vorläufig')
+        : idle;
+    case 'lapNumber':
+      return workout ? out(lap ? String(lap.number) : '1') : idle;
+    case 'lapTime':
+      return workout && lap
+        ? out(duration(now - lap.started_at))
+        : workout
+          ? out(duration(now - workout.started_at))
+          : idle;
+    case 'lapPower':
+      return workout ? out(lap?.metrics?.avgPower ?? null) : idle;
+    case 'lapHr':
+      return workout ? out(lap?.metrics?.avgHeartRate ?? null) : idle;
+    case 'lapNp':
+      return workout ? out(lap?.metrics?.normalizedPower ?? null) : idle;
+    case 'tss':
+      return workout
+        ? out(
+            stats?.tss ?? null,
+            0,
+            stats?.tss != null && stats?.coveragePercent < 100 ? 'Teilabschätzung' : '',
+          )
+        : idle;
+    case 'distance':
+      return workout ? out(stats?.distanceKm ?? null, 1) : idle;
+    case 'pctHrMax': {
+      const h = liveValue(m?.heartRate);
+      return h === null || !(hrMax > 0)
+        ? out(null, 0, hrMax > 0 ? '' : 'HFmax fehlt')
+        : out((h / hrMax) * 100);
+    }
+    case 'hrZone': {
+      const z = hrZoneOf(liveValue(m?.heartRate), hrMax);
+      return z ? {...out(`Z${z}`), note: HR_ZONES[z - 1].name} : out(null, 0, hrMax > 0 ? '' : 'HFmax fehlt');
+    }
+    default: {
+      const v = m?.[key];
+      return out(
+        liveValue(v),
+        key === 'temperature' || key === 'speed' ? 1 : 0,
+        isLive(v) ? '' : (STATUS_TEXT[v?.status] ?? ''),
+      );
+    }
+  }
+}
+
+// ---------- Data quality (shown only when something needs attention) ----------
+/** Geräte laut Server; ältere Server ohne hardware: alles vorhanden. */
+const ALL_PRESENT = {
+  trainer: {present: true, name: 'KICKR'},
+  heartRate: {present: true, name: 'Pulsgurt'},
+  room: {present: true, name: 'Raumsensor'},
+  fan: {present: true, name: 'Lüfter'},
+};
+/** @param {any} snapshot */
+export const hardwareOf = snapshot => snapshot?.hardware ?? ALL_PRESENT;
+
+export function dataIssues(snapshot, {streamStale = false, recordingError = null, recording = false} = {}) {
+  const issues = [];
+  if (!snapshot) return [{level: 'crit', area: 'stream', text: 'Noch keine Live-Daten empfangen'}];
+  if (streamStale)
+    issues.push({level: 'crit', area: 'stream', text: 'Live-Stream unterbrochen – Werte ausgeblendet'});
+  if (recordingError) issues.push({level: 'crit', area: 'recording', text: recordingError});
+  const l = snapshot.links ?? {},
+    d = snapshot.devices ?? {},
+    m = snapshot.measurements ?? {},
+    hw = hardwareOf(snapshot),
+    trainer = hw.trainer.name;
+  const lvl = recording ? 'crit' : 'warn';
+  if (!l.sensor?.connected)
+    issues.push({
+      level: 'crit',
+      area: 'sensor',
+      text: `Sensorstation nicht erreichbar${l.sensor?.error ? ` – ${l.sensor.error}` : ''}`,
+    });
+  else {
+    if (!hw.trainer.present) {
+      // Kein Trainer eingerichtet: kein Hinweis.
+    } else if (!d.kickr?.available)
+      issues.push({
+        level: lvl,
+        area: 'kickr',
+        text: `Sensorstation meldet keine Daten vom ${trainer} – ESPHome-Paket eingespielt?`,
+      });
+    else if (!d.kickr.connected)
+      issues.push({
+        level: lvl,
+        area: 'kickr',
+        text: `${trainer} nicht per Bluetooth verbunden – Trainer an und in Reichweite?`,
+      });
+    else if (!d.kickr.fresh)
+      issues.push({
+        level: lvl,
+        area: 'kickr',
+        text: `${trainer} sendet gerade keine Daten (Pause oder Schlafmodus)`,
+      });
+    if (hw.heartRate.present && !isLive(m.heartRate))
+      issues.push({level: 'warn', area: 'hr', text: 'Kein gültiges Pulssignal'});
+    const missing = d.sensorstation?.missing ?? [];
+    if (missing.length)
+      issues.push({
+        level: 'warn',
+        area: 'sensor',
+        text: `Sensorstation liefert nicht: ${missing.join(', ')}`,
+      });
+  }
+  if (hw.fan.present && !l.fan?.connected)
+    issues.push({
+      level: snapshot.control?.autoArmed ? 'warn' : 'info',
+      area: 'fan',
+      text: `Funkstation nicht erreichbar – Lüfter nicht steuerbar${l.fan?.error ? ` (${l.fan.error})` : ''}`,
+    });
+  return issues;
+}
+export const worstLevel = issues =>
+  issues.some(i => i.level === 'crit')
+    ? 'crit'
+    : issues.some(i => i.level === 'warn')
+      ? 'warn'
+      : issues.length
+        ? 'info'
+        : 'ok';
+
+// ---------- Best efforts (gemeinsam mit dem Server: ../shared/efforts.js) ----------
+export {EFFORT_SECONDS, bestEfforts};
+export const effortLabel = s => (s < 60 ? `${s} s` : `${s / 60} min`);
+
+// ---------- Timelines for categorical lanes ----------
+// Zone of each valid interval (mean of both ends), merged; gaps stay empty.
+export function zoneSegments(points, ftp, gapMs) {
+  const out = [];
+  if (!(ftp > 0)) return out;
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i],
+      b = points[i + 1];
+    if (!Number.isFinite(a.power) || !Number.isFinite(b.power) || b.at - a.at > gapMs || b.at <= a.at)
+      continue;
+    const zone = zoneOf((a.power + b.power) / 2, ftp),
+      last = out.at(-1);
+    if (last && last.value === zone && last.to === a.at) last.to = b.at;
+    else out.push({from: a.at, to: b.at, value: zone});
+  }
+  return out;
+}
+/**
+ * @param {any[]} points
+ * @param {number} gapMs
+ * @param {string[] | null} [labels] aktuelle Stufenbeschriftungen
+ */
+export function fanSegments(points, gapMs, labels = null) {
+  const out = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i],
+      b = points[i + 1],
+      stage = fanStage(a.fanLevel, labels);
+    if (stage === null || b.at - a.at > gapMs || b.at <= a.at) continue;
+    const last = out.at(-1);
+    if (last && last.value === stage && last.to === a.at) last.to = b.at;
+    else out.push({from: a.at, to: b.at, value: stage});
+  }
+  return out;
+}
+
+// ---------- Aggregation for the training library ----------
+export function weekStart(ts) {
+  const d = new Date(ts);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d.getTime();
+}
+export function monthStart(ts) {
+  const d = new Date(ts);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(1);
+  return d.getTime();
+}
+export function isoWeek(ts) {
+  const d = new Date(ts);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + 3 - ((d.getDay() + 6) % 7));
+  const jan4 = new Date(d.getFullYear(), 0, 4);
+  return 1 + Math.round(((d.getTime() - jan4.getTime()) / 86400000 - 3 + ((jan4.getDay() + 6) % 7)) / 7);
+}
+export const rideDuration = (w, now = Date.now()) => Math.max(0, (w.ended_at ?? now) - w.started_at);
+export function volumeBuckets(items, {unit = 'week', count = 12, now = Date.now()} = {}) {
+  const startOf = unit === 'week' ? weekStart : monthStart,
+    buckets = [];
+  let cursor = startOf(now);
+  for (let i = 0; i < count; i++) {
+    buckets.unshift({start: cursor, durationMs: 0, kj: 0, tss: 0, count: 0, tssMissing: 0, label: ''});
+    const d = new Date(cursor);
+    if (unit === 'week') d.setDate(d.getDate() - 7);
+    else d.setMonth(d.getMonth() - 1);
+    cursor = startOf(d.getTime());
+  }
+  for (const w of items) {
+    const s = startOf(w.started_at),
+      b = buckets.find(x => x.start === s);
+    if (!b) continue;
+    b.count++;
+    b.durationMs += rideDuration(w, now);
+    b.kj += w.analysis?.workKj ?? 0;
+    if (Number.isFinite(w.analysis?.tss)) b.tss += w.analysis.tss;
+    else b.tssMissing++;
+  }
+  for (const b of buckets)
+    b.label =
+      unit === 'week'
+        ? `KW ${isoWeek(b.start)}`
+        : new Date(b.start).toLocaleDateString('de-DE', {month: 'short'});
+  return buckets;
+}
+export function zoneTotals(items) {
+  const total = Array(7).fill(0);
+  for (const w of items)
+    (w.analysis?.zoneSeconds ?? []).forEach((s, i) => {
+      if (Number.isFinite(s)) total[i] += s;
+    });
+  return total;
+}
+export function bestOf(items) {
+  return EFFORT_SECONDS.map(seconds => {
+    let best = null;
+    for (const w of items) {
+      const e = w.bestEfforts?.find(x => x.seconds === seconds);
+      if (Number.isFinite(e?.watts) && (!best || e.watts > best.watts))
+        best = {...e, workoutId: w.id, title: w.title, startedAt: w.started_at};
+    }
+    return best ?? {seconds, watts: null};
+  });
+}
+// Interval comparison: deviation of each lap from the mean of all laps with power.
+export function lapRows(laps) {
+  const powered = laps.filter(l => Number.isFinite(l.metrics?.avgPower));
+  const mean = powered.length ? powered.reduce((a, l) => a + l.metrics.avgPower, 0) / powered.length : null;
+  return laps.map(l => ({
+    ...l,
+    durationMs: (l.metrics?.elapsedSeconds ?? 0) * 1000,
+    delta: mean !== null && Number.isFinite(l.metrics?.avgPower) ? l.metrics.avgPower - mean : null,
+    mean,
+  }));
+}
+export const METRIC_STATUS = {
+  available: 'Vollständig berechnet',
+  'short-duration': 'Kurz (< 10 min) – NP nur eingeschränkt aussagekräftig',
+  'sparse-sampling': 'Ältere Aufzeichnung mit ~5-s-Messpunkten – NP/IF/TSS nicht berechenbar',
+  'insufficient-coverage': 'Weniger als 80 % Leistungsdaten – NP/IF/TSS nicht berechnet',
+  'insufficient-dense-data': 'Zu wenige lückenlose Sekunden – NP/IF/TSS nicht berechnet',
+};
+// Order threshold writes so stage II always stays strictly below stage III on the server.
+/**
+ * Reihenfolge zum Speichern geänderter Schwellen, sodass jede Kette (watt2 < watt3 < …) in jedem
+ * Zwischenschritt streng aufsteigend bleibt: erst Absenkungen von unten nach oben, dann Anhebungen von oben.
+ * @param {Record<string, number>} changes
+ * @param {Record<string, number>} current
+ * @param {string[][]} [chains]
+ * @param {string[]} [labels] Stufenbeschriftungen für die Fehlermeldung
+ */
+export function orderSettingWrites(
+  changes,
+  current,
+  chains = DEFAULT_RULE.chains,
+  labels = defaultLevelLabels(10),
+) {
+  const ordered = [],
+    done = new Set();
+  for (const chain of chains) {
+    if (!chain.some(k => changes[k] !== undefined)) continue;
+    const final = chain.map(k => changes[k] ?? current[k]);
+    for (let i = 1; i < chain.length; i++)
+      if (Number.isFinite(final[i - 1]) && Number.isFinite(final[i]) && final[i - 1] >= final[i])
+        return {
+          error: `Die Schwelle für ${labels[i]} muss kleiner als ${labels[i + 1]} sein.`,
+          pair: [chain[i - 1], chain[i]],
+        };
+    const changed = chain.filter(k => changes[k] !== undefined);
+    const down = changed.filter(k => changes[k] < current[k]);
+    const up = changed.filter(k => !(changes[k] < current[k])).reverse();
+    for (const k of [...down, ...up]) {
+      ordered.push(k);
+      done.add(k);
+    }
+  }
+  for (const k of Object.keys(changes)) if (!done.has(k)) ordered.push(k);
+  return {order: ordered};
+}

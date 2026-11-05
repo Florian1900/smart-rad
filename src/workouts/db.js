@@ -1,0 +1,83 @@
+// @ts-check
+// Trainingsdatenbank öffnen: Pragmas, Tabellen und Migrationen. Alle Schritte sind idempotent,
+// eine bestehende Datenbank (auch aus 1.x) wird nur ergänzt, nie verändert oder geleert.
+import {DatabaseSync} from 'node:sqlite';
+
+/**
+ * @param {string} file Pfad oder ':memory:'
+ * @returns {DatabaseSync}
+ */
+export function openWorkoutDatabase(file) {
+  const db = new DatabaseSync(file);
+  checkIntegrity(db, file);
+  db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000; PRAGMA foreign_keys=ON;
+    CREATE TABLE IF NOT EXISTS workouts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      started_at INTEGER NOT NULL, ended_at INTEGER,
+      title TEXT NOT NULL DEFAULT 'Indoor Cycling', notes TEXT NOT NULL DEFAULT '', stop_reason TEXT
+    );
+    CREATE TABLE IF NOT EXISTS samples (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      workout_id INTEGER NOT NULL REFERENCES workouts(id) ON DELETE CASCADE,
+      at INTEGER NOT NULL, power REAL, cadence REAL, speed REAL, heart_rate REAL,
+      temperature REAL, humidity REAL, fan_level TEXT
+    );
+    CREATE INDEX IF NOT EXISTS samples_by_workout ON samples(workout_id,at);
+    CREATE TABLE IF NOT EXISTS athlete (
+      id INTEGER PRIMARY KEY CHECK(id=1), ftp INTEGER NOT NULL, weight_kg REAL NOT NULL
+    );
+    INSERT OR IGNORE INTO athlete(id,ftp,weight_kg) VALUES(1,200,75);
+    CREATE TABLE IF NOT EXISTS laps (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      workout_id INTEGER NOT NULL REFERENCES workouts(id) ON DELETE CASCADE,
+      number INTEGER NOT NULL, label TEXT NOT NULL,
+      started_at INTEGER NOT NULL, ended_at INTEGER,
+      UNIQUE(workout_id,number)
+    );
+    CREATE INDEX IF NOT EXISTS laps_by_workout ON laps(workout_id,number);
+    CREATE TABLE IF NOT EXISTS workout_summaries (
+      workout_id INTEGER PRIMARY KEY REFERENCES workouts(id) ON DELETE CASCADE,
+      summary TEXT NOT NULL
+    );
+  `);
+  const columns = db
+    .prepare('PRAGMA table_info(workouts)')
+    .all()
+    .map(x => x.name);
+  if (!columns.includes('ftp_at_start')) db.exec('ALTER TABLE workouts ADD COLUMN ftp_at_start INTEGER');
+  if (!columns.includes('weight_at_start')) db.exec('ALTER TABLE workouts ADD COLUMN weight_at_start REAL');
+  if (!columns.includes('sample_interval_ms'))
+    db.exec('ALTER TABLE workouts ADD COLUMN sample_interval_ms INTEGER');
+  if (!columns.includes('hr_max_at_start'))
+    db.exec('ALTER TABLE workouts ADD COLUMN hr_max_at_start INTEGER');
+  const athleteColumns = db
+    .prepare('PRAGMA table_info(athlete)')
+    .all()
+    .map(x => x.name);
+  if (!athleteColumns.includes('hr_max')) db.exec('ALTER TABLE athlete ADD COLUMN hr_max INTEGER');
+  return db;
+}
+
+/**
+ * Prüft die Datei, BEVOR irgendetwas geschrieben wird (quick_check: Seiten- und Indexstruktur).
+ * Eine beschädigte Datenbank bleibt unverändert; der Start bricht mit einer klaren Anleitung ab.
+ * @param {DatabaseSync} db
+ * @param {string} file
+ */
+function checkIntegrity(db, file) {
+  let result;
+  try {
+    db.exec('PRAGMA busy_timeout=3000');
+    result = /** @type {{quick_check: string}[]} */ (db.prepare('PRAGMA quick_check').all())
+      .map(r => r.quick_check)
+      .join('; ');
+  } catch (e) {
+    result = String(e?.message ?? e);
+  }
+  if (result === 'ok') return;
+  db.close();
+  throw new Error(
+    `Trainingsdatenbank beschädigt (${file}): ${result.slice(0, 200)}. ` +
+      'Die Datei wurde nicht verändert. Wiederherstellen aus data/backups/ – siehe docs/BETRIEB.md.',
+  );
+}

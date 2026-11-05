@@ -1,0 +1,111 @@
+# =====================================================================
+# SMART RAD – Funkstation (ESP32 + 433-MHz-Sender FS1000A)
+#
+# Drückt die Tasten der Lüfter-Fernbedienung per Funk. Der Lüfter meldet nichts
+# zurück: SMART RAD weiß nur, was gesendet wurde.
+#
+# Verkabelung FS1000A: DATA → GPIO26, VCC → 5 V (VIN), GND → GND.
+# Antenne: 17,3 cm Draht am ANT-Pad (Lambda/4 bei 433 MHz) für mehr Reichweite.
+#
+# Die Funkcodes unten gehören zu einem Vacmaster Cardio54 (AM1202R). Für einen
+# anderen Lüfter die eigenen Codes mit funk-codes-lernen.yaml auslesen und hier
+# eintragen (Anleitung: docs/NACHBAU.md). Die Tastennamen müssen zu fan.levels
+# in SMART RADs config.json passen (Standard: Stufe I–III, Power umschalten).
+# Prüfen: esphome config funkstation.yaml
+# =====================================================================
+
+esphome:
+  name: smart-rad-fan
+  friendly_name: SMART RAD Funkstation
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+# Keine feste IP: SMART RAD findet die Funkstation per mDNS (smart-rad-fan.local).
+# Kein Bluetooth auf diesem ESP, daher ist power_save_mode: none hier richtig (schnellere Antwort).
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  power_save_mode: none
+
+web_server:
+  port: 80
+  version: 3
+  local: true
+  auth:
+    username: smart-rad
+    password: !secret web_password
+    type: digest
+
+remote_transmitter:
+  pin: GPIO26
+  carrier_duty_percent: 100%
+  non_blocking: true
+
+# Funkprotokoll der Fernbedienung (RC-Switch, 320 µs Pulsdauer, 8 Wiederholungen).
+# Codes der Original-Fernbedienung: Power 707025, Stufe 1 707032, Stufe 2 707028, Stufe 3 707026.
+button:
+  - platform: template
+    name: "Stufe I"
+    icon: mdi:fan-speed-1
+    on_press:
+      - remote_transmitter.transmit_rc_switch_raw:
+          code: "000010101100100111011000"
+          protocol: {pulse_length: 320, sync: [1, 31], zero: [1, 3], one: [3, 1]}
+          repeat: {times: 8, wait_time: 0ms}
+      - logger.log: "Stufe I gesendet"
+
+  - platform: template
+    name: "Stufe II"
+    icon: mdi:fan-speed-2
+    on_press:
+      - remote_transmitter.transmit_rc_switch_raw:
+          code: "000010101100100111010100"
+          protocol: {pulse_length: 320, sync: [1, 31], zero: [1, 3], one: [3, 1]}
+          repeat: {times: 8, wait_time: 0ms}
+      - logger.log: "Stufe II gesendet"
+
+  - platform: template
+    name: "Stufe III"
+    icon: mdi:fan-speed-3
+    on_press:
+      - remote_transmitter.transmit_rc_switch_raw:
+          code: "000010101100100111010010"
+          protocol: {pulse_length: 320, sync: [1, 31], zero: [1, 3], one: [3, 1]}
+          repeat: {times: 8, wait_time: 0ms}
+      - logger.log: "Stufe III gesendet"
+
+  # Ein/Aus-Umschalter: SMART RAD sendet ihn nur manuell mit Bestätigung, nie automatisch.
+  - platform: template
+    name: "Power umschalten"
+    icon: mdi:power
+    on_press:
+      - remote_transmitter.transmit_rc_switch_raw:
+          code: "000010101100100111010001"
+          protocol: {pulse_length: 320, sync: [1, 31], zero: [1, 3], one: [3, 1]}
+          repeat: {times: 8, wait_time: 0ms}
+      - logger.log: "Power-Taste gesendet"
+
+  - platform: restart
+    name: "Funkstation Neustart"
+    entity_category: diagnostic
+
+sensor:
+  - platform: wifi_signal
+    name: "Funkstation WLAN Signal"
+    update_interval: 60s
+    entity_category: diagnostic
+
+  - platform: uptime
+    name: "Funkstation Laufzeit"
+    update_interval: 60s
+    entity_category: diagnostic

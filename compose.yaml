@@ -1,0 +1,54 @@
+# SMART RAD 2.1 – liest Sensorstation und Funkstation direkt (ESPHome-Webserver), ohne Home Assistant.
+# Einstellungen in .env (legt install.sh an), Details in data/config.json (siehe config.example.json):
+#   SMART_RAD_BIND=192.168.1.10   LAN-Adresse des Servers, an die SMART RAD bindet (Standard 127.0.0.1)
+#   SMART_RAD_PORT=3000           Port im LAN
+#   SENSOR_URL= / FAN_URL=        nur, wenn mDNS im Netz nicht geht (sonst leer: Suche per Name)
+name: smart-rad-v12
+services:
+  backend:
+    build: .
+    container_name: smart-rad-console
+    restart: unless-stopped
+    # Host-Netz: nötig für mDNS (Multicast), um die ESP32 ohne feste IP-Adressen zu finden.
+    # SMART RAD bindet selbst nur an SMART_RAD_BIND.
+    network_mode: host
+    user: '${SMART_RAD_UID:-1000}:${SMART_RAD_GID:-1000}'
+    environment:
+      SENSOR_URL: '${SENSOR_URL:-}'
+      FAN_URL: '${FAN_URL:-}'
+      SMART_RAD_BIND: '${SMART_RAD_BIND:-127.0.0.1}'
+      PORT: '${SMART_RAD_PORT:-3000}'
+      ESP_USER: '${ESP_USER:-smart-rad}'
+      ESP_PASSWORD_FILE: /run/secrets/esp_password
+      PIN_HASH_FILE: /run/secrets/pin_hash
+      DB_FILE: /app/data/workouts.sqlite
+      CONTROL_FILE: /app/data/control.json
+      SESSION_FILE: /app/data/sessions.json
+      CONFIG_FILE: /app/data/config.json
+      COOKIE_SECURE: '${COOKIE_SECURE:-0}'
+      PUBLIC_ORIGIN: '${PUBLIC_ORIGIN:-}'
+      LOG_FORMAT: '${LOG_FORMAT:-json}'
+      TZ: '${TZ:-Europe/Berlin}'
+    secrets:
+      - esp_password
+      - pin_hash
+    volumes:
+      - ./data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ['CMD', 'node', 'src/healthcheck.js']
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+secrets:
+  esp_password:
+    file: ./secrets/esp_password
+  pin_hash:
+    file: ./secrets/pin_hash
