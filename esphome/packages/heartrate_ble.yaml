@@ -34,8 +34,12 @@ ble_client:
     on_connect:
       then:
         - lambda: |-
-            const auto &d = smart_rad::seen()[id(hr_addr)];
-            const std::string name = d.name.empty() ? smart_rad::mac_str(id(hr_addr)) : d.name;
+            // find() statt []: [] legte für einen noch nicht gesehenen Gurt einen leeren Eintrag (Art '\0') an,
+            // der die JSON-Liste „BLE Geräte in der Nähe“ abschnitt.
+            const auto it = smart_rad::seen().find(id(hr_addr));
+            const std::string name = (it == smart_rad::seen().end() || it->second.name.empty())
+                                         ? smart_rad::mac_str(id(hr_addr))
+                                         : it->second.name;
             ESP_LOGI("puls", "Pulsgurt verbunden: %s", name.c_str());
             id(hr_active).publish_state(name);
     on_disconnect:

@@ -6,3 +6,5 @@ data/*
 node_modules/
 tests/browser/screenshots/
 .update-previous
+esphome/secrets.yaml
+esphome/.esphome/

@@ -4,7 +4,7 @@
   "server": {
     "// port": "Port im Container (1024–65535). Standard 3000.",
     "port": 3000,
-    "// bind": "Adresse, an die der Server bindet. Mit network_mode: host die LAN-Adresse des Servers, sonst 0.0.0.0 im Container. Umgebungsvariable: SMART_RAD_BIND.",
+    "// bind": "Adresse, an die der Server bindet. Mit network_mode: host die LAN-Adresse des Servers, sonst 0.0.0.0 im Container. Mit der mitgelieferten compose.yaml gilt immer SMART_RAD_BIND aus .env (ohne Eintrag 127.0.0.1, also nur lokal erreichbar).",
     "bind": "0.0.0.0",
     "// publicOrigin": "Nur hinter einem Reverse-Proxy mit eigener Adresse nötig, z. B. https://rad.example.org. Sonst null.",
     "publicOrigin": null,

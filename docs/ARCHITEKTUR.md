@@ -1,8 +1,8 @@
 # Architektur
 
-SMART RAD ist ein einzelner Node.js-Prozess ohne npm-Abhängigkeiten. Er hält zu jedem ESP32 eine dauerhafte
-Verbindung, entscheidet über die Frische der Werte, regelt den Lüfter, zeichnet Trainings in SQLite auf und
-liefert die Oberfläche aus.
+SMART RAD ist ein einzelner Node.js-Prozess ohne Laufzeit-Abhängigkeiten. Er hält zu jedem ESP32 eine
+dauerhafte Verbindung, entscheidet über die Frische der Werte, regelt den Lüfter, zeichnet Trainings in
+SQLite auf und liefert die Oberfläche aus.
 
 ## Datenfluss
 

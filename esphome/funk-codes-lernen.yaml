@@ -2,7 +2,9 @@
 # SMART RAD – Funkcodes der Lüfter-Fernbedienung auslesen (einmalig)
 #
 # Ein 433-MHz-Empfänger (z. B. RXB6 oder XY-MK-5V) am ESP32 der Funkstation:
-#   DATA → GPIO27, VCC → 5 V, GND → GND, Antenne 17,3 cm.
+#   DATA → GPIO27, VCC → 3,3 V, GND → GND, Antenne 17,3 cm.
+# Die Pins des ESP32 vertragen höchstens 3,3 V. Ein XY-MK-5V braucht 5 V: dann
+# DATA über einen Spannungsteiler (10 kΩ zu GPIO27, 20 kΩ von GPIO27 nach GND).
 # Flashen, dann im ESPHome-Log jede Taste der Fernbedienung einzeln drücken.
 # Gesucht sind Zeilen wie:
 #   Received RCSwitch Raw: protocol=1 data='000010101100100111011000'

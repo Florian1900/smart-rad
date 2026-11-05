@@ -13,7 +13,7 @@ Rechne für den ersten Aufbau mit einem Nachmittag.
 | 2 × ESP32-Entwicklerboard (z. B. „ESP32 DevKitC“ oder „NodeMCU-32S“, mit USB) | Sensorstation und Funkstation                | Elektronik-Versand, Maker-Shops, Online-Marktplätze | je 6–10 €   |
 | SHT31-Sensorplatine (I²C, 3,3 V)                                              | Raumtemperatur und Luftfeuchte               | Maker-Shops (oft „GY-SHT31-D“)                      | 4–8 €       |
 | 433-MHz-Sender FS1000A                                                        | Funkbefehle an den Lüfter                    | meist im Set mit Empfänger                          | 2–4 € (Set) |
-| 433-MHz-Empfänger (RXB6, XY-MK-5V)                                            | nur einmal: Codes der Fernbedienung auslesen | im Set mit dem Sender                               | –           |
+| 433-MHz-Empfänger (RXB6 empfohlen, läuft an 3,3 V)                            | nur einmal: Codes der Fernbedienung auslesen | im Set mit dem Sender                               | –           |
 | Draht ca. 20 cm (z. B. Klingeldraht)                                          | Antennen 17,3 cm                             | Baumarkt                                            | –           |
 | Steckbrett-Kabel (Dupont, Buchse–Buchse)                                      | Verkabelung ohne Löten                       | Maker-Shops                                         | 3 €         |
 | 2 × USB-Netzteil (5 V, 1 A) + USB-Kabel                                       | Stromversorgung der ESP32                    | vorhanden oder Elektronikmarkt                      | –           |
@@ -26,8 +26,9 @@ Rechne für den ersten Aufbau mit einem Nachmittag.
 abschalten (`"enabled": false`). Die Oberfläche blendet es dann aus.
 
 > Hinweis zu 433 MHz: Das Band ist in Europa für Kurzstreckenfunk wie Funkfernbedienungen freigegeben, mit
-> Grenzen für Sendeleistung und Sendedauer. Nutze den FS1000A ohne Verstärker, sende nur die Codes deiner eigenen
-> Fernbedienung und informiere dich bei Zweifeln über die Regeln in deinem Land.
+> Grenzen für Sendeleistung und Sendedauer (in Deutschland 10 mW ERP, höchstens 10 % Sendedauer). Nutze den
+> FS1000A an 5 V ohne Verstärker (nicht an 12 V), sende nur die Codes deiner eigenen Fernbedienung und informiere
+> dich bei Zweifeln über die Regeln in deinem Land.
 
 ## 2. Verkabelung
 
@@ -73,15 +74,18 @@ docker run --rm -v "$PWD:/config" ghcr.io/esphome/esphome:2026.10.0 config senso
   später bei `./install.sh` ein,
 - `ota_password`: Passwort für Updates über WLAN.
 
-`secrets.yaml` nie veröffentlichen (steht in `.gitignore`).
+`secrets.yaml` nie veröffentlichen. Sie steht in `.gitignore`, ebenso der Build-Ordner `.esphome/`, in dem die
+Passwörter beim Kompilieren ebenfalls landen.
 
 ## 4. Funkcodes der Lüfter-Fernbedienung auslesen
 
 Jede Fernbedienung sendet eigene Codes. `funkstation.yaml` enthält die Codes eines Vacmaster Cardio54 – für
 deinen Lüfter brauchst du deine eigenen.
 
-1. Den **Empfänger** an den ESP32 der Funkstation anschließen: DATA → GPIO27, VCC → 5V, GND → GND, ebenfalls mit
-   17,3-cm-Antenne.
+1. Den **Empfänger** an den ESP32 der Funkstation anschließen: DATA → GPIO27, VCC → **3V3**, GND → GND, ebenfalls
+   mit 17,3-cm-Antenne. Die Pins des ESP32 vertragen höchstens 3,3 V – ein Empfänger an 5 V liefert auch sein
+   Datensignal mit 5 V. Der RXB6 läuft an 3,3 V. Ein XY-MK-5V braucht 5 V: dann DATA über einen Spannungsteiler
+   anschließen (DATA → 10 kΩ → GPIO27, GPIO27 → 20 kΩ → GND).
 2. Die Lern-Firmware per USB flashen und das Log öffnen:
    ```bash
    docker run --rm -it --device=/dev/ttyUSB0 -v "$PWD:/config" ghcr.io/esphome/esphome:2026.10.0 run funk-codes-lernen.yaml
