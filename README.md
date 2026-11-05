@@ -10,7 +10,7 @@ einem Smart-Trainer, einem Pulsgurt und einem Standventilator mit Funkfernbedien
 
 SMART RAD liest Leistung, Kadenz, Puls und Raumtemperatur direkt von den ESP32 (ESPHome), zeigt alles live im
 Browser und auf dem Fernseher, zeichnet jede Einheit sekundengenau auf und regelt den Lüfter nach
-Leistung, Puls und Raumtemperatur. Kein Home Assistant, keine Cloud, keine npm-Abhängigkeiten.
+Leistung, Puls und Raumtemperatur. Kein Home Assistant, keine Cloud, keine Laufzeit-Abhängigkeiten.
 
 ![Übersicht](docs/bilder/overview.png)
 

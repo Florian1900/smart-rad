@@ -10,7 +10,7 @@
     "start": "node src/server.js",
     "test": "node --test tests/*.test.js"
   },
-  "description": "SMART RAD: KICKR, Puls und Lüfter direkt über ESPHome, ohne Home Assistant. Keine npm-Abhängigkeiten.",
+  "description": "SMART RAD: KICKR, Puls und Lüfter direkt über ESPHome, ohne Home Assistant. Keine Laufzeit-Abhängigkeiten.",
   "devDependencies": {
     "@eslint/js": "9.36.0",
     "@types/node": "24.5.2",
