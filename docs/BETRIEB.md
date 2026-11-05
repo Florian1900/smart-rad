@@ -89,17 +89,3 @@ docker compose start backend
 Firmware-Änderungen in `esphome/` mit ESPHome flashen (über WLAN: `esphome run sensorstation.yaml`). Während des
 Flashens ist der ESP getrennt; SMART RAD zeigt das an und verbindet sich danach von selbst neu. Eine fest
 gewählte Bluetooth-Adresse bleibt erhalten.
-
-## Umstieg von SMART RAD 2.0
-
-2.1 läuft mit derselben Datenbank, denselben Einstellungen (`data/control.json`) und Sitzungen weiter. Neu:
-
-1. **Host-Netz:** `compose.yaml` nutzt `network_mode: host` (für mDNS). SMART RAD bindet dann selbst an
-   `SMART_RAD_BIND` aus `.env` – dort muss die LAN-Adresse des Servers stehen, sonst ist SMART RAD nur lokal
-   erreichbar.
-2. **Feste Adressen sind optional:** `SENSOR_URL` und `FAN_URL` in `.env` gelten weiter. Leer gelassen, sucht
-   SMART RAD die ESP32 per mDNS (`smart-rad-sensor.local`, `smart-rad-fan.local`).
-3. **Gerätenamen** für die Oberfläche in `data/config.json` eintragen (`devices.trainer.name` usw.), sonst steht
-   dort „Smart-Trainer“, „Pulsgurt“, „Lüfter“.
-4. **Neue Sensorstation-Firmware** (`esphome/sensorstation.yaml`) für die Bluetooth-Geräteauswahl. Ohne sie läuft
-   alles wie bisher; nur „Geräte in der Nähe“ bleibt leer.
