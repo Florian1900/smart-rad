@@ -2,123 +2,101 @@
 
 [![CI](https://github.com/Florian1900/smart-rad/actions/workflows/ci.yml/badge.svg)](https://github.com/Florian1900/smart-rad/actions/workflows/ci.yml)
 [![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-blue.svg)](LICENSE)
-![Node.js 24](https://img.shields.io/badge/Node.js-24-339933?logo=node.js&logoColor=white)
-![ESPHome](https://img.shields.io/badge/ESPHome-2026.10-000000?logo=esphome&logoColor=white)
 
-Trainings-Cockpit und automatische Lüftersteuerung für das Indoor-Cycling – selbst gebaut aus zwei ESP32,
-einem Smart-Trainer, einem Pulsgurt und einem Standventilator mit Funkfernbedienung.
+Mein Trainings-Cockpit für die Rolle. Zwei ESP32 lesen Trainer, Pulsgurt und Raumtemperatur aus, ein kleiner
+Node-Server zeichnet alles auf und zeigt es live im Browser oder auf dem Fernseher. Und weil mir beim Fahren
+irgendwann zu warm wurde und ich keine Lust mehr hatte, ständig an der Fernbedienung vom Ventilator rumzudrücken,
+macht das jetzt auch der ESP über 433 MHz, je nach Watt, Puls und Temperatur.
 
-SMART RAD liest Leistung, Kadenz, Puls und Raumtemperatur direkt von den ESP32 (ESPHome), zeigt alles live im
-Browser und auf dem Fernseher, zeichnet jede Einheit sekundengenau auf und regelt den Lüfter nach
-Leistung, Puls und Raumtemperatur. Kein Home Assistant, keine Cloud, keine Laufzeit-Abhängigkeiten.
+Läuft komplett lokal in Docker. Kein Home Assistant, keine Cloud.
 
 ![Übersicht](docs/bilder/overview.png)
 
-## Funktionen
+## Was es kann
 
-- **Live-Cockpit** für Browser, Tablet und Fernseher (Fire TV): Leistung mit Zonen, Puls, Kadenz, Rundenvergleich,
-  Verlauf der letzten 10 Minuten. Race- und TV-Modus, bedienbar mit der Fernbedienung.
-- **Aufzeichnung mit 1 Hz** auf dem Server, unabhängig vom Browser. Runden, Notizen, Export als CSV und TCX
-  (Strava, intervals.icu, TrainingPeaks). Ein Neustart des Servers beendet kein Training.
-- **Auswertung:** NP, IF, TSS, Zonenzeiten (Leistung und Puls), Bestwerte 5 s – 20 min, Wochen- und Monatsumfang.
-  Lücken bleiben Lücken – nichts wird erfunden.
-- **Lüfterautomatik** mit 1 bis 8 Stufen nach Regelwatt (15-s-Mittel), Puls und Raumtemperatur, mit Hysterese,
-  Wartezeiten und Simulation. Die Automatik drückt nie die Ein/Aus-Taste.
-- **Ehrliche Daten:** Jeder Wert hat einen Status (live, veraltet, getrennt). Fällt ein Gerät aus, sieht man es
-  sofort – im Cockpit innerhalb von Sekunden.
-- **Selbstfindend:** Die ESP32 werden per mDNS gefunden, Pulsgurte und Trainer per Bluetooth – ohne feste IP- oder
-  MAC-Adressen. Auswahl bequem in der Oberfläche.
-- **Anpassbar:** Eigene Gerätenamen, Lüfterstufen, Funktasten; ohne Lüfter, Pulsgurt oder Temperatursensor läuft
-  der Rest weiter.
-- **Robust:** monotone Uhr gegen Zeitsprünge, Puffer bei Datenbankfehlern, Integritätsprüfung, nächtliche
-  Sicherung, Update mit automatischem Rollback.
+- Live-Anzeige mit Watt, Zonen, Puls, Kadenz und Runden. Auf dem Fire TV mit der Fernbedienung bedienbar.
+- Aufzeichnung mit 1 Hz direkt auf dem Server, Browser zu oder Server-Neustart ist egal.
+- Export als CSV und TCX, z. B. für Strava oder intervals.icu
+- NP, IF, TSS, Zonenzeiten, Bestwerte und Wochen-/Monatsumfang
+- Lüfter mit bis zu 8 Stufen, mit Hysterese damit er nicht dauernd hin und her schaltet.
+  Ausschalten muss man ihn selbst, die Automatik drückt nie die Power-Taste.
+- Wenn ein Sensor weg ist sieht man das sofort. Lücken in der Aufzeichnung bleiben Lücken, da wird nichts
+  geschönt.
+- ESP32 werden per mDNS gefunden, Gurt und Trainer per Bluetooth. Keine IPs oder MAC-Adressen eintragen.
 
-| Fahrt                          | Cockpit (Race/TV)                        | Kühlung                             |
+| Fahrt                          | Cockpit (TV)                             | Kühlung                             |
 | ------------------------------ | ---------------------------------------- | ----------------------------------- |
 | ![Fahrt](docs/bilder/ride.png) | ![Cockpit](docs/bilder/cockpit-race.png) | ![Kühlung](docs/bilder/cooling.png) |
 
-## Was du brauchst
+## Hardware
 
-|                   |                                                                                |
-| ----------------- | ------------------------------------------------------------------------------ |
-| **Trainer**       | Smart-Trainer mit Bluetooth-FTMS (z. B. Wahoo KICKR, Tacx, Elite)              |
-| **Puls**          | Bluetooth-Pulsgurt mit Heart-Rate-Profil (z. B. COROS, Polar, Garmin HRM-Dual) |
-| **Sensorstation** | ESP32 + SHT31 (Temperatur/Feuchte) – liest Trainer und Pulsgurt per Bluetooth  |
-| **Funkstation**   | ESP32 + 433-MHz-Sender FS1000A – drückt die Tasten der Lüfter-Fernbedienung    |
-| **Lüfter**        | Standventilator mit 433-MHz-Funkfernbedienung                                  |
-| **Server**        | Linux mit Docker (Raspberry Pi 4/5, Mini-PC, NAS)                              |
+Bei mir: Wahoo KICKR CORE 2, COROS-Pulsgurt, Vacmaster-Standventilator mit Funkfernbedienung und ein Raspberry Pi.
 
-Materialkosten ohne Trainer, Gurt und Lüfter: etwa 30 €. Alles Weitere in [docs/NACHBAU.md](docs/NACHBAU.md).
-Trainer, Pulsgurt, Temperatursensor und Lüfter sind einzeln optional.
+Dazu gebaut:
 
-## So funktioniert es
+- **Sensorstation:** ESP32 + SHT31, holt sich Trainer und Gurt per Bluetooth
+- **Funkstation:** ESP32 + FS1000A (433 MHz), drückt die Tasten der Lüfter-Fernbedienung
+
+Kostet zusammen so um die 30 €. Andere FTMS-Trainer und normale Bluetooth-Pulsgurte sollten auch gehen, hab ich
+aber nicht alle getestet. Lüfter, Gurt und Temperatursensor sind optional. Bauanleitung:
+[docs/NACHBAU.md](docs/NACHBAU.md)
 
 ```
-Trainer   ──Bluetooth──┐
-Pulsgurt  ──Bluetooth──┤ Sensorstation (ESP32, ESPHome) ──Server-Sent Events──┐
-SHT31     ──I²C────────┘                                                      ├─► SMART RAD (Docker) ─► Browser / TV
-Lüfter    ◄──433 MHz──── Funkstation (ESP32, ESPHome)  ◄──Tastendruck (HTTP)──┘
+Trainer   ──BLE──┐
+Pulsgurt  ──BLE──┤ Sensorstation (ESP32) ──SSE──┐
+SHT31     ──I²C──┘                              ├─► SMART RAD (Docker) ─► Browser / TV
+Lüfter    ◄─433 MHz── Funkstation (ESP32) ◄─HTTP┘
 ```
 
 Mehr dazu in [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
 
-## Schnellstart
+## Installieren
 
-Voraussetzungen: ein Linux-Server mit Docker (z. B. ein Raspberry Pi 4 oder ein kleiner PC) und zwei
-geflashte ESP32. Wie man die Hardware baut und flasht, steht Schritt für Schritt in
-[docs/NACHBAU.md](docs/NACHBAU.md).
+Braucht einen Linux-Rechner mit Docker und die zwei geflashten ESP32.
 
 ```bash
 git clone https://github.com/Florian1900/smart-rad.git
 cd smart-rad
-./install.sh        # fragt Adresse, ESP-Passwort und PIN ab und startet SMART RAD
+./install.sh
 ```
 
-Danach im Browser `http://<server-adresse>:3000` öffnen und mit der PIN anmelden.
+Das Skript fragt Adresse, ESP-Passwort und PIN ab. Danach `http://<server>:3000` aufmachen.
 
-| Aufgabe                        | Befehl / Datei                                    |
-| ------------------------------ | ------------------------------------------------- |
-| Einstellungen (Geräte, Stufen) | `data/config.json`, Vorlage `config.example.json` |
-| PIN ändern                     | `./install.sh --pin`                              |
-| Update (mit Rollback)          | `./update.sh`                                     |
-| Zurück zum vorherigen Stand    | `./update.sh --rollback`                          |
-| Logs                           | `docker compose logs --tail=100 backend`          |
+- Einstellungen: `data/config.json` (Vorlage: `config.example.json`)
+- PIN ändern: `./install.sh --pin`
+- Update: `./update.sh`, falls was kaputt geht `./update.sh --rollback`
 
-Betrieb, Sicherung und Wiederherstellung: [docs/BETRIEB.md](docs/BETRIEB.md).
+Backup und Betrieb: [docs/BETRIEB.md](docs/BETRIEB.md)
 
-## Ohne Hardware ausprobieren
+## Ohne Hardware testen
 
 ```bash
-./dev.sh mock       # http://127.0.0.1:3100, PIN 135790 – zwei simulierte ESP32
+./dev.sh mock
 ```
 
-Szenarien während des Laufs, z. B. `http://127.0.0.1:3101/mock?kickr=off` (Trainer aus) oder `?fan=drop`.
+Startet zwei simulierte ESP32, dann `http://127.0.0.1:3100` mit PIN `135790`. Über
+`http://127.0.0.1:3101/mock?kickr=off` oder `?fan=drop` kann man Ausfälle simulieren.
 
 ## Entwickeln
 
-Alles läuft über Docker, Node.js muss nicht installiert sein:
+Node muss nicht installiert sein, läuft alles über Docker:
 
 ```bash
-./dev.sh test       # alle Tests
-./dev.sh lint       # Prettier, ESLint, ShellCheck
-./dev.sh check      # Typprüfung (tsc --checkJs)
-./dev.sh smoke      # Browser-Test mit Playwright
+./dev.sh test
+./dev.sh lint
+./dev.sh check
+./dev.sh smoke
 ```
 
-Hinweise für Beiträge: [CONTRIBUTING.md](CONTRIBUTING.md). Änderungen: [CHANGELOG.md](CHANGELOG.md).
+Siehe auch [CONTRIBUTING.md](CONTRIBUTING.md) und [CHANGELOG.md](CHANGELOG.md).
 
-## Projektstatus
+## Sonstiges
 
-SMART RAD läuft täglich in einer Trainingshütte (Wahoo KICKR CORE 2, COROS-Pulsgurte, Vacmaster-Lüfter).
-Andere Trainer, Gurte und Lüfter sollten funktionieren, solange sie die Standards unterstützen
-(Bluetooth FTMS, Heart Rate Profile, 433-MHz-RC-Switch) – Erfahrungsberichte und Pull Requests sind willkommen.
-Fehler bitte als [Issue](https://github.com/Florian1900/smart-rad/issues) melden, Sicherheitslücken nach
-[SECURITY.md](SECURITY.md).
+Ich fahr damit fast jeden Tag, das Ding wird also benutzt. Bugs gern als
+[Issue](https://github.com/Florian1900/smart-rad/issues), Sicherheitsprobleme bitte nach [SECURITY.md](SECURITY.md).
+Wenn's bei dir mit anderer Hardware läuft, freu ich mich über eine kurze Rückmeldung.
 
-## Lizenz
-
-[MIT](LICENSE). Die Schrift Barlow Semi Condensed steht unter der SIL Open Font License
+MIT-Lizenz, siehe [LICENSE](LICENSE). Die Schrift Barlow Semi Condensed steht unter der SIL Open Font License
 (`src/public/fonts/OFL-Barlow.txt`).
 
-SMART RAD ist ein privates Bastelprojekt und steht in keiner Verbindung zu Wahoo, COROS, Vacmaster oder anderen
-genannten Herstellern. Markennamen dienen nur der Beschreibung kompatibler Geräte.
+Privates Bastelprojekt, hat nichts mit Wahoo, COROS, Vacmaster & Co. zu tun.
