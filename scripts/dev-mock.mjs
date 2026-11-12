@@ -4,7 +4,8 @@
 // simulated ESP32s (Sensorstation + Funkstation, ESPHome web_server with Digest auth).
 //
 //   node scripts/dev-mock.mjs                 -> http://127.0.0.1:3100  (PIN 135790)
-//   Scenarios while running:  http://127.0.0.1:3101/mock?kickr=off|on&pulse=off|on&sensor=drop&fan=drop|silent|on&ride=off|on
+//   Scenarios while running:  http://127.0.0.1:3101/mock?kickr=off|on|refused&pulse=off|on&sensor=drop&fan=drop|silent|on&ride=off|on&wifi=-86
+//   kickr=refused: Trainer lehnt Bluetooth ab (schon mit Zwift verbunden); wifi: WLAN-Signal der Sensorstation in dBm
 import http from 'node:http';
 import {mkdtempSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -47,7 +48,10 @@ const sim = {
   t0: Date.now(),
   ride: true,
   kickr: true,
+  /** Trainer lehnt Bluetooth ab (z. B. schon per Bluetooth mit Zwift verbunden). */
+  kickrRefused: false,
   pulse: true,
+  wifi: -63,
   hr: 105,
   temp: 21.2,
   packets: 0,
@@ -83,6 +87,16 @@ setInterval(() => {
     if (sim.uptime % 2 === 0) sensor.publish('sensor', 'KICKR BLE Pakete', (sim.packets += 8));
   }
   sensor.publish('binary_sensor', 'KICKR BLE verbunden', sim.kickr);
+  if (sim.uptime % 5 === 0 || sim.uptime === 1) {
+    // Status der Bluetooth-Slots wie die Sensorstation-Firmware ab 2.2.
+    sensor.publish(
+      'text_sensor',
+      'Trainer Status',
+      sim.kickr ? 'verbunden' : sim.kickrRefused ? 'abgelehnt:3' : 'sucht',
+    );
+    sensor.publish('text_sensor', 'Puls Status', sim.pulse ? 'verbunden' : 'sucht');
+    sensor.publish('sensor', 'WLAN Signal', sim.wifi, 'dBm');
+  }
   if (sim.uptime % 2 === 0) {
     const hr = sim.pulse ? Math.round(sim.hr) : null;
     sensor.publish('sensor', 'SMART RAD Puls', hr, 'bpm');
@@ -108,7 +122,6 @@ setInterval(() => {
   }
   if (sim.uptime === 1) for (const [name, value] of sensor.texts) sensor.publish('text', name, value);
   if (sim.uptime % 30 === 1) {
-    sensor.publish('sensor', 'WLAN Signal', -63, 'dBm');
     sensor.publish('sensor', 'Laufzeit', sim.uptime, 's');
     sensor.publish('sensor', 'Freier Speicher', 61234, 'B');
     sensor.publish('sensor', 'KICKR BLE Signal', -71, 'dBm');
@@ -121,7 +134,10 @@ const [sensorUrl, fanUrl] = [await sensor.listen(), await fan.listen()];
 http
   .createServer((req, res) => {
     const q = new URL(req.url ?? '/', 'http://x').searchParams;
-    for (const k of ['kickr', 'pulse', 'ride']) if (q.has(k)) sim[k] = q.get(k) !== 'off';
+    for (const k of ['kickr', 'pulse', 'ride'])
+      if (q.has(k)) sim[k] = !['off', 'refused'].includes(q.get(k) ?? '');
+    if (q.has('kickr')) sim.kickrRefused = q.get('kickr') === 'refused';
+    if (q.has('wifi') && Number.isFinite(Number(q.get('wifi')))) sim.wifi = Number(q.get('wifi'));
     if (q.get('sensor') === 'drop') sensor.drop();
     if (q.get('fan') === 'drop') fan.drop();
     if (q.has('fan')) fan.silent = q.get('fan') === 'silent';

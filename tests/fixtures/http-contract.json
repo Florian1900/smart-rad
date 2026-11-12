@@ -11,7 +11,7 @@
     "nosniff": "nosniff",
     "body": {
       "status": "degraded",
-      "version": "2.1.0",
+      "version": "2.2.0",
       "uptimeSeconds": "[Laufzeit]",
       "recording": false,
       "sensor": false,
@@ -509,7 +509,7 @@
     "disposition": null,
     "nosniff": "nosniff",
     "body": {
-      "version": "2.1.0",
+      "version": "2.2.0",
       "timestamp": "2026-11-03T18:00:00.000Z",
       "links": {
         "sensor": {
@@ -551,12 +551,18 @@
           "uptime": null,
           "freeHeap": null,
           "restarts": 0,
-          "missing": []
+          "missing": [],
+          "drops30m": 0,
+          "restarts3h": 0,
+          "trainerStatus": null,
+          "hrStatus": null
         },
         "funkstation": {
           "online": false,
           "uptime": null,
-          "restarts": 0
+          "restarts": 0,
+          "drops30m": 0,
+          "restarts3h": 0
         },
         "pulsePresent": false,
         "activeCoros": null
@@ -723,6 +729,32 @@
           "reason": "Keine aktuellen Trainingsdaten: Sensorstation nicht erreichbar; Sensorstation nicht erreichbar"
         }
       },
+      "diagnosis": [
+        {
+          "id": "sensor-offline",
+          "tone": "crit",
+          "device": "sensor",
+          "title": "Sensorstation nicht erreichbar",
+          "detail": "Keine Verbindung.",
+          "fixes": [
+            "Strom der Sensorstation prüfen (USB-Netzteil, Kabel)",
+            "Im Router nachsehen, ob smart-rad-sensor im WLAN ist",
+            "Sensorstation kurz stromlos machen"
+          ]
+        },
+        {
+          "id": "fan-offline",
+          "tone": "warn",
+          "device": "fan",
+          "title": "Funkstation nicht erreichbar",
+          "detail": "Keine Verbindung.",
+          "fixes": [
+            "Strom der Funkstation prüfen (USB-Netzteil, Kabel)",
+            "Im Router nachsehen, ob smart-rad-fan im WLAN ist",
+            "Funkstation kurz stromlos machen"
+          ]
+        }
+      ],
       "control": {
         "mode": "Manuell",
         "autoArmed": false,
@@ -742,6 +774,10 @@
           "temp2": 22,
           "temp3": 26,
           "hysteresisTemp": 1,
+          "hrWarmupMinutes": 10,
+          "tempRef": 20,
+          "tempShiftWatt": 4,
+          "tempShiftHr": 1,
           "riseSeconds": 10,
           "fallSeconds": 45,
           "minSeconds": 15,
@@ -772,7 +808,23 @@
           "temp"
         ],
         "powerButton": true,
-        "recordLevel": null
+        "recordLevel": null,
+        "effectiveThresholds": {
+          "watt2": 180,
+          "watt3": 250,
+          "hr2": 140,
+          "hr3": 160,
+          "temp2": 22,
+          "temp3": 26
+        },
+        "adaptation": {
+          "roomDelta": null,
+          "wattShift": 0,
+          "hrShift": 0,
+          "hrCounts": false,
+          "warmupLeftSeconds": 600,
+          "activeSeconds": 0
+        }
       }
     }
   },
@@ -787,7 +839,7 @@
     "disposition": null,
     "nosniff": "nosniff",
     "body": {
-      "version": "2.1.0",
+      "version": "2.2.0",
       "timestamp": "2026-11-03T18:00:00.000Z",
       "links": {
         "sensor": {
@@ -829,12 +881,18 @@
           "uptime": null,
           "freeHeap": null,
           "restarts": 0,
-          "missing": []
+          "missing": [],
+          "drops30m": 0,
+          "restarts3h": 0,
+          "trainerStatus": null,
+          "hrStatus": null
         },
         "funkstation": {
           "online": false,
           "uptime": null,
-          "restarts": 0
+          "restarts": 0,
+          "drops30m": 0,
+          "restarts3h": 0
         },
         "pulsePresent": false,
         "activeCoros": null
@@ -880,6 +938,10 @@
           "temp2": 22,
           "temp3": 26,
           "hysteresisTemp": 1,
+          "hrWarmupMinutes": 10,
+          "tempRef": 20,
+          "tempShiftWatt": 4,
+          "tempShiftHr": 1,
           "riseSeconds": 10,
           "fallSeconds": 45,
           "minSeconds": 15,
@@ -910,7 +972,23 @@
           "temp"
         ],
         "powerButton": true,
-        "recordLevel": null
+        "recordLevel": null,
+        "effectiveThresholds": {
+          "watt2": 180,
+          "watt3": 250,
+          "hr2": 140,
+          "hr3": 160,
+          "temp2": 22,
+          "temp3": 26
+        },
+        "adaptation": {
+          "roomDelta": null,
+          "wattShift": 0,
+          "hrShift": 0,
+          "hrCounts": false,
+          "warmupLeftSeconds": 600,
+          "activeSeconds": 0
+        }
       }
     }
   },
@@ -1413,7 +1491,7 @@
     "nosniff": "nosniff",
     "body": {
       "bytes": 242825,
-      "sha256": "b056a34571b547f7"
+      "sha256": "78a9a9c57c7ac0fa"
     }
   },
   {

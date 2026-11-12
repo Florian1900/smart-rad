@@ -111,8 +111,6 @@ export function levelFor(value, t2, t3, hysteresis, current) {
 }
 
 const fmt = (v, d) => v.toLocaleString('de-DE', {minimumFractionDigits: d, maximumFractionDigits: d});
-const signed = (/** @type {number} */ v, /** @type {string} */ unit) =>
-  `${v > 0 ? '+' : '−'}${Math.abs(v)} ${unit}`;
 
 /**
  * @typedef {object} Adaptation Wie Körper und Raum die Schwellen gerade verändern.
@@ -216,15 +214,6 @@ export function evaluate(inputs, s, current, rule = DEFAULT_RULE, ctx = {}) {
   if (hrWaiting !== null && hrWaiting > (target ?? 1))
     notes.push(
       `Puls zählt erst ab Minute ${s.hrWarmupMinutes} (Aufwärmen, noch ${Math.ceil(adapt.warmupLeftSeconds / 60)} min)`,
-    );
-  if (adapt.roomDelta !== null && (adapt.shift.power || adapt.shift.hr))
-    notes.push(
-      `Raum ${fmt(/** @type {number} */ (inputs.temp), 1)} °C: Schwellen ${[
-        adapt.shift.power ? signed(adapt.shift.power, 'W') : null,
-        adapt.shift.hr ? signed(adapt.shift.hr, 'bpm') : null,
-      ]
-        .filter(Boolean)
-        .join(' / ')}`,
     );
   if (notes.length && target !== null) reason += ` · ${notes.join(' · ')}`;
   return {requested, target, reason, adapt, effective: eff};

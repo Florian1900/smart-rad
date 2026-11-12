@@ -2,6 +2,34 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [2.2.0] – 2026-11
+
+Lüfterregel nach Körper und Raum, Verbindungsdiagnose mit Abhilfe, robustere Bluetooth-Verbindungen.
+
+### Neu
+
+- **Puls erst nach dem Aufwärmen:** Der Puls hebt die Lüfterstufe erst ab Fahrminute N (Standard 10). Beim
+  Losfahren steigt er schnell, warm wird einem erst später. Fahrzeit läuft ab 40 W, Pausen bis 5 min zählen mit.
+- **Schwellen nach Raumtemperatur:** Watt- und Puls-Schwellen verschieben sich je °C Abstand zur
+  Bezugstemperatur (Standard 20 °C, 4 W/°C, 1 bpm/°C, höchstens 15 °C). In der kalten Hütte kommt der Wind
+  später, in der warmen früher. Alles unter _Kühlung → Regelparameter_ einstellbar, 0 schaltet ab.
+- **Probleme und Abhilfe:** Übersicht und System zeigen, was gerade nicht stimmt, die wahrscheinliche Ursache
+  und was man tun kann – z. B. Trainer lehnt Bluetooth ab (schon mit Zwift verbunden), WLAN der ESP32 zu
+  schwach, häufige Abbrüche, Neustarts der Sensorstation.
+- **Sensorstation-Firmware:** „Trainer Status“ und „Puls Status“ (verbunden, verbinde, sucht, nicht gefunden,
+  abgelehnt). Der ESP verbindet sich nur noch mit Geräten, die gerade funken, bricht hängende Versuche nach
+  25 s ab und pausiert nach 3 Fehlversuchen 60 s.
+- **Log:** Abbrüche der ESP32 mit letztem WLAN-Signal und Häufung, Neustarts mit freiem Speicher,
+  Bluetooth-Statuswechsel von Trainer und Pulsgurt.
+- Simulator: `?kickr=refused` (Trainer lehnt ab) und `?wifi=-86` (schwaches WLAN).
+
+### Behoben
+
+- Ohne angelegten Pulsgurt versuchte die Sensorstation alle 10 s, sich mit ihm zu verbinden. Jeder Versuch
+  hielt die Bluetooth-Suche bis zu 20 s an – der Trainer wurde dann oft gar nicht gefunden.
+- Startete Docker SMART RAD, bevor das Netz die LAN-Adresse hatte (`EADDRNOTAVAIL`), stürzte der Server ab und
+  wurde im Sekundentakt neu gestartet. Jetzt wartet er auf die Adresse.
+
 ## [2.1.0] – 2026-11
 
 Umbau für Robustheit, Anpassbarkeit und Veröffentlichung. Datenbank, Einstellungen (`control.json`) und
@@ -62,4 +90,5 @@ Sitzungen aus 2.0 bleiben gültig; die API ist abwärtskompatibel (nur neue Feld
 - Lüfterregel in SMART RAD: Regelwatt (15-s-Mittel), Puls, Raumtemperatur, Hysterese, Wartezeiten, Simulation.
 - Eine Prüfung für alles: `store.readiness()`.
 
+[2.2.0]: https://github.com/Florian1900/smart-rad/releases/tag/v2.2.0
 [2.1.0]: https://github.com/Florian1900/smart-rad/releases/tag/v2.1.0

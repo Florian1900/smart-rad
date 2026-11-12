@@ -3,6 +3,7 @@
 // One place decides what is fresh (measurement / readiness); UI, recorder and fan rule all ask here.
 import {VERSION} from './version.js';
 import {SENSOR_ENTITIES, FAN_ENTITIES, DEFAULT_HARDWARE, requiredEntities} from './devices.js';
+import {diagnose, parseBleStatus} from './diagnosis.js';
 
 // maxAge: seconds a value stays valid after it arrived. kickr: also needs live Bluetooth packets.
 const NUMERIC = {
@@ -19,6 +20,11 @@ const AVERAGES = {avg3: 3, avg15: 15, avg30: 30};
 export const RULE_POWER_SECONDS = 15; // "Regelwatt" = 15-s-Mittel der Leistung
 export const KICKR_LIVE_S = 6; // ESP publishes power ~1/s and the packet counter every 2 s
 const DEVICE_LABEL = {sensor: 'Sensorstation', fan: 'Funkstation'};
+/** So lange merkt sich SMART RAD Abbrüche und Neustarts der ESP32 (für die Diagnose). */
+const HISTORY_MS = 3 * 3600_000;
+const WIFI_KEY = {sensor: 'sensorWifi', fan: 'fanWifi'};
+/** Statuswechsel der Bluetooth-Slots, die ins Protokoll gehören (mit Ton). */
+const BLE_SLOT = {trainerStatus: 'trainer', hrStatus: 'heartRate'};
 
 function readValue(domain, event) {
   if (domain === 'binary_sensor') {
@@ -72,6 +78,10 @@ export class TelemetryStore {
       fan: {label: 'Funkstation', host: null, connected: false, since: null, lastEventAt: null, error: null},
     };
     this.restarts = {sensor: 0, fan: 0};
+    /** @type {{sensor: number[], fan: number[]}} monotone Zeitpunkte der Verbindungsabbrüche */
+    this.drops = {sensor: [], fan: []};
+    /** @type {{sensor: number[], fan: number[]}} monotone Zeitpunkte der ESP-Neustarts */
+    this.restartTimes = {sensor: [], fan: []};
     /** @type {number | null} Monotoner Zeitpunkt des letzten KICKR-Lebenszeichens. */
     this.lastKickrT = null;
     this.lastPackets = null;
@@ -111,12 +121,42 @@ export class TelemetryStore {
     if (status.connected && !before) this.linkT[device] = this.mono();
     this.links[device] = {...this.links[device], ...status, label: DEVICE_LABEL[device]};
     if (!status.connected && device === 'sensor') this.lastPackets = null; // next counter value is a new baseline
-    if (before !== status.connected)
+    if (before && !status.connected) this.remember(this.drops[device]);
+    if (before !== status.connected) {
+      // Beim Abbruch das letzte WLAN-Signal und die Häufung mitschreiben: Das Log soll die Ursache zeigen.
+      const wifi = this.raw(WIFI_KEY[device])?.value;
+      const context = status.connected
+        ? ''
+        : [
+            typeof wifi === 'number' ? `WLAN zuletzt ${wifi} dBm` : null,
+            this.recent(this.drops[device], 30 * 60_000) > 1
+              ? `${this.recent(this.drops[device], 30 * 60_000)}× in 30 min`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(', ');
       this.note(
-        `${DEVICE_LABEL[device]} ${status.connected ? 'verbunden' : `getrennt${status.error ? `: ${status.error}` : ''}`}`,
+        `${DEVICE_LABEL[device]} ${status.connected ? 'verbunden' : `getrennt${status.error ? `: ${status.error}` : ''}`}${context ? ` (${context})` : ''}`,
         status.connected ? 'ok' : 'warn',
       );
+    }
     this.emit();
+  }
+  /** @param {number[]} list */
+  remember(list) {
+    const t = this.mono();
+    list.push(t);
+    while (list.length && list[0] < t - HISTORY_MS) list.shift();
+  }
+  /**
+   * Wie oft im Zeitfenster?
+   * @param {number[]} list
+   * @param {number} windowMs
+   * @param {number} [now] Wanduhr
+   */
+  recent(list, windowMs, now = this.clock()) {
+    const t = this.elapsedAt(now);
+    return list.filter(x => x >= t - windowMs).length;
   }
   /** One state event from an ESP; `key` from devices.js matching. */
   ingest(device, key, event, at = this.clock()) {
@@ -145,9 +185,32 @@ export class TelemetryStore {
       value + 5 < previous.value
     ) {
       this.restarts[device]++;
-      this.note(`${DEVICE_LABEL[device]} wurde neu gestartet`, 'warn');
+      this.remember(this.restartTimes[device]);
+      const heap = this.raw('sensorHeap')?.value;
+      this.note(
+        `${DEVICE_LABEL[device]} wurde neu gestartet${device === 'sensor' && typeof heap === 'number' ? ` (freier Speicher zuvor ${Math.round(heap / 1024)} kB)` : ''}`,
+        'warn',
+      );
     }
+    if (Object.hasOwn(BLE_SLOT, key) && previous?.value !== value) this.noteSlot(key, previous?.value, value);
     this.emit();
+  }
+  /**
+   * Statuswechsel eines Bluetooth-Slots ins Protokoll – nur die, die etwas bedeuten.
+   * @param {string} key
+   * @param {unknown} before
+   * @param {unknown} after
+   */
+  noteSlot(key, before, after) {
+    const name = this.hardware[BLE_SLOT[key]].name;
+    const a = parseBleStatus(after),
+      b = parseBleStatus(before);
+    if (!a) return;
+    if (a.code === 'verbunden') this.note(`${name} per Bluetooth verbunden`, 'ok');
+    else if (a.code === 'abgelehnt' && b?.code !== 'abgelehnt')
+      this.note(`${name} lehnt die Bluetooth-Verbindung ab (${a.fails} Versuche)`, 'warn');
+    else if ((a.code === 'sucht' || a.code === 'nicht_gefunden') && b?.code === 'verbunden')
+      this.note(`${name} getrennt – sendet kein Bluetooth-Signal mehr`, 'warn');
   }
   raw(key) {
     return this.values.get(key) ?? null;
@@ -251,15 +314,28 @@ export class TelemetryStore {
     });
     const trainer = hw.trainer.name;
     const bleLink = this.raw('bleLink')?.value;
+    const slot = parseBleStatus(this.raw('trainerStatus')?.value);
     const kickr = !hw.trainer.present
       ? absent(trainer)
       : !s.connected
         ? {ok: false, reason: `Sensorstation nicht erreichbar${s.error ? ` (${s.error})` : ''}`}
         : this.kickrFresh(now)
           ? {ok: true, reason: `${trainer} liefert Daten per Bluetooth`}
-          : bleLink === false
-            ? {ok: false, reason: `${trainer} nicht per Bluetooth mit der Sensorstation verbunden`}
-            : {ok: false, reason: `${trainer} sendet keine Daten (Pause, Schlafmodus oder aus)`};
+          : slot?.code === 'abgelehnt'
+            ? {
+                ok: false,
+                reason: `${trainer} lehnt Bluetooth ab – vermutlich schon mit Zwift verbunden (Zwift per WLAN verbinden)`,
+              }
+            : slot?.code === 'sucht' || slot?.code === 'nicht_gefunden'
+              ? {
+                  ok: false,
+                  reason: `${trainer} nicht gefunden (aus, schläft oder schon per Bluetooth mit einer App verbunden)`,
+                }
+              : slot?.code === 'verbinde'
+                ? {ok: false, reason: `Verbinde mit ${trainer} …`}
+                : bleLink === false
+                  ? {ok: false, reason: `${trainer} nicht per Bluetooth mit der Sensorstation verbunden`}
+                  : {ok: false, reason: `${trainer} sendet keine Daten (Pause, Schlafmodus oder aus)`};
     const hr = this.measurement('heartRate', now);
     const heartRate = !hw.heartRate.present
       ? absent(hw.heartRate.name)
@@ -389,11 +465,17 @@ export class TelemetryStore {
           freeHeap: num('sensorHeap'),
           restarts: this.restarts.sensor,
           missing: this.missing('sensor', now),
+          drops30m: this.recent(this.drops.sensor, 30 * 60_000, now),
+          restarts3h: this.recent(this.restartTimes.sensor, HISTORY_MS, now),
+          trainerStatus: this.links.sensor.connected ? (this.raw('trainerStatus')?.value ?? null) : null,
+          hrStatus: this.links.sensor.connected ? (this.raw('hrStatus')?.value ?? null) : null,
         },
         funkstation: {
           online: this.links.fan.connected,
           uptime: num('fanUptime'),
           restarts: this.restarts.fan,
+          drops30m: this.recent(this.drops.fan, 30 * 60_000, now),
+          restarts3h: this.recent(this.restartTimes.fan, HISTORY_MS, now),
         },
         pulsePresent:
           this.links.sensor.connected &&
@@ -405,6 +487,7 @@ export class TelemetryStore {
       hardware: this.hardware,
       nearby: this.nearby(),
       readiness: this.readiness(now),
+      diagnosis: diagnose(this, now),
       control: this.controlView ? this.controlView(now) : null,
     };
   }

@@ -99,6 +99,8 @@ export interface Snapshot {
   measurements: Record<string, Measurement>;
   hardware: Record<'trainer' | 'heartRate' | 'room' | 'fan', {present: boolean; name: string}>;
   readiness: Readiness;
+  /** Was gerade nicht stimmt, mit Ursache und Abhilfe (wichtigstes zuerst). */
+  diagnosis: import('./diagnosis.js').Problem[];
   control: ControlView | null;
 }
 

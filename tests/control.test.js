@@ -333,7 +333,9 @@ test('Raumtemperatur verschiebt Watt- und Puls-Schwellen: kalte Hütte später, 
   );
   ride(20, {power: 165, hr: 120, temp: 24}); // 4 °C wärmer: −16 W → Stufe II ab 164 W
   assert.equal(c.view().hysteresisTarget, 'Stufe II');
-  assert.match(c.view().reason, /Regelwatt 165 W ≥ 164 .*Raum 24,0 °C: Schwellen −16 W \/ −4 bpm/);
+  assert.match(c.view().reason, /Regelwatt 165 W ≥ 164 · Raum 24,0 °C ≥ 22,0 → Stufe II/);
+  assert.equal(c.view().adaptation?.wattShift, -16);
+  assert.equal(c.view().adaptation?.hrShift, -4);
   assert.equal(c.view().effectiveThresholds?.temp2, 22, 'Raum-Schwellen selbst verschieben sich nicht');
 });
 

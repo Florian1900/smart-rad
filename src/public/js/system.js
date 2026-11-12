@@ -15,6 +15,7 @@ import {
 import {$, $$, el, api, feedback, prefs, setText} from './ui.js';
 import {fieldsSummary} from './ride.js';
 import {wifiNode} from './overview.js';
+import {renderProblems} from './diagnosis.js';
 
 /** @type {[key: string, label: string, unit: string, decimals: number][]} */
 const CHANNELS = [
@@ -185,6 +186,10 @@ function renderDevices(app) {
     links = s?.links ?? {},
     m = s?.measurements ?? {},
     stale = app.streamStale;
+  renderProblems($('[data-diagnosis-all]'), stale ? [] : (s?.diagnosis ?? []), {
+    open: true,
+    empty: stale ? 'Keine aktuellen Daten – Live-Stream unterbrochen.' : 'Keine Probleme erkannt.',
+  });
   const since = iso => {
     const t = Date.parse(iso);
     return Number.isFinite(t) ? ageLabel((Date.now() + app.state.offset - t) / 1000) : '—';
