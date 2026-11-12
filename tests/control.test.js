@@ -5,7 +5,8 @@ import {mkdtempSync, rmSync, writeFileSync, readFileSync, statSync} from 'node:f
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {TelemetryStore} from '../src/store.js';
-import {FanController, levelFor, evaluate, loadSettings, defaultSettings} from '../src/control.js';
+import {FanController, levelFor, evaluate, loadSettings, defaultSettings, buildRule} from '../src/control.js';
+import {defaultLevelLabels} from '../src/public/shared/settings.js';
 
 const S = {
   ...defaultSettings(),
@@ -23,6 +24,8 @@ const S = {
   minSeconds: 15,
   gapSeconds: 120,
   resendSeconds: 0,
+  // 2.0-Verhalten: Puls zählt sofort, keine Verschiebung (Raum 20 °C = Bezug). Anpassung: eigene Tests.
+  hrWarmupMinutes: 0,
 };
 
 function rig({fanOnline = true, fail = false} = {}) {
@@ -278,4 +281,76 @@ test('FEHLER A6: gleichzeitige Tastendrücke laufen nacheinander, nie parallel z
   assert.equal(maxParallel, 1, 'immer nur ein Befehl gleichzeitig');
   assert.deepEqual(order, ['Stufe I', 'Stufe II', 'Stufe III'], 'in der Reihenfolge der Tastendrücke');
   assert.equal(c.view().lastCommand, 'Stufe III');
+});
+
+// ---------- 2.2: Anpassung an Aufwärmen und Raumtemperatur ----------
+
+test('Aufwärmen: hoher Puls in den ersten Minuten hebt die Stufe nicht, danach schon', () => {
+  const {c, ride} = rig();
+  c.settings = {...S, hrWarmupMinutes: 10};
+  ride(60, {power: 150, hr: 165}); // Puls schon über Stufe III, Leistung unter Stufe II
+  assert.equal(c.view().hysteresisTarget, 'Stufe I', 'beim Losfahren ist einem noch nicht warm');
+  assert.match(c.view().reason, /Puls zählt erst ab Minute 10 \(Aufwärmen, noch 10 min\)/);
+  assert.equal(c.view().adaptation?.hrCounts, false);
+  ride(9 * 60 + 1, {power: 150, hr: 165});
+  assert.equal(c.view().hysteresisTarget, 'Stufe III', 'nach 10 min Fahrt zählt der Puls');
+  assert.equal(c.view().adaptation?.hrCounts, true);
+  assert.doesNotMatch(c.view().reason, /Aufwärmen/);
+});
+
+test('Aufwärmen: kurze Pause zählt weiter, lange Pause beginnt neu', () => {
+  const {c, ride} = rig();
+  c.settings = {...S, hrWarmupMinutes: 10};
+  ride(8 * 60, {power: 150, hr: 120});
+  ride(3 * 60, {power: 0, hr: 110}); // Ampel, Trinkpause: man bleibt warm
+  ride(60, {power: 150, hr: 165});
+  assert.equal(c.view().adaptation?.hrCounts, true, '8 + 3 + 1 min ≥ 10 min');
+  ride(6 * 60, {power: 0, hr: 90}); // lange Pause
+  ride(30, {power: 150, hr: 165});
+  assert.equal(c.view().adaptation?.hrCounts, false, 'nach mehr als 5 min Pause wieder Aufwärmen');
+  assert.equal(c.view().hysteresisTarget, 'Stufe I');
+});
+
+test('Aufwärmen ohne Trainerdaten: ein gültiger Puls zählt als Fahren', () => {
+  const {c, ride} = rig();
+  c.settings = {...S, hrWarmupMinutes: 2};
+  ride(60, {hr: 150});
+  assert.equal(c.view().hysteresisTarget, 'Stufe I');
+  ride(61, {hr: 150});
+  assert.equal(c.view().hysteresisTarget, 'Stufe II');
+});
+
+test('Raumtemperatur verschiebt Watt- und Puls-Schwellen: kalte Hütte später, warme früher', () => {
+  const {c, ride} = rig();
+  c.settings = {...S, tempRef: 20, tempShiftWatt: 4, tempShiftHr: 1};
+  ride(20, {power: 200, hr: 120, temp: 5}); // 15 °C kälter: +60 W → Stufe II erst ab 240 W
+  assert.equal(c.view().hysteresisTarget, 'Stufe I');
+  assert.equal(c.view().effectiveThresholds?.watt2, 240);
+  assert.equal(c.view().effectiveThresholds?.hr2, 155);
+  assert.deepEqual(
+    {...c.view().adaptation, activeSeconds: 0},
+    {roomDelta: -15, wattShift: 60, hrShift: 15, hrCounts: true, warmupLeftSeconds: 0, activeSeconds: 0},
+  );
+  ride(20, {power: 165, hr: 120, temp: 24}); // 4 °C wärmer: −16 W → Stufe II ab 164 W
+  assert.equal(c.view().hysteresisTarget, 'Stufe II');
+  assert.match(c.view().reason, /Regelwatt 165 W ≥ 164 .*Raum 24,0 °C: Schwellen −16 W \/ −4 bpm/);
+  assert.equal(c.view().effectiveThresholds?.temp2, 22, 'Raum-Schwellen selbst verschieben sich nicht');
+});
+
+test('Raumtemperatur: Abstand begrenzt, 0 schaltet ab, ohne Temperatur keine Verschiebung', () => {
+  const rule = buildRule();
+  const s = {...S, tempRef: 20, tempShiftWatt: 4, tempShiftHr: 1};
+  assert.equal(evaluate({power: 200, temp: -10}, s, 1, rule).effective.watt2, 240, 'höchstens 15 °C');
+  assert.equal(evaluate({power: 200, temp: 5}, {...s, tempShiftWatt: 0}, 1, rule).target, 2);
+  assert.equal(evaluate({power: 200, temp: null}, s, 1, rule).target, 2);
+  assert.equal(evaluate({power: 200, temp: null}, s, 1, rule).adapt.roomDelta, null);
+});
+
+test('Aufwärmen: nur Puls als Signal – Startstufe ist die unterste, nicht „keine Daten“', () => {
+  const rule = buildRule(defaultLevelLabels(3), ['hr']);
+  const s = {...defaultSettings(rule), hrWarmupMinutes: 10};
+  const r = evaluate({hr: 170}, s, null, rule, {activeSeconds: 30});
+  assert.equal(r.target, 1);
+  assert.match(r.reason, /Alle Werte unter Stufe II · Puls zählt erst ab Minute 10/);
+  assert.equal(evaluate({hr: 170}, s, null, rule, {activeSeconds: 600}).target, 3);
 });

@@ -79,6 +79,16 @@ export interface ControlView {
   signals: ('power' | 'hr' | 'temp')[];
   powerButton: boolean;
   recordLevel: string | null;
+  /** Schwellen nach Raumtemperatur (Schlüssel wie settings: watt2, hr2 …). */
+  effectiveThresholds: Record<string, number> | null;
+  adaptation: {
+    roomDelta: number | null;
+    wattShift: number;
+    hrShift: number;
+    hrCounts: boolean;
+    warmupLeftSeconds: number;
+    activeSeconds: number;
+  } | null;
 }
 
 export interface Snapshot {

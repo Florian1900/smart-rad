@@ -13,6 +13,9 @@ import {
   defaultLevelLabels,
   validSetting,
   chainError,
+  MAX_TEMP_DELTA,
+  ACTIVE_WATT,
+  ACTIVE_PAUSE_SECONDS,
 } from './public/shared/settings.js';
 
 export {SETTINGS, validSetting};
@@ -108,6 +111,56 @@ export function levelFor(value, t2, t3, hysteresis, current) {
 }
 
 const fmt = (v, d) => v.toLocaleString('de-DE', {minimumFractionDigits: d, maximumFractionDigits: d});
+const signed = (/** @type {number} */ v, /** @type {string} */ unit) =>
+  `${v > 0 ? '+' : '−'}${Math.abs(v)} ${unit}`;
+
+/**
+ * @typedef {object} Adaptation Wie Körper und Raum die Schwellen gerade verändern.
+ * @property {number | null} roomDelta Raumtemperatur minus Bezugstemperatur (begrenzt), null = unbekannt
+ * @property {{power: number, hr: number, temp: number}} shift Verschiebung der Schwellen je Signal
+ * @property {boolean} hrCounts zählt der Puls schon mit (Aufwärmzeit vorbei)?
+ * @property {number} warmupLeftSeconds Restzeit bis der Puls zählt
+ */
+/**
+ * Anpassung der Schwellen an Aufwärmen und Raumtemperatur.
+ * @param {{power?: number | null, hr?: number | null, temp?: number | null}} inputs
+ * @param {Record<string, number>} s
+ * @param {Rule} rule
+ * @param {{activeSeconds?: number}} [ctx] activeSeconds: so lange wird schon gefahren (Standard: lange)
+ * @returns {Adaptation}
+ */
+export function adaptation(inputs, s, rule, ctx = {}) {
+  const has = (/** @type {string} */ k) => rule.signals.some(sig => sig.key === k);
+  const temp = inputs.temp;
+  const roomDelta =
+    has('temp') && typeof temp === 'number' && Number.isFinite(temp) && Number.isFinite(s.tempRef)
+      ? Math.max(-MAX_TEMP_DELTA, Math.min(MAX_TEMP_DELTA, temp - s.tempRef))
+      : null;
+  // Wärmer als die Bezugstemperatur → Schwellen sinken (früher mehr Wind), kälter → sie steigen.
+  const by = (/** @type {number | undefined} */ perDegree) =>
+    roomDelta === null || !perDegree ? 0 : Math.round(-roomDelta * perDegree) || 0;
+  const warmup = has('hr') ? (s.hrWarmupMinutes ?? 0) * 60 : 0;
+  const active = ctx.activeSeconds ?? Infinity;
+  return {
+    roomDelta,
+    shift: {power: has('power') ? by(s.tempShiftWatt) : 0, hr: has('hr') ? by(s.tempShiftHr) : 0, temp: 0},
+    hrCounts: active >= warmup,
+    warmupLeftSeconds: Math.max(0, Math.ceil(warmup - Math.min(active, warmup))),
+  };
+}
+
+/**
+ * Wirksame Schwellen je Signal (nach Raumtemperatur verschoben).
+ * @param {Rule} rule
+ * @param {Record<string, number>} s
+ * @param {Adaptation} adapt
+ */
+export function effectiveThresholds(rule, s, adapt) {
+  /** @type {Record<string, number>} */
+  const out = {};
+  for (const sig of rule.signals) for (const k of sig.t) out[k] = s[k] + adapt.shift[sig.key];
+  return out;
+}
 
 /**
  * Reine Regel: was die Signale verlangen, ohne und mit Hysterese, und warum.
@@ -115,18 +168,28 @@ const fmt = (v, d) => v.toLocaleString('de-DE', {minimumFractionDigits: d, maxim
  * @param {Record<string, number>} s Einstellungen
  * @param {number | null} current
  * @param {Rule} [rule]
+ * @param {{activeSeconds?: number}} [ctx] Fahrzeit für die Aufwärmzeit des Pulses
  */
-export function evaluate(inputs, s, current, rule = DEFAULT_RULE) {
+export function evaluate(inputs, s, current, rule = DEFAULT_RULE, ctx = {}) {
+  const adapt = adaptation(inputs, s, rule, ctx);
+  const eff = effectiveThresholds(rule, s, adapt);
   /** @type {number | null} */
   let requested = null;
   /** @type {number | null} */
   let target = null;
+  /** Stufe, die der Puls verlangen würde, solange er noch nicht zählt. */
+  let hrWaiting = null;
   const why = [];
   for (const sig of rule.signals) {
     const v = inputs[sig.key] ?? null;
-    const thresholds = sig.t.map(k => s[k]);
-    const raw = levelForThresholds(v, thresholds, 0, 1);
-    const held = levelForThresholds(v, thresholds, s[sig.h] ?? 0, current);
+    const thresholds = sig.t.map(k => eff[k]);
+    let raw = levelForThresholds(v, thresholds, 0, 1);
+    let held = levelForThresholds(v, thresholds, s[sig.h] ?? 0, current);
+    if (sig.key === 'hr' && !adapt.hrCounts) {
+      // Aufwärmen: der Puls ist da, verlangt aber höchstens die unterste Stufe.
+      hrWaiting = raw;
+      raw = held = raw === null ? null : 1;
+    }
     if (raw !== null) requested = Math.max(requested ?? 0, raw);
     if (held !== null) {
       if (target === null || held > target) {
@@ -146,10 +209,25 @@ export function evaluate(inputs, s, current, rule = DEFAULT_RULE) {
       why
         .map(
           ({sig, v, level}) =>
-            `${sig.name} ${fmt(v, sig.d)} ${sig.unit} ≥ ${fmt(s[sig.t[level - 2]] - (level <= (current ?? 1) ? s[sig.h] : 0), sig.d)}`,
+            `${sig.name} ${fmt(v, sig.d)} ${sig.unit} ≥ ${fmt(eff[sig.t[level - 2]] - (level <= (current ?? 1) ? s[sig.h] : 0), sig.d)}`,
         )
         .join(' · ') + ` → ${name(target)}`;
-  return {requested, target, reason};
+  const notes = [];
+  if (hrWaiting !== null && hrWaiting > (target ?? 1))
+    notes.push(
+      `Puls zählt erst ab Minute ${s.hrWarmupMinutes} (Aufwärmen, noch ${Math.ceil(adapt.warmupLeftSeconds / 60)} min)`,
+    );
+  if (adapt.roomDelta !== null && (adapt.shift.power || adapt.shift.hr))
+    notes.push(
+      `Raum ${fmt(/** @type {number} */ (inputs.temp), 1)} °C: Schwellen ${[
+        adapt.shift.power ? signed(adapt.shift.power, 'W') : null,
+        adapt.shift.hr ? signed(adapt.shift.hr, 'bpm') : null,
+      ]
+        .filter(Boolean)
+        .join(' / ')}`,
+    );
+  if (notes.length && target !== null) reason += ` · ${notes.join(' · ')}`;
+  return {requested, target, reason, adapt, effective: eff};
 }
 
 /**
@@ -212,13 +290,20 @@ export class FanController {
     this.queue = Promise.resolve();
     /** Anzahl wartender oder laufender Befehle. */
     this.pending = 0;
-    /** @type {{requested: number | null, target: number | null, stabilized: number | null, reason: string, phase: string}} */
+    /** @type {number | null} monotoner Beginn der aktuellen Fahrt (für die Aufwärmzeit des Pulses) */
+    this.activeSince = null;
+    /** @type {number | null} monoton: zuletzt gefahren */
+    this.lastActiveT = null;
+    /** @type {{requested: number | null, target: number | null, stabilized: number | null, reason: string, phase: string, adapt: Adaptation | null, effective: Record<string, number> | null, activeSeconds: number}} */
     this.decision = {
       requested: null,
       target: null,
       stabilized: null,
       reason: 'Noch nicht berechnet',
       phase: 'Bereit',
+      adapt: null,
+      effective: null,
+      activeSeconds: 0,
     };
     this.log = [];
     store.controlView = now => this.view(now);
@@ -275,13 +360,32 @@ export class FanController {
     return this.mono() + (now - this.clock());
   }
 
+  /**
+   * Fahrzeit für die Aufwärmzeit des Pulses: läuft, solange getreten wird (Regelwatt ≥ ACTIVE_WATT, ohne
+   * Leistungswerte genügt ein gültiger Puls). Pausen bis ACTIVE_PAUSE_SECONDS zählen mit – man bleibt warm.
+   * @param {{power: number | null, hr: number | null}} inputs
+   * @param {number} t monoton
+   */
+  activeSeconds(inputs, t) {
+    const riding = inputs.power !== null ? inputs.power >= ACTIVE_WATT : inputs.hr !== null;
+    if (riding) {
+      this.activeSince ??= t;
+      this.lastActiveT = t;
+    } else if (this.lastActiveT !== null && t - this.lastActiveT > ACTIVE_PAUSE_SECONDS * 1000) {
+      this.activeSince = null;
+      this.lastActiveT = null;
+    }
+    return this.activeSince === null ? 0 : Math.max(0, (t - this.activeSince) / 1000);
+  }
+
   /** Called once per second. Decides, and in Automatik sends at most one command. */
   step(now = this.clock()) {
     const t = this.elapsedAt(now);
     const engaged = this.mode !== 'Manuell';
     const cur = this.mode === 'Simulation' ? this.sim : this.current;
     const inputs = this.inputs(now);
-    const ev = evaluate(inputs, this.settings, cur, this.rule);
+    const activeSeconds = this.activeSeconds(inputs, t);
+    const ev = evaluate(inputs, this.settings, cur, this.rule, {activeSeconds});
     let want,
       reason = ev.reason,
       phase;
@@ -309,6 +413,9 @@ export class FanController {
       stabilized: engaged ? cur : null,
       reason,
       phase: phase ?? 'Stabil',
+      adapt: ev.adapt,
+      effective: ev.effective,
+      activeSeconds,
     };
     if (!engaged) {
       this.candidate = null;
@@ -539,6 +646,18 @@ export class FanController {
       powerButton: Boolean(this.powerButton),
       // Was eine Aufzeichnung als Lüfterstufe speichert: simuliert oder zuletzt bestätigt gesendet.
       recordLevel: this.mode === 'Simulation' ? this.label(this.sim) : this.label(this.lastSentLevel),
+      // 2.2: wirksame Schwellen (nach Raumtemperatur) und Aufwärmzeit des Pulses.
+      effectiveThresholds: d.effective ? {...d.effective} : null,
+      adaptation: d.adapt
+        ? {
+            roomDelta: d.adapt.roomDelta === null ? null : Math.round(d.adapt.roomDelta * 10) / 10,
+            wattShift: d.adapt.shift.power,
+            hrShift: d.adapt.shift.hr,
+            hrCounts: d.adapt.hrCounts,
+            warmupLeftSeconds: d.adapt.warmupLeftSeconds,
+            activeSeconds: Math.round(d.activeSeconds),
+          }
+        : null,
     };
   }
 }

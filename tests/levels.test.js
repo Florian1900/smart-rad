@@ -26,8 +26,14 @@ const LEGACY_2_0 = {
   resendSeconds: {min: 0, max: 600, step: 30, def: 0, label: 'Stufe wiederholen alle (0 = nie)', unit: 's'},
 };
 
-test('3 Stufen: Regelparameter exakt wie in SMART RAD 2.0 (control.json bleibt gültig)', () => {
-  assert.deepEqual({...SETTINGS}, LEGACY_2_0);
+test('3 Stufen: alle Regelparameter aus SMART RAD 2.0 unverändert (control.json bleibt gültig)', () => {
+  const legacy = Object.fromEntries(Object.keys(LEGACY_2_0).map(k => [k, SETTINGS[k]]));
+  assert.deepEqual(legacy, LEGACY_2_0);
+  // 2.2: Anpassung an Aufwärmen und Raumtemperatur kommt dazu, sonst nichts.
+  assert.deepEqual(
+    Object.keys(SETTINGS).filter(k => !Object.hasOwn(LEGACY_2_0, k)),
+    ['hrWarmupMinutes', 'tempRef', 'tempShiftWatt', 'tempShiftHr'],
+  );
   assert.deepEqual(defaultLevelLabels(3), ['Stufe I', 'Stufe II', 'Stufe III']);
   assert.deepEqual([1, 4, 5, 9, 10].map(roman), ['I', 'IV', 'V', 'IX', 'X']);
 });
@@ -78,6 +84,8 @@ function controller(options) {
     },
   };
   const c = new FanController({store, fan, clock: () => now, ...options});
+  // Diese Tests prüfen Stufen und Tasten: Puls zählt sofort (Aufwärmzeit hat eigene Tests).
+  if (Object.hasOwn(c.settings, 'hrWarmupMinutes')) c.settings.hrWarmupMinutes = 0;
   store.setLink('sensor', {connected: true, since: new Date(now).toISOString()});
   store.setLink('fan', {connected: true, since: new Date(now).toISOString()});
   const tick = (hr, seconds = 1) => {

@@ -2195,6 +2195,15 @@ button.best:hover {
   padding: var(--s4) var(--s5) 0;
   border-top: 1px solid var(--line);
 }
+.params-adapt .params-note {
+  margin: var(--s4) var(--s5) 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  max-width: 75ch;
+}
+.param-field:empty {
+  display: none;
+}
 .param-field label {
   display: block;
   font-size: var(--fs-sm);
