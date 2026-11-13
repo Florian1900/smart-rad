@@ -99,6 +99,15 @@ button:
     name: "Funkstation Neustart"
     entity_category: diagnostic
 
+# Grund des letzten Neustarts (z. B. Brownout, Task Watchdog) – SMART RAD schreibt ihn ins Log.
+debug:
+  update_interval: 60s
+
+text_sensor:
+  - platform: debug
+    reset_reason:
+      name: "Funkstation Neustartgrund"
+
 sensor:
   - platform: wifi_signal
     name: "Funkstation WLAN Signal"

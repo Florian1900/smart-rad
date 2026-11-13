@@ -46,7 +46,8 @@ test('Trainer lehnt ab: Hinweis auf Zwift per WLAN und die Home-Assistant-Integr
   assert.equal(p.tone, 'warn');
   assert.match(p.title, /lehnt die Bluetooth-Verbindung ab \(3 Versuche\)/);
   assert.match(p.fixes[0], /Zwift .* per WLAN/);
-  assert.match(p.fixes[1], /Home Assistant/);
+  assert.match(p.fixes[1], /höchstens 3 Bluetooth-Verbindungen/);
+  assert.match(p.fixes[2], /Home Assistant/);
   assert.ok(
     notes.some(n => /Smart-Trainer lehnt die Bluetooth-Verbindung ab/.test(n.text) && n.tone === 'warn'),
   );

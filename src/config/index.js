@@ -69,6 +69,9 @@ export const SCHEMA = {
         user: str('smart-rad'),
         // Ohne ein einziges Ereignis (auch kein Ping) so lange gilt die Verbindung als tot.
         watchdogSeconds: {type: 'integer', min: 5, max: 120, default: 25},
+        // Kommen nur noch Pings, aber so lange keine Messwerte, wird neu verbunden (0 = aus). Mindestens
+        // 60 s: die Funkstation sendet ihre Werte (WLAN-Signal, Laufzeit) nur jede Minute.
+        stateWatchdogSeconds: {type: 'integer', min: 60, max: 900, default: 120, orZero: true},
       },
     },
     sensor: {
@@ -181,7 +184,7 @@ function device(name) {
  * @property {{db: string, control: string, sessions: string, pinHash: string, espPassword: string,
  *   backups: string | null, discovery: string | null}} paths
  * @property {{time: string, keepDays: number}} backup
- * @property {{user: string, watchdogSeconds: number}} esp
+ * @property {{user: string, watchdogSeconds: number, stateWatchdogSeconds: number}} esp
  * @property {{host: string, url: string | null, entities: Record<string, string | null>}} sensor
  * @property {{host: string, url: string | null, levels: {label: string, button: string}[], powerButton: string | null,
  *   entities: Record<string, string | null>}} fan
@@ -203,6 +206,7 @@ const ENV = /** @type {const} */ ([
   ['FAN_URL', 'fan.url', 'string'],
   ['ESP_USER', 'esp.user', 'string'],
   ['ESP_WATCHDOG_SECONDS', 'esp.watchdogSeconds', 'integer'],
+  ['ESP_STATE_WATCHDOG_SECONDS', 'esp.stateWatchdogSeconds', 'integer'],
   ['ESP_PASSWORD_FILE', 'paths.espPassword', 'string'],
   ['PIN_HASH_FILE', 'paths.pinHash', 'string'],
   ['DB_FILE', 'paths.db', 'string'],

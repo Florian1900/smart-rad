@@ -4,20 +4,7 @@ import assert from 'node:assert/strict';
 import {SseParser, parseStatePayload, parseChallenge, EsphomeDevice} from '../src/esphome.js';
 import {entityIndex, legacyObjectId, SENSOR_ENTITIES, FAN_BUTTONS} from '../src/devices.js';
 import {FakeEsphome} from '../scripts/fake-esphome.mjs';
-
-const wait = (fn, ms = 3000) =>
-  new Promise((resolve, reject) => {
-    const t0 = Date.now();
-    const iv = setInterval(() => {
-      if (fn()) {
-        clearInterval(iv);
-        resolve();
-      } else if (Date.now() - t0 > ms) {
-        clearInterval(iv);
-        reject(new Error('timeout'));
-      }
-    }, 10);
-  });
+import {wait} from './helpers/wait.mjs';
 
 test('SSE parser follows the WHATWG rules, also across chunk borders', () => {
   const got = [];

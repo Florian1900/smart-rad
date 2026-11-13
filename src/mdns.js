@@ -118,34 +118,53 @@ export function parsePacket(buf) {
  * @property {(msg: Buffer, port: number, address: string) => void} send
  * @property {(event: 'message', fn: (msg: Buffer) => void) => void} on
  * @property {() => void} close
+ * @property {() => number} [port] gebundener Port (5353 oder Ausweich-Port)
  */
 
 /** Echte UDP-Socket: lauscht auf 5353 (geteilt mit Avahi), sonst auf einem freien Port. */
 export async function openSocket() {
-  const socket = dgram.createSocket({type: 'udp4', reuseAddr: true});
-  await new Promise((resolve, reject) => {
-    socket.once('error', reject);
-    socket.bind(MDNS_PORT, () => {
-      socket.off('error', reject);
-      resolve(undefined);
+  /**
+   * Neuer Socket, gebunden an port. Fehler beim Binden lehnen ab und schließen den Socket – ein
+   * Socket, dessen bind() scheiterte, wird nie weiterverwendet.
+   * @param {number} port
+   * @returns {Promise<import('node:dgram').Socket>}
+   */
+  const bound = port =>
+    new Promise((resolve, reject) => {
+      const s = dgram.createSocket({type: 'udp4', reuseAddr: true});
+      const fail = (/** @type {Error} */ e) => {
+        try {
+          s.close();
+        } catch {
+          // schon zu
+        }
+        reject(e);
+      };
+      s.once('error', fail);
+      s.bind(port, () => {
+        s.off('error', fail);
+        resolve(s);
+      });
     });
-  }).catch(
-    () =>
-      new Promise(resolve => {
-        // Port 5353 belegt: einmalige Anfrage von einem freien Port (Antwort kommt dann per Unicast).
-        socket.bind(0, () => resolve(undefined));
-      }),
-  );
+  let socket;
+  try {
+    socket = await bound(MDNS_PORT);
+  } catch {
+    // Port 5353 belegt und nicht teilbar: Anfrage von einem freien Port (Antwort kommt dann per Unicast).
+    socket = await bound(0);
+  }
+  // Ab hier nie unbehandelt werfen: ein dgram-Fehler ohne Zuhörer würde den Prozess beenden.
+  socket.on('error', () => {});
   try {
     socket.addMembership(MDNS_ADDRESS);
   } catch {
     // Ohne Multicast-Mitgliedschaft (z. B. kein Netz) kommen nur Unicast-Antworten an.
   }
-  socket.on('error', () => {});
   return /** @type {MdnsSocket} */ ({
     send: (msg, port, address) => socket.send(msg, port, address),
     on: (event, fn) => socket.on(event, fn),
     close: () => socket.close(),
+    port: () => socket.address().port,
   });
 }
 

@@ -3,7 +3,8 @@
 // One place decides what is fresh (measurement / readiness); UI, recorder and fan rule all ask here.
 import {VERSION} from './version.js';
 import {SENSOR_ENTITIES, FAN_ENTITIES, DEFAULT_HARDWARE, requiredEntities} from './devices.js';
-import {diagnose, parseBleStatus} from './diagnosis.js';
+import {diagnose, parseBleStatus, resetCause} from './diagnosis.js';
+import {STALE_ERROR} from './esphome.js';
 
 // maxAge: seconds a value stays valid after it arrived. kickr: also needs live Bluetooth packets.
 const NUMERIC = {
@@ -23,6 +24,10 @@ const DEVICE_LABEL = {sensor: 'Sensorstation', fan: 'Funkstation'};
 /** So lange merkt sich SMART RAD Abbrüche und Neustarts der ESP32 (für die Diagnose). */
 const HISTORY_MS = 3 * 3600_000;
 const WIFI_KEY = {sensor: 'sensorWifi', fan: 'fanWifi'};
+/** Neustartgrund des ESP32 (ESPHome debug: reset_reason), ab Firmware 2.3. */
+const REASON_KEY = {sensor: 'resetReason', fan: 'fanResetReason'};
+/** So lange nach einem erkannten Neustart gehört ein eintreffender Neustartgrund noch dazu. */
+const REASON_WINDOW_MS = 30_000;
 /** Statuswechsel der Bluetooth-Slots, die ins Protokoll gehören (mit Ton). */
 const BLE_SLOT = {trainerStatus: 'trainer', hrStatus: 'heartRate'};
 
@@ -66,6 +71,7 @@ export class TelemetryStore {
     this.linkT = {sensor: 0, fan: 0};
     this.values = new Map();
     this.seen = {sensor: new Set(), fan: new Set()};
+    /** @type {{sensor: import('./types.js').LinkStatus, fan: import('./types.js').LinkStatus}} */
     this.links = {
       sensor: {
         label: 'Sensorstation',
@@ -82,6 +88,10 @@ export class TelemetryStore {
     this.drops = {sensor: [], fan: []};
     /** @type {{sensor: number[], fan: number[]}} monotone Zeitpunkte der ESP-Neustarts */
     this.restartTimes = {sensor: [], fan: []};
+    /** @type {{sensor: number[], fan: number[]}} Neuaufbau durch den Messwert-Wächter (ESP hing) */
+    this.hangs = {sensor: [], fan: []};
+    /** @type {{sensor: number | null, fan: number | null}} Neustart erkannt, Grund noch nicht gemeldet */
+    this.restartPending = {sensor: null, fan: null};
     /** @type {number | null} Monotoner Zeitpunkt des letzten KICKR-Lebenszeichens. */
     this.lastKickrT = null;
     this.lastPackets = null;
@@ -121,20 +131,23 @@ export class TelemetryStore {
     if (status.connected && !before) this.linkT[device] = this.mono();
     this.links[device] = {...this.links[device], ...status, label: DEVICE_LABEL[device]};
     if (!status.connected && device === 'sensor') this.lastPackets = null; // next counter value is a new baseline
-    if (before && !status.connected) this.remember(this.drops[device]);
+    // Ein ESP, der nur noch pingt, hängt – das ist kein WLAN-Abbruch und zählt getrennt.
+    const hung = !status.connected && status.error === STALE_ERROR;
+    if (before && !status.connected) this.remember(hung ? this.hangs[device] : this.drops[device]);
     if (before !== status.connected) {
       // Beim Abbruch das letzte WLAN-Signal und die Häufung mitschreiben: Das Log soll die Ursache zeigen.
       const wifi = this.raw(WIFI_KEY[device])?.value;
-      const context = status.connected
-        ? ''
-        : [
-            typeof wifi === 'number' ? `WLAN zuletzt ${wifi} dBm` : null,
-            this.recent(this.drops[device], 30 * 60_000) > 1
-              ? `${this.recent(this.drops[device], 30 * 60_000)}× in 30 min`
-              : null,
-          ]
-            .filter(Boolean)
-            .join(', ');
+      const context =
+        status.connected || hung
+          ? ''
+          : [
+              typeof wifi === 'number' ? `WLAN zuletzt ${wifi} dBm` : null,
+              this.recent(this.drops[device], 30 * 60_000) > 1
+                ? `${this.recent(this.drops[device], 30 * 60_000)}× in 30 min`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(', ');
       this.note(
         `${DEVICE_LABEL[device]} ${status.connected ? 'verbunden' : `getrennt${status.error ? `: ${status.error}` : ''}`}${context ? ` (${context})` : ''}`,
         status.connected ? 'ok' : 'warn',
@@ -187,10 +200,25 @@ export class TelemetryStore {
       this.restarts[device]++;
       this.remember(this.restartTimes[device]);
       const heap = this.raw('sensorHeap')?.value;
+      // Kam der Grund schon (eigener Wert nach dem Neustart), gleich mitschreiben; sonst nachreichen.
+      const reason = this.raw(REASON_KEY[device]);
+      const fresh = reason && typeof reason.value === 'string' && t - reason.t < REASON_WINDOW_MS;
+      this.restartPending[device] = fresh ? null : t;
       this.note(
-        `${DEVICE_LABEL[device]} wurde neu gestartet${device === 'sensor' && typeof heap === 'number' ? ` (freier Speicher zuvor ${Math.round(heap / 1024)} kB)` : ''}`,
+        `${DEVICE_LABEL[device]} wurde neu gestartet${fresh ? ` – Grund: ${reason.value}` : ''}${device === 'sensor' && typeof heap === 'number' ? ` (freier Speicher zuvor ${Math.round(heap / 1024)} kB)` : ''}`,
         'warn',
       );
+    }
+    if (key === REASON_KEY[device] && typeof value === 'string') {
+      const pending = this.restartPending[device];
+      if (pending !== null && t - pending < REASON_WINDOW_MS) {
+        this.restartPending[device] = null;
+        const cause = resetCause(value);
+        this.note(
+          `${DEVICE_LABEL[device]}: Neustartgrund ${value}${cause ? ` – ${cause.short}` : ''}`,
+          'warn',
+        );
+      }
     }
     if (Object.hasOwn(BLE_SLOT, key) && previous?.value !== value) this.noteSlot(key, previous?.value, value);
     this.emit();
@@ -209,11 +237,26 @@ export class TelemetryStore {
     if (a.code === 'verbunden') this.note(`${name} per Bluetooth verbunden`, 'ok');
     else if (a.code === 'abgelehnt' && b?.code !== 'abgelehnt')
       this.note(`${name} lehnt die Bluetooth-Verbindung ab (${a.fails} Versuche)`, 'warn');
-    else if ((a.code === 'sucht' || a.code === 'nicht_gefunden') && b?.code === 'verbunden')
-      this.note(`${name} getrennt – sendet kein Bluetooth-Signal mehr`, 'warn');
+    else if (b?.code === 'verbunden')
+      // Jede Trennung gehört ins Log – auch wenn die Sensorstation sofort neu verbindet.
+      this.note(
+        `${name} getrennt – ${a.code === 'verbinde' ? 'verbinde neu' : 'sendet kein Bluetooth-Signal mehr'}`,
+        'warn',
+      );
   }
   raw(key) {
     return this.values.get(key) ?? null;
+  }
+  /**
+   * Lebenszeichen eines ESP (jedes Ereignis, auch Ping) mit dessen aktuellem Status: „letztes Ereignis“,
+   * „letzter Messwert“ und Adresse bleiben aktuell. Vorher kam der Status nur bei Verbinden/Trennen an,
+   * dort stand dann die Zeit des Verbindungsaufbaus. Verbunden/getrennt ändert nur setLink (mit Zählung).
+   * @param {'sensor' | 'fan'} device
+   * @param {Partial<import('./types.js').LinkStatus>} status
+   */
+  touch(device, status) {
+    const {connected: _connected, ...rest} = status;
+    Object.assign(this.links[device], rest, {label: DEVICE_LABEL[device]});
   }
   age(key, now = this.clock()) {
     const r = this.values.get(key);
@@ -467,7 +510,9 @@ export class TelemetryStore {
           missing: this.missing('sensor', now),
           drops30m: this.recent(this.drops.sensor, 30 * 60_000, now),
           restarts3h: this.recent(this.restartTimes.sensor, HISTORY_MS, now),
+          hangs3h: this.recent(this.hangs.sensor, HISTORY_MS, now),
           trainerStatus: this.links.sensor.connected ? (this.raw('trainerStatus')?.value ?? null) : null,
+          resetReason: this.links.sensor.connected ? (this.raw('resetReason')?.value ?? null) : null,
           hrStatus: this.links.sensor.connected ? (this.raw('hrStatus')?.value ?? null) : null,
         },
         funkstation: {
@@ -476,6 +521,8 @@ export class TelemetryStore {
           restarts: this.restarts.fan,
           drops30m: this.recent(this.drops.fan, 30 * 60_000, now),
           restarts3h: this.recent(this.restartTimes.fan, HISTORY_MS, now),
+          hangs3h: this.recent(this.hangs.fan, HISTORY_MS, now),
+          resetReason: this.links.fan.connected ? (this.raw('fanResetReason')?.value ?? null) : null,
         },
         pulsePresent:
           this.links.sensor.connected &&

@@ -210,7 +210,7 @@ function renderDevices(app) {
         dev = k === 'sensor' ? d.sensorstation : d.funkstation;
       return row(
         `Verbindung ${l.label ?? k}`,
-        `${pre}${l.connected ? 'Verbunden' : 'Getrennt'}${l.host ? ` · ${l.host}${l.addressSource ? ` (${l.addressSource})` : ''}` : ''}${l.connected && l.since ? ` · seit ${clockTime(Date.parse(l.since))}` : ''}${l.lastEventAt ? ` · letztes Ereignis ${since(l.lastEventAt)}` : ''}${!l.connected && l.error ? ` · ${l.error}` : ''}${dev?.restarts ? ` · ${dev.restarts}× neu gestartet` : ''}`,
+        `${pre}${l.connected ? 'Verbunden' : 'Getrennt'}${l.host ? ` · ${l.host}${l.addressSource ? ` (${l.addressSource})` : ''}` : ''}${l.connected && l.since ? ` · seit ${clockTime(Date.parse(l.since))}` : ''}${l.lastEventAt ? ` · letztes Ereignis ${since(l.lastEventAt)}` : ''}${!l.connected && l.error ? ` · ${l.error}` : ''}${dev?.restarts ? ` · ${dev.restarts}× neu gestartet` : ''}${dev?.resetReason ? ` · letzter Neustartgrund: ${dev.resetReason}` : ''}`,
       );
     }),
     hw.trainer.present &&
@@ -222,7 +222,7 @@ function renderDevices(app) {
       row(
         `${hw.trainer.name} über Bluetooth`,
         !d.kickr?.ble?.configured
-          ? 'Nicht eingerichtet (ESPHome-Paket smart_rad_kickr_ble.yaml)'
+          ? 'Nicht eingerichtet (ESPHome-Paket esphome/packages/trainer_ble.yaml)'
           : `${pre}${d.kickr.ble.fresh ? 'Daten fließen' : d.kickr.ble.link ? 'Verbunden, keine Daten' : 'Nicht verbunden'}${Number.isFinite(d.kickr.ble.ageSeconds) ? ` · letztes Paket ${ageLabel(d.kickr.ble.ageSeconds)}` : ''}${Number.isFinite(d.kickr.ble.rssi) ? ` · Signal ${num(d.kickr.ble.rssi)} dBm` : ''}`,
       ),
     hw.heartRate.present &&

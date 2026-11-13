@@ -30,6 +30,47 @@ export function parseBleStatus(text) {
   return m ? {code: m[1], fails: m[2] ? Number(m[2]) : 0} : null;
 }
 
+/**
+ * Was der Neustartgrund des ESP32 (ESPHome debug: reset_reason) bedeutet und was hilft.
+ * @param {unknown} reason z. B. „Brownout“, „Task Watchdog“, „Reboot request from wifi“
+ * @returns {{kind: 'power' | 'crash' | 'software' | 'manual', short: string, fix: string} | null}
+ */
+export function resetCause(reason) {
+  if (typeof reason !== 'string' || !reason.trim()) return null;
+  const r = reason.toLowerCase();
+  if (/brown/.test(r))
+    return {
+      kind: 'power',
+      short: 'Spannung eingebrochen',
+      fix: 'Stabiles 5-V-Netzteil mit mindestens 1 A und kurzes, dickes USB-Kabel verwenden (WLAN und Bluetooth ziehen kurz viel Strom)',
+    };
+  if (/watchdog|panic|exception|abort/.test(r))
+    return {
+      kind: 'crash',
+      short: 'Firmware hing oder stürzte ab',
+      fix: 'Aktuelle Firmware flashen und andere API-Verbindungen (Home Assistant, Dashboard-Logs) trennen; tritt es weiter auf, freien Speicher im Blick behalten',
+    };
+  if (/wifi/.test(r))
+    return {
+      kind: 'software',
+      short: 'WLAN zu lange weg (ESPHome startet dann neu)',
+      fix: 'WLAN-Empfang der ESP32 verbessern (Repeater, Standort)',
+    };
+  if (/power.?on|external|pin/.test(r))
+    return {
+      kind: 'manual',
+      short: 'Strom weg oder Reset-Taste',
+      fix: 'Stromversorgung und Steckverbindung prüfen',
+    };
+  if (/software|reboot request|restart/.test(r))
+    return {
+      kind: 'software',
+      short: 'Neustart durch die Firmware (Update, Neustart-Taste oder Fehlerbehandlung)',
+      fix: 'Nach einem Update normal; sonst Log der Sensorstation prüfen',
+    };
+  return null;
+}
+
 const WIFI_FIXES = [
   'ESP32 näher an den WLAN-Router oder einen Repeater stellen – frei, nicht hinter Metall oder am Boden',
   'Einen WLAN-Repeater oder Mesh-Knoten in die Hütte stellen',
@@ -39,6 +80,7 @@ const API_FIX =
   'Andere Programme trennen, die zusätzlich mit dem ESP verbunden sind (Home Assistant, Live-Logs im ESPHome-Dashboard) – sie kosten Speicher und Funkzeit';
 const TRAINER_FIXES = [
   'In Zwift den Trainer per WLAN verbinden („Direct Connect“), nicht per Bluetooth – dann bleibt Bluetooth für SMART RAD frei',
+  'Der KICKR CORE 2 nimmt höchstens 3 Bluetooth-Verbindungen an: Wahoo-App, Zwift Companion und andere Apps auf Handy oder Tablet schließen bzw. Bluetooth dort aus',
   'Bietet Zwift kein WLAN an: Prüfen, ob schon etwas anderes per WLAN mit dem Trainer verbunden ist (z. B. die Wahoo-Integration in Home Assistant). Der Trainer nimmt meist nur eine WLAN-Verbindung an',
   'Trainer 10 s stromlos machen, warten bis SMART RAD ihn verbunden meldet, dann erst Zwift starten',
 ];
@@ -103,21 +145,54 @@ export function diagnose(store, now = store.clock()) {
       });
     if (restarts >= RESTARTS_UNSTABLE) {
       const heap = device === 'sensor' ? store.raw('sensorHeap')?.value : null;
+      const reason = store.raw(device === 'sensor' ? 'resetReason' : 'fanResetReason')?.value;
+      const cause = resetCause(reason);
       out.push({
         id: `${device}-restarts`,
         tone: 'warn',
         device,
         title: `${label} ${restarts}× in 3 h neu gestartet`,
-        detail: `Der ESP32 ist abgestürzt oder wurde vom Strom getrennt${typeof heap === 'number' ? ` (freier Speicher zuletzt ${Math.round(heap / 1024)} kB)` : ''}.`,
+        detail: `${
+          cause
+            ? `Letzter Grund: ${reason} – ${cause.short}`
+            : typeof reason === 'string'
+              ? `Letzter Grund: ${reason}`
+              : 'Der ESP32 ist abgestürzt oder wurde vom Strom getrennt'
+        }${typeof heap === 'number' ? ` (freier Speicher zuletzt ${Math.round(heap / 1024)} kB)` : ''}.`,
+        // Der gedeutete Grund zuerst; allgemeine Ratschläge nur, wenn sie nicht schon darin stecken.
         fixes: [
-          ...(device === 'sensor'
-            ? ['Firmware ab SMART RAD 2.2 flashen: bricht hängende Bluetooth-Versuche ab und spart Speicher']
-            : []),
-          API_FIX,
-          'Stabiles 5-V-Netzteil mit mindestens 1 A und kurzes USB-Kabel verwenden',
+          ...(cause ? [cause.fix] : []),
+          ...(cause?.kind === 'crash'
+            ? []
+            : [
+                ...(device === 'sensor'
+                  ? [
+                      'Firmware ab SMART RAD 2.2 flashen: bricht hängende Bluetooth-Versuche ab und spart Speicher',
+                    ]
+                  : []),
+                API_FIX,
+              ]),
+          ...(cause?.kind === 'power'
+            ? []
+            : ['Stabiles 5-V-Netzteil mit mindestens 1 A und kurzes USB-Kabel verwenden']),
         ],
       });
     }
+    const hangs = store.recent(store.hangs[device], window3h, now);
+    if (hangs > 0)
+      out.push({
+        id: `${device}-hang`,
+        tone: hangs >= 2 ? 'warn' : 'info',
+        device,
+        title: `${label} hing ${hangs}× in 3 h – automatisch neu verbunden`,
+        detail:
+          'Der ESP antwortete nur noch mit Pings und schickte keine Messwerte mehr. SMART RAD hat die Verbindung neu aufgebaut; das ist kein WLAN-Problem, sondern ein überlasteter oder hängender ESP.',
+        fixes: [
+          API_FIX,
+          `${label} kurz stromlos machen, wenn es öfter vorkommt`,
+          'Aktuelle Firmware flashen',
+        ],
+      });
   };
   esp('sensor');
   if (hw.fan.present) esp('fan');
@@ -143,7 +218,7 @@ export function diagnose(store, now = store.clock()) {
             ? `${name} lehnt die Bluetooth-Verbindung ab (${st.fails} Versuche)`
             : `Verbinde mit ${name} …`,
         detail:
-          'Der Trainer funkt, nimmt aber keine weitere Verbindung an – meist ist schon eine App (z. B. Zwift) per Bluetooth verbunden.',
+          'Der Trainer funkt, nimmt aber keine weitere Verbindung an – seine Bluetooth-Plätze sind belegt (Zwift, Wahoo-App, Companion …) oder das Signal ist gestört.',
         fixes: TRAINER_FIXES,
       });
     else if (st?.code === 'verbunden' || (!st && bleLink))
@@ -153,7 +228,7 @@ export function diagnose(store, now = store.clock()) {
         device: 'trainer',
         title: `${name} verbunden, sendet aber keine Daten`,
         detail: 'Der Trainer schläft nach einigen Minuten ohne Treten ein.',
-        fixes: ['Kurz treten', ...TRAINER_FIXES.slice(2)],
+        fixes: ['Kurz treten', ...TRAINER_FIXES.slice(3)],
       });
     else if (st?.code === 'sucht' || st?.code === 'nicht_gefunden' || !st)
       out.push({
