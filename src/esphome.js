@@ -109,11 +109,13 @@ export function parseStatePayload(text) {
   }
 }
 
+/** Abbruchgrund des Messwert-Wächters: der ESP pingt, schickt aber keine Werte (hängt, nicht WLAN). */
+export const STALE_ERROR = 'Keine Messwerte mehr (nur noch Pings) – Verbindung neu aufgebaut';
+
 function describe(error) {
   const code = error?.cause?.code ?? error?.code;
   const message = String(error?.message ?? '');
-  if (message === 'state-watchdog' || error?.cause?.message === 'state-watchdog')
-    return 'Keine Messwerte mehr (nur noch Pings) – Verbindung neu aufgebaut';
+  if (message === 'state-watchdog' || error?.cause?.message === 'state-watchdog') return STALE_ERROR;
   if (error?.name === 'AbortError' || error?.name === 'TimeoutError' || /watchdog/i.test(message))
     return 'Keine Antwort (Zeitüberschreitung)';
   if (code === 'ECONNRESET' || code === 'UND_ERR_SOCKET') return 'Verbindung unterbrochen (WLAN?)';
@@ -138,10 +140,13 @@ function describe(error) {
  * @property {string} [username]
  * @property {string | null} [password]
  * @property {typeof fetch} [fetchImpl]
- * @property {import('./types.js').Clock} [clock]
+ * @property {import('./types.js').Clock} [clock] Wanduhr für Zeitstempel
+ * @property {import('./types.js').Clock} [mono] Monotone Uhr für den Messwert-Wächter (NTP-Sprünge
+ *   verfälschen sonst die Wartezeit); Standard performance.now
  * @property {(event: import('./types.js').EsphomeStateEvent, at: number) => void} [onState]
  * @property {(connected: boolean, status: import('./types.js').LinkStatus) => void} [onLink]
- * @property {(at: number) => void} [onActivity] Jedes Ereignis (auch Ping) – für „letztes Ereignis“
+ * @property {(at: number, status: import('./types.js').LinkStatus) => void} [onActivity] Jedes Ereignis (auch
+ *   Ping) mit dem aktuellen Status – so bleiben „letztes Ereignis“ und „letzter Messwert“ im Store aktuell
  * @property {number} [watchdogMs] So lange darf gar nichts kommen (auch kein Ping)
  * @property {number} [stateWatchdogMs] So lange dürfen keine Messwerte kommen, solange Pings kommen
  *   (0 = aus). ESPHome pingt alle 10 s; ein ESP, der nur noch pingt, hängt – neu verbinden, dann schickt
@@ -171,6 +176,7 @@ export class EsphomeDevice {
     password = null,
     fetchImpl = (input, init) => fetch(input, init),
     clock = () => Date.now(),
+    mono = () => performance.now(),
     onState = () => {},
     onLink = () => {},
     onActivity = () => {},
@@ -191,6 +197,7 @@ export class EsphomeDevice {
     this.password = password;
     this.fetchImpl = fetchImpl;
     this.clock = clock;
+    this.mono = mono;
     this.onState = onState;
     this.onLink = onLink;
     this.onActivity = onActivity;
@@ -380,12 +387,12 @@ export class EsphomeDevice {
     };
     arm();
     // Zweiter Wächter: Pings allein halten die Verbindung nicht am Leben, es müssen auch Messwerte kommen.
-    let lastState = this.clock();
+    let lastState = this.mono();
     const stateTimer =
       this.stateWatchdogMs > 0
         ? setInterval(
             () => {
-              if (this.connected && this.clock() - lastState > this.stateWatchdogMs)
+              if (this.connected && this.mono() - lastState > this.stateWatchdogMs)
                 ac.abort(new Error('state-watchdog'));
             },
             Math.min(5000, this.stateWatchdogMs),
@@ -412,15 +419,16 @@ export class EsphomeDevice {
         const at = this.clock();
         this.lastEventAt = new Date(at).toISOString();
         if (!this.connected) this.setLink(true, null);
-        this.onActivity(at);
-        if (name !== 'state') return; // ping/log: only liveness
-        const event = parseStatePayload(data);
-        if (event && typeof event === 'object') {
-          this.events++;
-          lastState = at;
-          this.lastStateAt = this.lastEventAt;
-          this.onState(event, at);
+        if (name === 'state') {
+          const event = parseStatePayload(data);
+          if (event && typeof event === 'object') {
+            this.events++;
+            lastState = this.mono();
+            this.lastStateAt = this.lastEventAt;
+            this.onState(event, at);
+          }
         }
+        this.onActivity(at, this.status());
       });
       const decoder = new TextDecoder();
       for await (const chunk of res.body) {

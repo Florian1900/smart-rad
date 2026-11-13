@@ -5,7 +5,8 @@
 /**
  * @typedef {{type: 'string', default?: string | null, nullable?: boolean, pattern?: RegExp, hint?: string,
  *     minLength?: number, maxLength?: number}
- *   | {type: 'integer' | 'number', default?: number | null, nullable?: boolean, min?: number, max?: number}
+ *   | {type: 'integer' | 'number', default?: number | null, nullable?: boolean, min?: number, max?: number,
+ *     orZero?: boolean}
  *   | {type: 'boolean', default?: boolean}
  *   | {type: 'array', items: Schema, default?: unknown[] | null, nullable?: boolean, minItems?: number,
  *     maxItems?: number}
@@ -67,9 +68,11 @@ export function check(schema, value, path, errors) {
       const ok =
         typeof value === 'number' &&
         (schema.type === 'number' ? Number.isFinite(value) : Number.isInteger(value));
-      const range = `${schema.min ?? '…'} bis ${schema.max ?? '…'}`;
+      // orZero: 0 schaltet aus, sonst gilt der Bereich (z. B. 0 oder 60–900).
+      const range = `${schema.min ?? '…'} bis ${schema.max ?? '…'}${schema.orZero ? ' oder 0 = aus' : ''}`;
       const what = schema.type === 'integer' ? 'eine ganze Zahl' : 'eine Zahl';
       if (!ok) return fail(errors, where, `muss ${what} sein (${range})`, schema);
+      if (schema.orZero && value === 0) return value;
       if (
         (schema.min !== undefined && value < schema.min) ||
         (schema.max !== undefined && value > schema.max)

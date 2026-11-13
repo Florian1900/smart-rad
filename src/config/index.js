@@ -69,8 +69,9 @@ export const SCHEMA = {
         user: str('smart-rad'),
         // Ohne ein einziges Ereignis (auch kein Ping) so lange gilt die Verbindung als tot.
         watchdogSeconds: {type: 'integer', min: 5, max: 120, default: 25},
-        // Kommen nur noch Pings, aber so lange keine Messwerte, wird neu verbunden (0 = aus).
-        stateWatchdogSeconds: {type: 'integer', min: 0, max: 900, default: 120},
+        // Kommen nur noch Pings, aber so lange keine Messwerte, wird neu verbunden (0 = aus). Mindestens
+        // 60 s: die Funkstation sendet ihre Werte (WLAN-Signal, Laufzeit) nur jede Minute.
+        stateWatchdogSeconds: {type: 'integer', min: 60, max: 900, default: 120, orZero: true},
       },
     },
     sensor: {

@@ -81,7 +81,7 @@
     "user": "smart-rad",
     "// watchdogSeconds": "Kommt so lange gar nichts vom ESP (auch kein Ping), gilt die Verbindung als tot und wird neu aufgebaut (5–120).",
     "watchdogSeconds": 25,
-    "// stateWatchdogSeconds": "Kommen nur noch Pings, aber so lange keine Messwerte, baut SMART RAD die Verbindung neu auf – der ESP schickt dann alle Werte neu (0 = aus, bis 900).",
+    "// stateWatchdogSeconds": "Kommen nur noch Pings, aber so lange keine Messwerte, baut SMART RAD die Verbindung neu auf – der ESP schickt dann alle Werte neu (0 = aus, sonst 60–900; die Funkstation sendet nur jede Minute).",
     "stateWatchdogSeconds": 120
   },
 

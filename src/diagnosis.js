@@ -48,9 +48,9 @@ export function resetCause(reason) {
     return {
       kind: 'crash',
       short: 'Firmware hing oder stürzte ab',
-      fix: 'Firmware ab SMART RAD 2.2 flashen und andere API-Verbindungen (Home Assistant, Dashboard-Logs) trennen; tritt es weiter auf, freien Speicher im Blick behalten',
+      fix: 'Aktuelle Firmware flashen und andere API-Verbindungen (Home Assistant, Dashboard-Logs) trennen; tritt es weiter auf, freien Speicher im Blick behalten',
     };
-  if (/reboot request from wifi|wifi/.test(r))
+  if (/wifi/.test(r))
     return {
       kind: 'software',
       short: 'WLAN zu lange weg (ESPHome startet dann neu)',
@@ -159,16 +159,40 @@ export function diagnose(store, now = store.clock()) {
               ? `Letzter Grund: ${reason}`
               : 'Der ESP32 ist abgestürzt oder wurde vom Strom getrennt'
         }${typeof heap === 'number' ? ` (freier Speicher zuletzt ${Math.round(heap / 1024)} kB)` : ''}.`,
+        // Der gedeutete Grund zuerst; allgemeine Ratschläge nur, wenn sie nicht schon darin stecken.
         fixes: [
           ...(cause ? [cause.fix] : []),
-          ...(device === 'sensor'
-            ? ['Firmware ab SMART RAD 2.2 flashen: bricht hängende Bluetooth-Versuche ab und spart Speicher']
-            : []),
-          API_FIX,
-          'Stabiles 5-V-Netzteil mit mindestens 1 A und kurzes USB-Kabel verwenden',
+          ...(cause?.kind === 'crash'
+            ? []
+            : [
+                ...(device === 'sensor'
+                  ? [
+                      'Firmware ab SMART RAD 2.2 flashen: bricht hängende Bluetooth-Versuche ab und spart Speicher',
+                    ]
+                  : []),
+                API_FIX,
+              ]),
+          ...(cause?.kind === 'power'
+            ? []
+            : ['Stabiles 5-V-Netzteil mit mindestens 1 A und kurzes USB-Kabel verwenden']),
         ],
       });
     }
+    const hangs = store.recent(store.hangs[device], window3h, now);
+    if (hangs > 0)
+      out.push({
+        id: `${device}-hang`,
+        tone: hangs >= 2 ? 'warn' : 'info',
+        device,
+        title: `${label} hing ${hangs}× in 3 h – automatisch neu verbunden`,
+        detail:
+          'Der ESP antwortete nur noch mit Pings und schickte keine Messwerte mehr. SMART RAD hat die Verbindung neu aufgebaut; das ist kein WLAN-Problem, sondern ein überlasteter oder hängender ESP.',
+        fixes: [
+          API_FIX,
+          `${label} kurz stromlos machen, wenn es öfter vorkommt`,
+          'Aktuelle Firmware flashen',
+        ],
+      });
   };
   esp('sensor');
   if (hw.fan.present) esp('fan');

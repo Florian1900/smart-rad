@@ -554,6 +554,7 @@
           "missing": [],
           "drops30m": 0,
           "restarts3h": 0,
+          "hangs3h": 0,
           "trainerStatus": null,
           "resetReason": null,
           "hrStatus": null
@@ -564,6 +565,7 @@
           "restarts": 0,
           "drops30m": 0,
           "restarts3h": 0,
+          "hangs3h": 0,
           "resetReason": null
         },
         "pulsePresent": false,
@@ -886,6 +888,7 @@
           "missing": [],
           "drops30m": 0,
           "restarts3h": 0,
+          "hangs3h": 0,
           "trainerStatus": null,
           "resetReason": null,
           "hrStatus": null
@@ -896,6 +899,7 @@
           "restarts": 0,
           "drops30m": 0,
           "restarts3h": 0,
+          "hangs3h": 0,
           "resetReason": null
         },
         "pulsePresent": false,

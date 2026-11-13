@@ -118,6 +118,7 @@ export function parsePacket(buf) {
  * @property {(msg: Buffer, port: number, address: string) => void} send
  * @property {(event: 'message', fn: (msg: Buffer) => void) => void} on
  * @property {() => void} close
+ * @property {() => number} [port] gebundener Port (5353 oder Ausweich-Port)
  */
 
 /** Echte UDP-Socket: lauscht auf 5353 (geteilt mit Avahi), sonst auf einem freien Port. */
@@ -163,6 +164,7 @@ export async function openSocket() {
     send: (msg, port, address) => socket.send(msg, port, address),
     on: (event, fn) => socket.on(event, fn),
     close: () => socket.close(),
+    port: () => socket.address().port,
   });
 }
 

@@ -4,26 +4,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:net';
 import dgram from 'node:dgram';
-import {EsphomeDevice} from '../src/esphome.js';
+import {EsphomeDevice, STALE_ERROR} from '../src/esphome.js';
 import {FakeEsphome} from '../scripts/fake-esphome.mjs';
 import {TelemetryStore} from '../src/store.js';
 import {FanController} from '../src/control.js';
 import {diagnose, resetCause} from '../src/diagnosis.js';
 import {openSocket, MDNS_PORT} from '../src/mdns.js';
+import {loadConfig} from '../src/config/index.js';
+import {wait} from './helpers/wait.mjs';
 
-const wait = (/** @type {() => unknown} */ fn, ms = 3000) =>
-  new Promise((resolve, reject) => {
-    const t0 = Date.now();
-    const iv = setInterval(() => {
-      if (fn()) {
-        clearInterval(iv);
-        resolve(undefined);
-      } else if (Date.now() - t0 > ms) {
-        clearInterval(iv);
-        reject(new Error('timeout'));
-      }
-    }, 10);
-  });
 const pause = (/** @type {number} */ ms) => new Promise(r => setTimeout(r, ms));
 
 async function freePort() {
@@ -83,7 +72,7 @@ test('Messwerte halten die Verbindung, 0 schaltet den Messwert-Wächter ab', asy
   const esp = new FakeEsphome({auth: 'digest', pingMs: 20});
   const url = await esp.listen();
   const drops = [];
-  const fed = new EsphomeDevice({label: 'S', url, password: 'geheim', stateWatchdogMs: 150, retryMaxMs: 40});
+  const fed = new EsphomeDevice({label: 'S', url, password: 'geheim', stateWatchdogMs: 600, retryMaxMs: 40});
   const off = new EsphomeDevice({
     label: 'S',
     url,
@@ -99,11 +88,11 @@ test('Messwerte halten die Verbindung, 0 schaltet den Messwert-Wächter ab', asy
     fed.start();
     off.start();
     await wait(() => fed.connected && off.connected);
-    await pause(500);
-    assert.equal(fed.connected, true, 'regelmäßige Messwerte: kein Neuaufbau');
+    await pause(1500);
+    assert.equal(fed.connected, true, 'regelmäßige Messwerte (alle 30 ms, Wächter 600 ms): kein Neuaufbau');
     assert.ok(fed.lastStateAt);
     clearInterval(feed);
-    await pause(400);
+    await pause(800);
     assert.equal(off.connected, true, 'abgeschaltet: Pings genügen');
     assert.equal(drops.length, 0);
   } finally {
@@ -248,9 +237,11 @@ test('„letztes Ereignis“ ist das letzte Lebenszeichen, nicht der Verbindungs
   const {store, advance, at} = rig();
   const connectedAt = store.links.sensor.lastEventAt;
   advance(3600);
-  store.touch('sensor', at());
+  store.touch('sensor', {connected: false, lastEventAt: new Date(at()).toISOString(), lastStateAt: 'x'});
   assert.notEqual(store.links.sensor.lastEventAt, connectedAt);
   assert.equal(store.links.sensor.lastEventAt, new Date(at()).toISOString());
+  assert.equal(store.links.sensor.lastStateAt, 'x', 'auch der letzte Messwert bleibt aktuell');
+  assert.equal(store.links.sensor.connected, true, 'verbunden/getrennt ändert nur setLink');
 });
 
 test('Trainer lehnt ab: Hinweis auf die drei Bluetooth-Plätze des KICKR CORE 2', () => {
@@ -275,11 +266,16 @@ test('mDNS: Port 5353 nicht verfügbar → frischer Socket auf freiem Port, kein
     const s = await openSocket();
     let errors = 0;
     s.on('error', () => errors++);
+    const port = s.port?.();
+    assert.ok(Number.isInteger(port) && port > 0, 'Socket ist gebunden');
+    // Unter Linux teilt ein reuseAddr-Socket den Port nicht mit einem exklusiven: dann muss er ausweichen.
+    // (Windows erlaubt das Teilen per SO_REUSEADDR – dort ist 5353 ebenfalls gültig.)
+    if (blocked && process.platform === 'linux')
+      assert.notEqual(port, MDNS_PORT, 'auf freien Port ausgewichen');
     s.send(Buffer.from([0]), 9, '127.0.0.1');
     await pause(50);
     s.close();
     assert.equal(errors, 0);
-    assert.ok(blocked !== undefined);
   } finally {
     try {
       blocker.close();
@@ -287,4 +283,107 @@ test('mDNS: Port 5353 nicht verfügbar → frischer Socket auf freiem Port, kein
       // nie gebunden
     }
   }
+});
+
+// ---------- Korrekturen aus dem Code-Review ----------
+
+test('Messwert-Wächter misst mit der monotonen Uhr – Sprünge der Wanduhr lösen nichts aus', async () => {
+  const esp = new FakeEsphome({auth: 'digest', pingMs: 20});
+  const url = await esp.listen();
+  const drops = [];
+  let wall = Date.now();
+  const dev = new EsphomeDevice({
+    label: 'S',
+    url,
+    password: 'geheim',
+    stateWatchdogMs: 100,
+    retryMaxMs: 40,
+    clock: () => (wall += 60_000), // die Wanduhr rast (NTP-Sprünge)
+    mono: () => 0, // monotone Zeit steht: der Wächter darf nie auslösen
+    onLink: c => {
+      if (!c) drops.push(c);
+    },
+  });
+  try {
+    dev.start();
+    await wait(() => dev.connected);
+    await pause(500);
+    assert.equal(dev.connected, true);
+    assert.equal(drops.length, 0);
+  } finally {
+    await dev.stop();
+    await esp.close();
+  }
+});
+
+test('Konfiguration: Messwert-Wächter 120 s, 0 schaltet ab, unter 60 s abgelehnt', () => {
+  const env = {SENSOR_URL: 'http://192.0.2.10', FAN_URL: 'http://192.0.2.11'};
+  assert.equal(loadConfig({env, file: null}).esp.stateWatchdogSeconds, 120);
+  assert.equal(
+    loadConfig({env: {...env, ESP_STATE_WATCHDOG_SECONDS: '0'}, file: null}).esp.stateWatchdogSeconds,
+    0,
+  );
+  assert.equal(
+    loadConfig({env: {...env, ESP_STATE_WATCHDOG_SECONDS: '300'}, file: null}).esp.stateWatchdogSeconds,
+    300,
+  );
+  assert.throws(
+    () => loadConfig({env: {...env, ESP_STATE_WATCHDOG_SECONDS: '30'}, file: null}),
+    /stateWatchdogSeconds.*60 bis 900 oder 0 = aus/s,
+  );
+});
+
+test('ESP hängt (nur Pings): eigener Hinweis, kein WLAN-Abbruch, kein WLAN-Kontext im Log', () => {
+  const {store, notes, find, at} = rig();
+  store.ingest('sensor', 'sensorWifi', {value: -86}, at());
+  store.setLink('sensor', {connected: false, error: STALE_ERROR});
+  assert.ok(notes.at(-1).text.endsWith(STALE_ERROR), 'ohne „(WLAN zuletzt …)“');
+  store.setLink('sensor', {connected: true});
+  const s = store.snapshot(at()).devices.sensorstation;
+  assert.equal(s.drops30m, 0);
+  assert.equal(s.hangs3h, 1);
+  assert.equal(find('sensor-hang')?.tone, 'info');
+  assert.match(find('sensor-hang')?.detail ?? '', /kein WLAN-Problem/);
+  store.setLink('sensor', {connected: false, error: STALE_ERROR});
+  store.setLink('sensor', {connected: true});
+  assert.equal(find('sensor-hang')?.tone, 'warn');
+});
+
+test('Absturz als Neustartgrund: keine doppelten Ratschläge', () => {
+  const {store, find, advance, at} = rig();
+  store.ingest('sensor', 'resetReason', {state: 'Task Watchdog'}, at());
+  for (const up of [800, 2, 900, 3]) {
+    store.ingest('sensor', 'sensorUptime', {value: up}, at());
+    advance(600);
+  }
+  const fixes = find('sensor-restarts')?.fixes ?? [];
+  assert.equal(fixes.filter(f => /Firmware/.test(f)).length, 1);
+  assert.equal(new Set(fixes).size, fixes.length);
+});
+
+test('Neustartgrund eines getrennten ESP wird nicht als aktuell angezeigt', () => {
+  const {store, at} = rig();
+  store.ingest('sensor', 'resetReason', {state: 'Brownout'}, at());
+  store.setLink('sensor', {connected: false, error: 'Keine Antwort (Zeitüberschreitung)'});
+  assert.equal(store.snapshot(at()).devices.sensorstation.resetReason, null);
+});
+
+test('Wiederholte Stufentaste: Zeitpunkt des erfolgreichen Versuchs zählt', async () => {
+  const now = Date.parse('2026-11-13T18:00:00Z');
+  let mono = 1000;
+  const store = new TelemetryStore({clock: () => now});
+  store.setLink('fan', {connected: true});
+  let fail = 1;
+  const fan = {
+    async press() {
+      if (fail-- > 0) {
+        mono += 7000; // Zeitüberschreitung + Pause
+        throw Object.assign(new Error('Keine Antwort (Zeitüberschreitung)'), {retryable: true});
+      }
+      return true;
+    },
+  };
+  const c = new FanController({store, fan, clock: () => now, mono: () => mono, pressRetryMs: 1});
+  assert.equal((await c.execute('manual_2')).code, 202);
+  assert.equal(c.view().lastCommandTime, new Date(now + 7000).toISOString());
 });

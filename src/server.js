@@ -87,7 +87,8 @@ function run() {
         const key = match(event);
         if (key) store.ingest(device, key, event, at);
       },
-      onActivity: at => store.touch(device, at),
+      mono,
+      onActivity: (_at, status) => store.touch(device, status),
       onLink: (_connected, status) => store.setLink(device, status),
     });
   };

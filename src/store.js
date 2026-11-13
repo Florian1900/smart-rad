@@ -4,6 +4,7 @@
 import {VERSION} from './version.js';
 import {SENSOR_ENTITIES, FAN_ENTITIES, DEFAULT_HARDWARE, requiredEntities} from './devices.js';
 import {diagnose, parseBleStatus, resetCause} from './diagnosis.js';
+import {STALE_ERROR} from './esphome.js';
 
 // maxAge: seconds a value stays valid after it arrived. kickr: also needs live Bluetooth packets.
 const NUMERIC = {
@@ -87,6 +88,8 @@ export class TelemetryStore {
     this.drops = {sensor: [], fan: []};
     /** @type {{sensor: number[], fan: number[]}} monotone Zeitpunkte der ESP-Neustarts */
     this.restartTimes = {sensor: [], fan: []};
+    /** @type {{sensor: number[], fan: number[]}} Neuaufbau durch den Messwert-Wächter (ESP hing) */
+    this.hangs = {sensor: [], fan: []};
     /** @type {{sensor: number | null, fan: number | null}} Neustart erkannt, Grund noch nicht gemeldet */
     this.restartPending = {sensor: null, fan: null};
     /** @type {number | null} Monotoner Zeitpunkt des letzten KICKR-Lebenszeichens. */
@@ -128,20 +131,23 @@ export class TelemetryStore {
     if (status.connected && !before) this.linkT[device] = this.mono();
     this.links[device] = {...this.links[device], ...status, label: DEVICE_LABEL[device]};
     if (!status.connected && device === 'sensor') this.lastPackets = null; // next counter value is a new baseline
-    if (before && !status.connected) this.remember(this.drops[device]);
+    // Ein ESP, der nur noch pingt, hängt – das ist kein WLAN-Abbruch und zählt getrennt.
+    const hung = !status.connected && status.error === STALE_ERROR;
+    if (before && !status.connected) this.remember(hung ? this.hangs[device] : this.drops[device]);
     if (before !== status.connected) {
       // Beim Abbruch das letzte WLAN-Signal und die Häufung mitschreiben: Das Log soll die Ursache zeigen.
       const wifi = this.raw(WIFI_KEY[device])?.value;
-      const context = status.connected
-        ? ''
-        : [
-            typeof wifi === 'number' ? `WLAN zuletzt ${wifi} dBm` : null,
-            this.recent(this.drops[device], 30 * 60_000) > 1
-              ? `${this.recent(this.drops[device], 30 * 60_000)}× in 30 min`
-              : null,
-          ]
-            .filter(Boolean)
-            .join(', ');
+      const context =
+        status.connected || hung
+          ? ''
+          : [
+              typeof wifi === 'number' ? `WLAN zuletzt ${wifi} dBm` : null,
+              this.recent(this.drops[device], 30 * 60_000) > 1
+                ? `${this.recent(this.drops[device], 30 * 60_000)}× in 30 min`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(', ');
       this.note(
         `${DEVICE_LABEL[device]} ${status.connected ? 'verbunden' : `getrennt${status.error ? `: ${status.error}` : ''}`}${context ? ` (${context})` : ''}`,
         status.connected ? 'ok' : 'warn',
@@ -242,13 +248,15 @@ export class TelemetryStore {
     return this.values.get(key) ?? null;
   }
   /**
-   * Lebenszeichen eines ESP (jedes Ereignis, auch Ping): „letztes Ereignis“ in Health und Oberfläche.
-   * Ohne das stand dort die Zeit des Verbindungsaufbaus.
+   * Lebenszeichen eines ESP (jedes Ereignis, auch Ping) mit dessen aktuellem Status: „letztes Ereignis“,
+   * „letzter Messwert“ und Adresse bleiben aktuell. Vorher kam der Status nur bei Verbinden/Trennen an,
+   * dort stand dann die Zeit des Verbindungsaufbaus. Verbunden/getrennt ändert nur setLink (mit Zählung).
    * @param {'sensor' | 'fan'} device
-   * @param {number} at Wanduhr
+   * @param {Partial<import('./types.js').LinkStatus>} status
    */
-  touch(device, at = this.clock()) {
-    this.links[device].lastEventAt = new Date(at).toISOString();
+  touch(device, status) {
+    const {connected: _connected, ...rest} = status;
+    Object.assign(this.links[device], rest, {label: DEVICE_LABEL[device]});
   }
   age(key, now = this.clock()) {
     const r = this.values.get(key);
@@ -502,8 +510,9 @@ export class TelemetryStore {
           missing: this.missing('sensor', now),
           drops30m: this.recent(this.drops.sensor, 30 * 60_000, now),
           restarts3h: this.recent(this.restartTimes.sensor, HISTORY_MS, now),
+          hangs3h: this.recent(this.hangs.sensor, HISTORY_MS, now),
           trainerStatus: this.links.sensor.connected ? (this.raw('trainerStatus')?.value ?? null) : null,
-          resetReason: this.raw('resetReason')?.value ?? null,
+          resetReason: this.links.sensor.connected ? (this.raw('resetReason')?.value ?? null) : null,
           hrStatus: this.links.sensor.connected ? (this.raw('hrStatus')?.value ?? null) : null,
         },
         funkstation: {
@@ -512,7 +521,8 @@ export class TelemetryStore {
           restarts: this.restarts.fan,
           drops30m: this.recent(this.drops.fan, 30 * 60_000, now),
           restarts3h: this.recent(this.restartTimes.fan, HISTORY_MS, now),
-          resetReason: this.raw('fanResetReason')?.value ?? null,
+          hangs3h: this.recent(this.hangs.fan, HISTORY_MS, now),
+          resetReason: this.links.fan.connected ? (this.raw('fanResetReason')?.value ?? null) : null,
         },
         pulsePresent:
           this.links.sensor.connected &&
