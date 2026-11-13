@@ -14,6 +14,7 @@ import {loadConfig} from './config/index.js';
 import {BackupJob} from './backup.js';
 import {AddressBook, mdnsLocator} from './discovery.js';
 import {log as rootLog} from './log.js';
+import {listenWithRetry} from './listen.js';
 
 const log = rootLog.child('server');
 /** Spätestens nach dieser Zeit endet der Prozess beim Herunterfahren, auch wenn etwas hängt. */
@@ -156,14 +157,28 @@ function run() {
     log.warn(
       'SMART RAD lauscht auf allen Netzwerkschnittstellen (0.0.0.0) – mit network_mode: host SMART_RAD_BIND auf die LAN-Adresse setzen',
     );
-  server.listen(config.server.port, config.server.bind, () => {
-    log.info(
-      `SMART RAD ${VERSION} auf :${config.server.port} · Sensorstation ${sensor.host} · Funkstation ${fan?.host ?? 'keine'}${password ? '' : ' · ohne ESP-Passwort'}`,
-      {bind: config.server.bind},
-    );
-    sensor.start();
-    fan?.start();
-  });
+  listenWithRetry(server, config.server.port, config.server.bind, {
+    onRetry: (attempt, err) => {
+      if (attempt === 1 || attempt % 10 === 0)
+        log.warn(`Adresse ${config.server.bind} noch nicht verfügbar – warte auf das Netzwerk`, {
+          versuch: attempt,
+          code: err.code,
+        });
+    },
+  }).then(
+    () => {
+      log.info(
+        `SMART RAD ${VERSION} auf :${config.server.port} · Sensorstation ${sensor.host} · Funkstation ${fan?.host ?? 'keine'}${password ? '' : ' · ohne ESP-Passwort'}`,
+        {bind: config.server.bind},
+      );
+      sensor.start();
+      fan?.start();
+    },
+    e => {
+      log.error('Server kann nicht lauschen', {err: e});
+      shutdown('listen', 1);
+    },
+  );
 
   let stopping = false;
   /**

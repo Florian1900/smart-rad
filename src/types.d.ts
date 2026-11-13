@@ -79,6 +79,16 @@ export interface ControlView {
   signals: ('power' | 'hr' | 'temp')[];
   powerButton: boolean;
   recordLevel: string | null;
+  /** Schwellen nach Raumtemperatur (Schlüssel wie settings: watt2, hr2 …). */
+  effectiveThresholds: Record<string, number> | null;
+  adaptation: {
+    roomDelta: number | null;
+    wattShift: number;
+    hrShift: number;
+    hrCounts: boolean;
+    warmupLeftSeconds: number;
+    activeSeconds: number;
+  } | null;
 }
 
 export interface Snapshot {
@@ -89,6 +99,8 @@ export interface Snapshot {
   measurements: Record<string, Measurement>;
   hardware: Record<'trainer' | 'heartRate' | 'room' | 'fan', {present: boolean; name: string}>;
   readiness: Readiness;
+  /** Was gerade nicht stimmt, mit Ursache und Abhilfe (wichtigstes zuerst). */
+  diagnosis: import('./diagnosis.js').Problem[];
   control: ControlView | null;
 }
 

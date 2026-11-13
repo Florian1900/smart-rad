@@ -18,6 +18,7 @@ import {
 } from './core.js';
 import {renderBars} from './charts.js';
 import {$, el} from './ui.js';
+import {renderProblems} from './diagnosis.js';
 
 export function init() {}
 export function show(app) {
@@ -105,6 +106,9 @@ export function deviceRows(app) {
 function renderDevices(app) {
   const root = $('[data-devices]');
   const rows = deviceRows(app);
+  // Störungen mit Ursache und Abhilfe direkt unter den Geräten; Hinweise nur unter System.
+  const problems = app.streamStale ? [] : (app.state.snap?.diagnosis ?? []).filter(p => p.tone !== 'info');
+  renderProblems($('[data-diagnosis]'), problems);
   root.replaceChildren(
     ...rows.map(r =>
       el(

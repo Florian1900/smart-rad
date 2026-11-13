@@ -2195,6 +2195,15 @@ button.best:hover {
   padding: var(--s4) var(--s5) 0;
   border-top: 1px solid var(--line);
 }
+.params-adapt .params-note {
+  margin: var(--s4) var(--s5) 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  max-width: 75ch;
+}
+.param-field:empty {
+  display: none;
+}
 .param-field label {
   display: block;
   font-size: var(--fs-sm);
@@ -3544,4 +3553,68 @@ button.best:hover {
   .nearby-signal {
     grid-column: 1;
   }
+}
+
+/* Probleme und Abhilfe (Verbindungsdiagnose, 2.2) */
+.diag {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.diag[hidden] {
+  display: none;
+}
+[data-diagnosis] {
+  padding: var(--s4) var(--s5);
+  border-top: 1px solid var(--line);
+}
+.diag-item {
+  border-left: 3px solid var(--text-3);
+  padding: var(--s2) var(--s3);
+  border-radius: 4px;
+}
+.diag-item[data-tone='warn'] {
+  border-left-color: var(--warn);
+  background: var(--warn-wash);
+}
+.diag-item[data-tone='crit'] {
+  border-left-color: var(--crit);
+  background: var(--crit-wash);
+}
+.diag-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex-wrap: wrap;
+}
+.diag-tone {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+}
+.diag-detail {
+  margin: var(--s1) 0 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.diag-fixes {
+  margin-top: var(--s2);
+  font-size: var(--fs-sm);
+}
+.diag-fixes summary {
+  cursor: pointer;
+  color: var(--text-2);
+}
+.diag-fixes ol {
+  margin: var(--s2) 0 0;
+  padding-left: 1.4em;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+.diag-empty {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
 }

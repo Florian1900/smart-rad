@@ -130,6 +130,9 @@ function buildLayout(app) {
       cell.append(el('div', {class: 'param-cell'}, input, range));
     }
   }
+  // Anpassung (Aufwärmen, Raumtemperatur) nur, wenn es dafür Signale gibt.
+  const adapt = $('[data-params-adapt]');
+  adapt.hidden = !$$('[data-param]', adapt).some(cell => PARAMS[/** @type {string} */ (cell.dataset.param)]);
   renderParams(app, true);
 }
 export function show(app) {
@@ -340,8 +343,10 @@ function renderChain(app) {
     m = app.measurements() ?? {},
     st = c?.settings ?? {},
     signals = c?.signals ?? ['power', 'hr', 'temp'];
+  // Wirksame Schwellen (nach Raumtemperatur verschoben), sonst die eingestellten.
+  const eff = c?.effectiveThresholds ?? {};
   const ts = (/** @type {'power' | 'hr' | 'temp'} */ k) =>
-    thresholdKeys(SIGNALS[k], LEVELS.length).map(t => st[t]);
+    thresholdKeys(SIGNALS[k], LEVELS.length).map(t => (Number.isFinite(eff[t]) ? eff[t] : st[t]));
   const top = (/** @type {'power' | 'hr' | 'temp'} */ k, d) => ts(k).at(-1) ?? d;
   const meters = {
     power: () => meter('Regelwatt', 'W', m.rulePower, 0, Math.max(150, top('power', 250) * 1.3), ts('power')),
@@ -367,6 +372,7 @@ function renderChain(app) {
   setText($('#cSource'), fresh && c.ruleSource ? `Regelquelle: ${c.ruleSource}` : '');
   const rows = [
     ['Regelgrund', fresh ? (c.reason ?? '—') : '—'],
+    ['Anpassung', fresh ? adaptText(c) : '—'],
     ['Zustand', fresh ? (c.phase ?? '—') : '—'],
     ['Simulation', fresh ? (c.dryRunStatus ?? '—') : '—'],
   ];
@@ -377,6 +383,35 @@ function renderChain(app) {
     setText(root.children[i].firstChild, k);
     setText(root.children[i].lastChild, v);
   });
+}
+
+/**
+ * Wie Aufwärmen und Raumtemperatur die Regel gerade verändern, in einem Satz.
+ * @param {any} c Steuerzustand aus dem Snapshot
+ */
+export function adaptText(c) {
+  const a = c?.adaptation,
+    st = c?.settings ?? {};
+  if (!a) return '—';
+  const parts = [];
+  if (Number.isFinite(st.hrWarmupMinutes) && st.hrWarmupMinutes > 0)
+    parts.push(
+      a.hrCounts
+        ? `Puls zählt (${Math.floor(a.activeSeconds / 60)} min gefahren)`
+        : `Puls zählt ab Minute ${st.hrWarmupMinutes} – noch ${Math.ceil(a.warmupLeftSeconds / 60)} min`,
+    );
+  if (a.roomDelta !== null && Number.isFinite(st.tempRef)) {
+    const shifts = [
+      a.wattShift ? `${a.wattShift > 0 ? '+' : '−'}${Math.abs(a.wattShift)} W` : null,
+      a.hrShift ? `${a.hrShift > 0 ? '+' : '−'}${Math.abs(a.hrShift)} bpm` : null,
+    ].filter(Boolean);
+    const room =
+      a.roomDelta === 0
+        ? `Raum wie Bezug (${num(st.tempRef, 1)} °C)`
+        : `Raum ${num(Math.abs(a.roomDelta), 1)} °C ${a.roomDelta < 0 ? 'kälter' : 'wärmer'} als ${num(st.tempRef, 1)} °C`;
+    parts.push(shifts.length ? `${room}: Schwellen ${shifts.join(' / ')}` : room);
+  }
+  return parts.length ? parts.join(' · ') : 'aus';
 }
 
 /**

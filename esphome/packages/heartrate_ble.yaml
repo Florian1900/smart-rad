@@ -5,6 +5,11 @@
 # (von SMART RAD gesetzt: AA:BB:CC:DD:EE:FF oder „auto“), bleibt im Flash.
 # „auto“: Ist kein Gurt verbunden, verbindet sich der ESP mit dem Gurt mit dem
 # stärksten Signal – wer zwei Gurte hat, wechselt einfach den Gurt.
+#
+# 2.2: Verbunden wird nur, wenn der Gurt gerade funkt (Werbepaket in den letzten
+# 15 s). Vorher versuchte der ESP es alle 10 s auch ohne Gurt – jeder Versuch hielt
+# die Bluetooth-Suche bis zu 20 s an, und der Trainer wurde nicht mehr gefunden.
+# „Puls Status“: verbunden · verbinde · sucht · nicht_gefunden · abgelehnt:N
 # =====================================================================
 
 globals:
@@ -20,12 +25,22 @@ globals:
     type: uint32_t
     restore_value: false
     initial_value: '0'
-
-esphome:
-  on_boot:
-    priority: -100
-    then:
-      - script.execute: hr_connect
+  - id: hr_try_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hr_fails
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hr_fail_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hr_was_connected
+    type: bool
+    restore_value: false
+    initial_value: 'false'
 
 ble_client:
   - mac_address: "00:00:00:00:00:00"
@@ -41,11 +56,23 @@ ble_client:
                                          ? smart_rad::mac_str(id(hr_addr))
                                          : it->second.name;
             ESP_LOGI("puls", "Pulsgurt verbunden: %s", name.c_str());
+            id(hr_try_ms) = 0;
+            id(hr_fails) = 0;
+            id(hr_was_connected) = true;
+            id(hr_status).publish_state("verbunden");
             id(hr_active).publish_state(name);
     on_disconnect:
       then:
         - lambda: |-
-            ESP_LOGW("puls", "Pulsgurt getrennt");
+            if (!id(hr_was_connected) && id(hr_try_ms) != 0) {
+              id(hr_fails) += 1;
+              id(hr_fail_ms) = millis();
+              ESP_LOGW("puls", "Verbindung gescheitert (%u. Versuch)", (unsigned) id(hr_fails));
+            } else {
+              ESP_LOGW("puls", "Pulsgurt getrennt");
+            }
+            id(hr_try_ms) = 0;
+            id(hr_was_connected) = false;
             id(hr_active).publish_state("Keiner");
             id(hr_present).publish_state(false);
             id(hr_bpm).publish_state(NAN);
@@ -59,7 +86,9 @@ script:
           condition:
             lambda: 'return id(hr_addr) != 0;'
           then:
-            - lambda: 'id(hr_ble).set_address(id(hr_addr));'
+            - lambda: |-
+                id(hr_try_ms) = millis();
+                id(hr_ble).set_address(id(hr_addr));
             - ble_client.connect: hr_ble
 
 text:
@@ -88,18 +117,52 @@ text:
             id(hr_auto) = false;
             id(hr_addr) = mac;
             ESP_LOGI("puls", "Auswahl: fest %s", x.c_str());
-        - script.execute: hr_connect
+        - lambda: |-
+            id(hr_fails) = 0;
+            if (id(hr_addr) != 0 && smart_rad::seen_within(id(hr_addr), 15000))
+              id(hr_connect).execute();
+            else
+              id(hr_ble).disconnect();
 
 interval:
-  - interval: 10s
+  - interval: 5s
     then:
       - lambda: |-
-          if (id(hr_ble).connected()) return;
-          if (id(hr_auto)) {
-            const uint64_t best = smart_rad::strongest('h');
-            if (best != 0) id(hr_addr) = best;
+          const uint32_t now = millis();
+          auto status = [](const std::string &s) {
+            if (id(hr_status).state != s) id(hr_status).publish_state(s);
+          };
+          if (id(hr_ble).connected()) {
+            status("verbunden");
+            return;
           }
-          if (id(hr_addr) != 0) id(hr_connect).execute();
+          if (id(hr_try_ms) != 0) {
+            if (now - id(hr_try_ms) < 25000) {
+              status("verbinde");
+              return;
+            }
+            ESP_LOGW("puls", "Verbindungsversuch nach 25 s abgebrochen");
+            id(hr_try_ms) = 0;
+            id(hr_fails) += 1;
+            id(hr_fail_ms) = now;
+            id(hr_ble).disconnect();
+          }
+          if (id(hr_fails) >= 3 && now - id(hr_fail_ms) < 60000) {
+            status("abgelehnt:" + std::to_string(id(hr_fails)));
+            return;
+          }
+          uint64_t candidate = 0;
+          if (id(hr_auto))
+            candidate = smart_rad::strongest('h');
+          else if (id(hr_addr) != 0 && smart_rad::seen_within(id(hr_addr), 15000))
+            candidate = id(hr_addr);
+          if (candidate == 0) {
+            status(id(hr_auto) ? "sucht" : "nicht_gefunden");
+            return;
+          }
+          id(hr_addr) = candidate;
+          status("verbinde");
+          id(hr_connect).execute();
   - interval: 2s
     then:
       - lambda: |-
@@ -149,6 +212,12 @@ binary_sensor:
     device_class: connectivity
 
 text_sensor:
+  - platform: template
+    id: hr_status
+    name: "Puls Status"
+    icon: mdi:heart-pulse
+    entity_category: diagnostic
+    update_interval: never
   - platform: template
     id: hr_active
     name: "Aktiver Pulsgurt"

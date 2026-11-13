@@ -69,7 +69,7 @@ test('Lüfterregel: Wartezeit zum Hochregeln läuft auch bei einem Rücksprung d
     },
   };
   const controller = new FanController({store, fan, clock: c.clock, mono: c.mono});
-  controller.settings = {...defaultSettings(), riseSeconds: 10, minSeconds: 0};
+  controller.settings = {...defaultSettings(), riseSeconds: 10, minSeconds: 0, hrWarmupMinutes: 0};
   store.setLink('sensor', {connected: true, since: new Date(c.t.wall).toISOString()});
   store.setLink('fan', {connected: true, since: new Date(c.t.wall).toISOString()});
   const second = hr => {

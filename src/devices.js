@@ -16,6 +16,9 @@ export const SENSOR_ENTITIES = Object.freeze({
   nearby: {domain: 'text_sensor', name: 'BLE Geräte in der Nähe'},
   hrAddress: {domain: 'text', name: 'Puls Adresse'},
   trainerAddress: {domain: 'text', name: 'Trainer Adresse'},
+  // 2.2: Verbindungsstatus der Bluetooth-Slots (verbunden, verbinde, sucht, nicht_gefunden, abgelehnt:N).
+  trainerStatus: {domain: 'text_sensor', name: 'Trainer Status'},
+  hrStatus: {domain: 'text_sensor', name: 'Puls Status'},
   temperature: {domain: 'sensor', name: 'Hüttentemperatur'},
   humidity: {domain: 'sensor', name: 'Luftfeuchtigkeit'},
   sensorWifi: {domain: 'sensor', name: 'WLAN Signal'},

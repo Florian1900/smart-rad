@@ -63,6 +63,13 @@ inline void forget_old() {
   }
 }
 
+// Hat das Gerät in den letzten ms Millisekunden ein Werbepaket gesendet? Nur dann lohnt ein
+// Verbindungsversuch: ein Versuch zu einem stummen Gerät blockiert die Suche bis zu 20 s.
+inline bool seen_within(uint64_t mac, uint32_t ms) {
+  auto it = seen().find(mac);
+  return it != seen().end() && esphome::millis() - it->second.last_ms < ms;
+}
+
 // Stärkstes Gerät einer Art, das in den letzten 10 s gesendet hat (0 = keins).
 inline uint64_t strongest(char kind) {
   const uint32_t now = esphome::millis();

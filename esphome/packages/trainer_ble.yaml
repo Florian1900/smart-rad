@@ -8,6 +8,14 @@
 # Ein Trainer-Slot statt fester MAC: Die Adresse kommt zur Laufzeit über die
 # Text-Entität „Trainer Adresse“ (von SMART RAD gesetzt: AA:BB:CC:DD:EE:FF
 # oder „auto“) und bleibt im Flash. „auto“: stärkster gefundener Trainer.
+#
+# 2.2: Verbunden wird nur, wenn der Trainer gerade funkt (Werbepaket in den letzten
+# 15 s). Ein Versuch zu einem stummen Gerät hält die Bluetooth-Suche bis zu 20 s
+# an – dann findet die Sensorstation auch den Pulsgurt nicht mehr. Hängt ein
+# Versuch länger als 25 s, wird er abgebrochen; nach 3 Fehlversuchen 60 s Pause.
+# „Trainer Status“ sagt SMART RAD, woran es liegt:
+#   verbunden · verbinde · sucht (kein Trainer funkt) · nicht_gefunden (gewählter
+#   Trainer funkt nicht) · abgelehnt:N (N Versuche gescheitert, Pause)
 # =====================================================================
 
 globals:
@@ -31,12 +39,23 @@ globals:
     type: uint32_t
     restore_value: false
     initial_value: '0'
-
-esphome:
-  on_boot:
-    priority: -100
-    then:
-      - script.execute: trainer_connect
+  # Verbindungsversuch: Beginn (0 = keiner), Fehlversuche in Folge, Zeit des letzten Fehlschlags.
+  - id: trainer_try_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: trainer_fails
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: trainer_fail_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: trainer_was_connected
+    type: bool
+    restore_value: false
+    initial_value: 'false'
 
 ble_client:
   # Platzhalter-Adresse: die echte setzt trainer_connect zur Laufzeit.
@@ -47,11 +66,24 @@ ble_client:
       then:
         - lambda: |-
             ESP_LOGI("trainer", "Bluetooth verbunden: %s", smart_rad::mac_str(id(trainer_addr)).c_str());
+            id(trainer_try_ms) = 0;
+            id(trainer_fails) = 0;
+            id(trainer_was_connected) = true;
+            id(trainer_status).publish_state("verbunden");
             id(kickr_ble_link).publish_state(true);
     on_disconnect:
       then:
         - lambda: |-
-            ESP_LOGW("trainer", "Bluetooth getrennt");
+            if (!id(trainer_was_connected) && id(trainer_try_ms) != 0) {
+              // Verbindungsaufbau gescheitert (Trainer lehnt ab, z. B. schon mit Zwift per Bluetooth verbunden).
+              id(trainer_fails) += 1;
+              id(trainer_fail_ms) = millis();
+              ESP_LOGW("trainer", "Verbindung gescheitert (%u. Versuch)", (unsigned) id(trainer_fails));
+            } else {
+              ESP_LOGW("trainer", "Bluetooth getrennt");
+            }
+            id(trainer_try_ms) = 0;
+            id(trainer_was_connected) = false;
             id(kickr_ble_link).publish_state(false);
             id(kickr_power).publish_state(NAN);
             id(kickr_cadence).publish_state(NAN);
@@ -67,7 +99,9 @@ script:
           condition:
             lambda: 'return id(trainer_addr) != 0;'
           then:
-            - lambda: 'id(trainer_ble).set_address(id(trainer_addr));'
+            - lambda: |-
+                id(trainer_try_ms) = millis();
+                id(trainer_ble).set_address(id(trainer_addr));
             - ble_client.connect: trainer_ble
 
 text:
@@ -96,19 +130,55 @@ text:
             id(trainer_auto) = false;
             id(trainer_addr) = mac;
             ESP_LOGI("trainer", "Auswahl: fest %s", x.c_str());
-        - script.execute: trainer_connect
+        # Neue Wahl: Fehlversuche vergessen; sofort verbinden, wenn der Trainer gerade funkt.
+        - lambda: |-
+            id(trainer_fails) = 0;
+            if (id(trainer_addr) != 0 && smart_rad::seen_within(id(trainer_addr), 15000))
+              id(trainer_connect).execute();
+            else
+              id(trainer_ble).disconnect();
 
 interval:
-  # Nicht verbunden? Im Modus „auto“ den stärksten Trainer wählen, dann (erneut) verbinden.
-  - interval: 10s
+  # Nicht verbunden? Nur verbinden, wenn der Trainer gerade funkt (siehe oben).
+  - interval: 5s
     then:
       - lambda: |-
-          if (id(trainer_ble).connected()) return;
-          if (id(trainer_auto)) {
-            const uint64_t best = smart_rad::strongest('t');
-            if (best != 0) id(trainer_addr) = best;
+          const uint32_t now = millis();
+          auto status = [](const std::string &s) {
+            if (id(trainer_status).state != s) id(trainer_status).publish_state(s);
+          };
+          if (id(trainer_ble).connected()) {
+            status("verbunden");
+            return;
           }
-          if (id(trainer_addr) != 0) id(trainer_connect).execute();
+          if (id(trainer_try_ms) != 0) {
+            if (now - id(trainer_try_ms) < 25000) {
+              status("verbinde");
+              return;
+            }
+            // Versuch hängt: abbrechen, damit die Bluetooth-Suche wieder läuft.
+            ESP_LOGW("trainer", "Verbindungsversuch nach 25 s abgebrochen");
+            id(trainer_try_ms) = 0;
+            id(trainer_fails) += 1;
+            id(trainer_fail_ms) = now;
+            id(trainer_ble).disconnect();
+          }
+          if (id(trainer_fails) >= 3 && now - id(trainer_fail_ms) < 60000) {
+            status("abgelehnt:" + std::to_string(id(trainer_fails)));
+            return;
+          }
+          uint64_t candidate = 0;
+          if (id(trainer_auto))
+            candidate = smart_rad::strongest('t');
+          else if (id(trainer_addr) != 0 && smart_rad::seen_within(id(trainer_addr), 15000))
+            candidate = id(trainer_addr);
+          if (candidate == 0) {
+            status(id(trainer_auto) ? "sucht" : "nicht_gefunden");
+            return;
+          }
+          id(trainer_addr) = candidate;
+          status("verbinde");
+          id(trainer_connect).execute();
   - interval: 2s
     then:
       - lambda: |-
@@ -205,6 +275,14 @@ sensor:
     name: "KICKR BLE Signal"
     entity_category: diagnostic
     update_interval: 30s
+
+text_sensor:
+  - platform: template
+    id: trainer_status
+    name: "Trainer Status"
+    icon: mdi:bike
+    entity_category: diagnostic
+    update_interval: never
 
 binary_sensor:
   - platform: template

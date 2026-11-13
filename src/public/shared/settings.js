@@ -74,6 +74,43 @@ const TIMING = Object.freeze({
   resendSeconds: {min: 0, max: 600, step: 30, def: 0, label: 'Stufe wiederholen alle (0 = nie)', unit: 's'},
 });
 
+/**
+ * Anpassung an den Körper und den Raum (2.2):
+ * - Der Puls steigt beim Losfahren schnell, warm wird einem erst nach einigen Minuten. Deshalb zählt er erst
+ *   ab einer Fahrminute mit.
+ * - In einer kalten Hütte braucht man weniger Wind als in einer warmen: Watt- und Puls-Schwellen verschieben
+ *   sich je °C Abstand zur Bezugstemperatur (kälter → höher, wärmer → niedriger).
+ * 0 schaltet die jeweilige Anpassung ab.
+ */
+const ADAPT = Object.freeze({
+  hrWarmupMinutes: {min: 0, max: 30, step: 1, def: 10, label: 'Puls zählt ab Fahrminute', unit: 'min'},
+  tempRef: {min: 10, max: 30, step: 0.5, def: 20, label: 'Bezugstemperatur', unit: '°C'},
+  tempShiftWatt: {min: 0, max: 15, step: 1, def: 4, label: 'Watt-Schwellen je °C Abstand', unit: 'W/°C'},
+  tempShiftHr: {min: 0, max: 5, step: 0.5, def: 1, label: 'Puls-Schwellen je °C Abstand', unit: 'bpm/°C'},
+});
+/** Größter Temperaturabstand, der die Schwellen verschiebt (darüber bleibt die Verschiebung gleich). */
+export const MAX_TEMP_DELTA = 15;
+/** Ab dieser Leistung (Regelwatt) gilt man als „fährt“ – für die Aufwärmzeit des Pulses. */
+export const ACTIVE_WATT = 40;
+/** Längere Pausen setzen die Aufwärmzeit zurück. */
+export const ACTIVE_PAUSE_SECONDS = 300;
+
+/**
+ * Welche Anpassungen es für die vorhandenen Signale gibt.
+ * @param {readonly ('power' | 'hr' | 'temp')[]} signals
+ * @param {number} levels
+ */
+export function adaptKeys(signals, levels) {
+  if (levels < 2) return [];
+  const has = (/** @type {'power' | 'hr' | 'temp'} */ k) => signals.includes(k);
+  return [
+    has('hr') ? 'hrWarmupMinutes' : null,
+    has('temp') && (has('power') || has('hr')) ? 'tempRef' : null,
+    has('temp') && has('power') ? 'tempShiftWatt' : null,
+    has('temp') && has('hr') ? 'tempShiftHr' : null,
+  ].filter(k => k !== null);
+}
+
 const ROMAN = [
   ['X', 10],
   ['IX', 9],
@@ -140,11 +177,12 @@ export function buildSettings(levelLabels, signals = ALL_SIGNALS) {
     }
     if (keys.length > 1) chains.push(keys);
   }
+  for (const k of adaptKeys(signals, n)) specs[k] = ADAPT[k];
   Object.assign(specs, TIMING);
   return {specs, chains};
 }
 
-/** Standard: 3 Stufen, alle Signale – identisch mit SMART RAD 2.0. */
+/** Standard: 3 Stufen, alle Signale – die Schlüssel aus SMART RAD 2.0 plus die Anpassung aus 2.2. */
 const DEFAULT = buildSettings(defaultLevelLabels(3));
 /** @type {Readonly<Record<string, SettingSpec>>} */
 export const SETTINGS = Object.freeze(DEFAULT.specs);

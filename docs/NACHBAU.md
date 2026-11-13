@@ -138,8 +138,11 @@ Tipps:
 - Pulsgurte senden erst, wenn sie Hautkontakt haben (Elektroden leicht anfeuchten).
 - Ein Pulsgurt erlaubt oft nur **eine** Bluetooth-Verbindung. Ist er schon mit Uhr oder Handy verbunden, sieht ihn
   die Sensorstation nicht. ANT+ (für Garmin & Co.) ist davon unabhängig.
-- Ein KICKR erlaubt mehrere Verbindungen: Zwift kann parallel per WLAN oder Bluetooth steuern, die Sensorstation
-  liest nur mit.
+- **Zwift per WLAN verbinden** („Direct Connect“), nicht per Bluetooth. Ist Zwift per Bluetooth verbunden, nimmt
+  der Trainer oft keine weitere Bluetooth-Verbindung an und funkt nicht mehr für die Sensorstation – SMART RAD
+  zeigt dann „lehnt die Bluetooth-Verbindung ab“ oder „nicht gefunden“. Die Sensorstation liest nur mit.
+- Über WLAN nimmt der Trainer meist nur **eine** Verbindung an. Ist schon etwas anderes per WLAN verbunden (z. B.
+  die Wahoo-Integration in Home Assistant), bietet Zwift kein WLAN an. Solche Verbindungen trennen.
 
 ## 7. Server einrichten
 

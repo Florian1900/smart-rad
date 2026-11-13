@@ -370,7 +370,10 @@ export function dataIssues(snapshot, {streamStale = false, recordingError = null
       issues.push({
         level: lvl,
         area: 'kickr',
-        text: `${trainer} nicht per Bluetooth verbunden – Trainer an und in Reichweite?`,
+        // Der Server kennt den Grund (Status der Sensorstation ab 2.2): abgelehnt, nicht gefunden …
+        text:
+          snapshot.readiness?.kickr?.reason ??
+          `${trainer} nicht per Bluetooth verbunden – Trainer an und in Reichweite?`,
       });
     else if (!d.kickr.fresh)
       issues.push({

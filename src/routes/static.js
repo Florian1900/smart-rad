@@ -19,6 +19,7 @@ export const MODULES = [
   'router',
   'actions',
   'keys',
+  'diagnosis',
   'overview',
   'ride',
   'hud',
