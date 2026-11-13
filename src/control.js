@@ -20,6 +20,8 @@ import {
 
 export {SETTINGS, validSetting};
 const RETRY_MS = 5000;
+/** Versuche je Stufentaste bei Netzwerkfehlern (die Power-Taste immer nur einmal). */
+const PRESS_ATTEMPTS = 2;
 
 /** @typedef {{label: string, button: string}} FanLevel Beschriftung und ESPHome-Taste einer Stufe */
 /** @type {FanLevel[]} */
@@ -229,6 +231,7 @@ export function evaluate(inputs, s, current, rule = DEFAULT_RULE, ctx = {}) {
  * @property {FanLevel[]} [levels] Stufen 1…N (Standard: Stufe I–III)
  * @property {string | null} [powerButton] ESPHome-Taste zum Ein/Aus-Umschalten (null = keine)
  * @property {readonly ('power' | 'hr' | 'temp')[]} [signals] Eingänge der Regel (Standard: alle)
+ * @property {number} [pressRetryMs] Wartezeit vor dem zweiten Versuch einer Stufentaste
  */
 export class FanController {
   /** @param {FanControllerOptions} options */
@@ -241,6 +244,7 @@ export class FanController {
     levels = DEFAULT_LEVELS,
     powerButton = DEFAULT_POWER_BUTTON,
     signals = ALL_SIGNALS,
+    pressRetryMs = 1500,
   }) {
     if (!levels.length) throw new Error('Mindestens eine Lüfterstufe nötig');
     this.store = store;
@@ -250,6 +254,7 @@ export class FanController {
     this.mono = mono;
     this.levels = levels;
     this.powerButton = powerButton;
+    this.pressRetryMs = pressRetryMs;
     this.rule = buildRule(
       levels.map(l => l.label),
       signals,
@@ -488,7 +493,19 @@ export class FanController {
     const shown = isPower ? name : this.levels[button - 1].label;
     const t = this.elapsedAt(now);
     try {
-      await this.fan.press(name);
+      // Stufentasten sind gefahrlos wiederholbar (gleiche Stufe nochmal), die Power-Taste nie: ein
+      // doppeltes Umschalten würde den Lüfter wieder ausschalten. Wiederholt wird nur bei Netzwerkfehlern
+      // (retryable) – etwa wenn das WLAN der Funkstation kurz weg war –, nie bei „Passwort falsch“.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await this.fan.press(name);
+          break;
+        } catch (e) {
+          if (isPower || attempt >= PRESS_ATTEMPTS || e?.retryable !== true) throw e;
+          this.record(action, `Funkstation: ${String(e?.message ?? e).slice(0, 120)} – neuer Versuch`);
+          await new Promise(resolve => setTimeout(resolve, this.pressRetryMs));
+        }
+      }
       this.lastSentAt = t;
       this.lastFailAt = null;
       const at = new Date(now).toISOString();

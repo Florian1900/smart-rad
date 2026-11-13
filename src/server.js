@@ -82,10 +82,12 @@ function run() {
       username,
       password,
       watchdogMs: config.esp.watchdogSeconds * 1000,
+      stateWatchdogMs: config.esp.stateWatchdogSeconds * 1000,
       onState: (event, at) => {
         const key = match(event);
         if (key) store.ingest(device, key, event, at);
       },
+      onActivity: at => store.touch(device, at),
       onLink: (_connected, status) => store.setLink(device, status),
     });
   };

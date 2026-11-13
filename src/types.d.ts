@@ -21,6 +21,8 @@ export interface LinkStatus {
   connected: boolean;
   since: string | null;
   lastEventAt: string | null;
+  /** Letzter Messwert (state-Ereignis); Pings zählen nicht. */
+  lastStateAt?: string | null;
   error: string | null;
   /** Herkunft der Adresse: fest konfiguriert, mDNS oder zuletzt bekannt */
   addressSource?: string | null;

@@ -24,11 +24,14 @@ export const SENSOR_ENTITIES = Object.freeze({
   sensorWifi: {domain: 'sensor', name: 'WLAN Signal'},
   sensorUptime: {domain: 'sensor', name: 'Laufzeit'},
   sensorHeap: {domain: 'sensor', name: 'Freier Speicher'},
+  // 2.3: Grund des letzten Neustarts (ESPHome debug: reset_reason), z. B. „Brownout“ oder „Task Watchdog“.
+  resetReason: {domain: 'text_sensor', name: 'Neustartgrund'},
 });
 
 export const FAN_ENTITIES = Object.freeze({
   fanWifi: {domain: 'sensor', name: 'Funkstation WLAN Signal'},
   fanUptime: {domain: 'sensor', name: 'Funkstation Laufzeit'},
+  fanResetReason: {domain: 'text_sensor', name: 'Funkstation Neustartgrund'},
 });
 
 // Standard-Tasten der Funkstation (ESPHome-Namen). Stufen und Power-Taste sind konfigurierbar (fan.levels).

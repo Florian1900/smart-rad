@@ -103,6 +103,11 @@ sensor:
       entity_category: diagnostic
 
 text_sensor:
+  # Grund des letzten Neustarts (z. B. Brownout, Task Watchdog) – SMART RAD schreibt ihn ins Log und
+  # leitet daraus die Abhilfe ab (Netzteil, Firmware, WLAN).
+  - platform: debug
+    reset_reason:
+      name: "Neustartgrund"
   - platform: template
     id: ble_nearby
     name: "BLE Geräte in der Nähe"

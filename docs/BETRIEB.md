@@ -6,7 +6,7 @@ Alles läuft in Docker. Befehle im Projektordner ausführen.
 
 ```bash
 ./update.sh               # neuester Stand
-./update.sh v2.2.0        # bestimmter Stand (Tag oder Commit)
+./update.sh v2.3.0        # bestimmter Stand (Tag oder Commit)
 ./update.sh --rollback    # zurück zum Stand vor dem letzten Update
 ```
 
@@ -42,7 +42,7 @@ Einheit weiter. Die **Lüfterautomatik ist nach jedem Neustart aus** und muss be
 `http://<server>:3000/health` (ohne Anmeldung) liefert z. B.:
 
 ```json
-{"status":"ok","version":"2.2.0","recording":false,"links":{"sensor":{"connected":true,"lastEventAgeSeconds":1},…},"database":{"ok":true,"error":null}}
+{"status":"ok","version":"2.3.0","recording":false,"links":{"sensor":{"connected":true,"lastEventAgeSeconds":1},…},"database":{"ok":true,"error":null}}
 ```
 
 - `ok`: beide ESP32 verbunden, Datenbank schreibt.

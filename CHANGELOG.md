@@ -2,6 +2,33 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [2.3.0] – 2026-11
+
+Verbindungen zu den ESP32 gehärtet, Neustartgründe sichtbar, Fehler behoben.
+
+### Neu
+
+- **Messwert-Wächter:** Schickt ein ESP nur noch Pings, aber 120 s lang keine Messwerte, baut SMART RAD die
+  Verbindung neu auf – der ESP sendet dann alle Werte neu (`esp.stateWatchdogSeconds`, 0 = aus).
+- **Neustartgrund der ESP32** (ESPHome `debug: reset_reason`, Firmware beider ESP32): steht im Log, unter
+  System und in der Diagnose – mit Deutung und Abhilfe (Brownout → Netzteil, Watchdog → Firmware/Speicher,
+  WLAN-Neustart → Empfang).
+- **Stufentasten werden bei Netzwerkfehlern einmal wiederholt** (nach 1,5 s). Die Power-Taste nie – ein
+  doppeltes Umschalten würde den Lüfter ausschalten. „Passwort falsch“ o. Ä. wird nicht wiederholt.
+- Fehler bei Tastendruck und Geräteauswahl sind lesbar („Verbindung unterbrochen (WLAN?)“ statt
+  „fetch failed“).
+- Diagnose: Der KICKR CORE 2 nimmt bis zu 3 Bluetooth-Verbindungen an – der Hinweis nennt jetzt belegte
+  Plätze (Zwift, Wahoo-App, Companion) statt nur Zwift.
+
+### Behoben
+
+- „Letztes Ereignis“ in `/health` und unter System zeigte die Zeit des Verbindungsaufbaus, nicht des letzten
+  Lebenszeichens – ein gesunder ESP sah nach Stunden „stumm“ aus.
+- Trennte sich der Trainer und verband die Sensorstation sofort neu, stand keine Trennung im Log.
+- mDNS: War Port 5353 nicht nutzbar, wurde derselbe (fehlerhafte) Socket erneut gebunden; ein Fehler dabei
+  hätte den Server beenden können. Jetzt ein frischer Socket mit Fehlerbehandlung.
+- System: veralteter Paketname `smart_rad_kickr_ble.yaml` im Hinweis.
+
 ## [2.2.0] – 2026-11
 
 Lüfterregel nach Körper und Raum, Verbindungsdiagnose mit Abhilfe, robustere Bluetooth-Verbindungen.
@@ -90,5 +117,6 @@ Sitzungen aus 2.0 bleiben gültig; die API ist abwärtskompatibel (nur neue Feld
 - Lüfterregel in SMART RAD: Regelwatt (15-s-Mittel), Puls, Raumtemperatur, Hysterese, Wartezeiten, Simulation.
 - Eine Prüfung für alles: `store.readiness()`.
 
+[2.3.0]: https://github.com/Florian1900/smart-rad/releases/tag/v2.3.0
 [2.2.0]: https://github.com/Florian1900/smart-rad/releases/tag/v2.2.0
 [2.1.0]: https://github.com/Florian1900/smart-rad/releases/tag/v2.1.0

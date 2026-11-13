@@ -124,6 +124,8 @@ setInterval(() => {
   if (sim.uptime % 30 === 1) {
     sensor.publish('sensor', 'Laufzeit', sim.uptime, 's');
     sensor.publish('sensor', 'Freier Speicher', 61234, 'B');
+    sensor.publish('text_sensor', 'Neustartgrund', 'Power On Reset');
+    fan.publish('text_sensor', 'Funkstation Neustartgrund', 'Power On Reset');
     sensor.publish('sensor', 'KICKR BLE Signal', -71, 'dBm');
     fan.publish('sensor', 'Funkstation WLAN Signal', -58, 'dBm');
     fan.publish('sensor', 'Funkstation Laufzeit', sim.uptime, 's');

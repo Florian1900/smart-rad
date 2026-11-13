@@ -111,12 +111,12 @@ export function parseStatePayload(text) {
 
 function describe(error) {
   const code = error?.cause?.code ?? error?.code;
-  if (
-    error?.name === 'AbortError' ||
-    error?.name === 'TimeoutError' ||
-    /watchdog/i.test(String(error?.message))
-  )
+  const message = String(error?.message ?? '');
+  if (message === 'state-watchdog' || error?.cause?.message === 'state-watchdog')
+    return 'Keine Messwerte mehr (nur noch Pings) – Verbindung neu aufgebaut';
+  if (error?.name === 'AbortError' || error?.name === 'TimeoutError' || /watchdog/i.test(message))
     return 'Keine Antwort (Zeitüberschreitung)';
+  if (code === 'ECONNRESET' || code === 'UND_ERR_SOCKET') return 'Verbindung unterbrochen (WLAN?)';
   if (code === 'ECONNREFUSED') return 'Verbindung abgelehnt – web_server im ESP aktiv?';
   if (['EHOSTUNREACH', 'ENETUNREACH', 'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT'].includes(code))
     return 'Nicht erreichbar – ESP an und im WLAN?';
@@ -141,7 +141,11 @@ function describe(error) {
  * @property {import('./types.js').Clock} [clock]
  * @property {(event: import('./types.js').EsphomeStateEvent, at: number) => void} [onState]
  * @property {(connected: boolean, status: import('./types.js').LinkStatus) => void} [onLink]
- * @property {number} [watchdogMs]
+ * @property {(at: number) => void} [onActivity] Jedes Ereignis (auch Ping) – für „letztes Ereignis“
+ * @property {number} [watchdogMs] So lange darf gar nichts kommen (auch kein Ping)
+ * @property {number} [stateWatchdogMs] So lange dürfen keine Messwerte kommen, solange Pings kommen
+ *   (0 = aus). ESPHome pingt alle 10 s; ein ESP, der nur noch pingt, hängt – neu verbinden, dann schickt
+ *   er alle Werte neu.
  * @property {number} [retryMaxMs]
  * @property {number} [requestTimeoutMs]
  */
@@ -169,7 +173,9 @@ export class EsphomeDevice {
     clock = () => Date.now(),
     onState = () => {},
     onLink = () => {},
+    onActivity = () => {},
     watchdogMs = 25000,
+    stateWatchdogMs = 120000,
     retryMaxMs = 30000,
     requestTimeoutMs = 6000,
   }) {
@@ -187,7 +193,9 @@ export class EsphomeDevice {
     this.clock = clock;
     this.onState = onState;
     this.onLink = onLink;
+    this.onActivity = onActivity;
     this.watchdogMs = watchdogMs;
+    this.stateWatchdogMs = stateWatchdogMs;
     this.retryMaxMs = retryMaxMs;
     this.requestTimeoutMs = requestTimeoutMs;
     /** @type {{scheme: string, params: Record<string, string>} | null} */
@@ -206,6 +214,8 @@ export class EsphomeDevice {
     this.since = null;
     /** @type {string | null} */
     this.lastEventAt = null;
+    /** @type {string | null} letzter Messwert (state-Ereignis) */
+    this.lastStateAt = null;
     /** @type {string | null} */
     this.error = null;
     this.events = 0;
@@ -220,6 +230,7 @@ export class EsphomeDevice {
       connected: this.connected,
       since: this.since,
       lastEventAt: this.lastEventAt,
+      lastStateAt: this.lastStateAt,
       error: this.error,
       addressSource: this.addressSource,
     };
@@ -264,11 +275,22 @@ export class EsphomeDevice {
       this.nc = 0;
     }
   }
+  /**
+   * Anfrage mit Zeitlimit; Netzwerkfehler werden lesbar und als „wiederholbar“ markiert (retryable),
+   * HTTP-Antworten (Passwort falsch, Taste fehlt) nicht.
+   * @param {string} method
+   * @param {string} path
+   */
+  async command(method, path) {
+    if (!this.base) throw Object.assign(new Error(`${this.label} noch nicht gefunden`), {retryable: true});
+    try {
+      return await this.request(method, path, {signal: AbortSignal.timeout(this.requestTimeoutMs)});
+    } catch (e) {
+      throw Object.assign(new Error(describe(e)), {retryable: true, cause: e});
+    }
+  }
   async press(name) {
-    if (!this.base) throw new Error(`${this.label} noch nicht gefunden`);
-    const res = await this.request('POST', `/button/${encodeURIComponent(name)}/press`, {
-      signal: AbortSignal.timeout(this.requestTimeoutMs),
-    });
+    const res = await this.command('POST', `/button/${encodeURIComponent(name)}/press`);
     await res.body?.cancel?.().catch(() => {});
     if (res.status === 401)
       throw new Error(this.password === null ? 'Passwort fehlt (secrets/esp_password)' : 'Passwort falsch');
@@ -283,10 +305,9 @@ export class EsphomeDevice {
    * @param {string} value
    */
   async setText(name, value) {
-    const res = await this.request(
+    const res = await this.command(
       'POST',
       `/text/${encodeURIComponent(name)}/set?value=${encodeURIComponent(value)}`,
-      {signal: AbortSignal.timeout(this.requestTimeoutMs)},
     );
     await res.body?.cancel?.().catch(() => {});
     if (res.status === 401)
@@ -358,6 +379,18 @@ export class EsphomeDevice {
       timer = setTimeout(() => ac.abort(new Error('watchdog')), this.watchdogMs);
     };
     arm();
+    // Zweiter Wächter: Pings allein halten die Verbindung nicht am Leben, es müssen auch Messwerte kommen.
+    let lastState = this.clock();
+    const stateTimer =
+      this.stateWatchdogMs > 0
+        ? setInterval(
+            () => {
+              if (this.connected && this.clock() - lastState > this.stateWatchdogMs)
+                ac.abort(new Error('state-watchdog'));
+            },
+            Math.min(5000, this.stateWatchdogMs),
+          )
+        : null;
     try {
       const res = await this.request('GET', '/events', {
         signal: ac.signal,
@@ -376,13 +409,17 @@ export class EsphomeDevice {
         throw new Error(`ESP antwortet mit HTTP ${res.status}`);
       }
       const parser = new SseParser((name, data) => {
-        this.lastEventAt = new Date(this.clock()).toISOString();
+        const at = this.clock();
+        this.lastEventAt = new Date(at).toISOString();
         if (!this.connected) this.setLink(true, null);
+        this.onActivity(at);
         if (name !== 'state') return; // ping/log: only liveness
         const event = parseStatePayload(data);
         if (event && typeof event === 'object') {
           this.events++;
-          this.onState(event, this.clock());
+          lastState = at;
+          this.lastStateAt = this.lastEventAt;
+          this.onState(event, at);
         }
       });
       const decoder = new TextDecoder();
@@ -393,6 +430,7 @@ export class EsphomeDevice {
       }
     } finally {
       clearTimeout(timer);
+      if (stateTimer) clearInterval(stateTimer);
       if (this.abort === ac) this.abort = null;
       ac.abort(new Error('done'));
     }

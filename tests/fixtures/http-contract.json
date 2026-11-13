@@ -11,7 +11,7 @@
     "nosniff": "nosniff",
     "body": {
       "status": "degraded",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "uptimeSeconds": "[Laufzeit]",
       "recording": false,
       "sensor": false,
@@ -509,7 +509,7 @@
     "disposition": null,
     "nosniff": "nosniff",
     "body": {
-      "version": "2.2.0",
+      "version": "2.3.0",
       "timestamp": "2026-11-03T18:00:00.000Z",
       "links": {
         "sensor": {
@@ -555,6 +555,7 @@
           "drops30m": 0,
           "restarts3h": 0,
           "trainerStatus": null,
+          "resetReason": null,
           "hrStatus": null
         },
         "funkstation": {
@@ -562,7 +563,8 @@
           "uptime": null,
           "restarts": 0,
           "drops30m": 0,
-          "restarts3h": 0
+          "restarts3h": 0,
+          "resetReason": null
         },
         "pulsePresent": false,
         "activeCoros": null
@@ -839,7 +841,7 @@
     "disposition": null,
     "nosniff": "nosniff",
     "body": {
-      "version": "2.2.0",
+      "version": "2.3.0",
       "timestamp": "2026-11-03T18:00:00.000Z",
       "links": {
         "sensor": {
@@ -885,6 +887,7 @@
           "drops30m": 0,
           "restarts3h": 0,
           "trainerStatus": null,
+          "resetReason": null,
           "hrStatus": null
         },
         "funkstation": {
@@ -892,7 +895,8 @@
           "uptime": null,
           "restarts": 0,
           "drops30m": 0,
-          "restarts3h": 0
+          "restarts3h": 0,
+          "resetReason": null
         },
         "pulsePresent": false,
         "activeCoros": null
@@ -1491,7 +1495,7 @@
     "nosniff": "nosniff",
     "body": {
       "bytes": 242825,
-      "sha256": "78a9a9c57c7ac0fa"
+      "sha256": "ad5ffc43a54ba1ba"
     }
   },
   {

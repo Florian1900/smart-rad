@@ -37,7 +37,8 @@
       "hrAddress": null,
       "trainerAddress": null,
       "trainerStatus": null,
-      "hrStatus": null
+      "hrStatus": null,
+      "resetReason": null
     }
   },
 
@@ -57,7 +58,8 @@
     "// entities": "Diagnosewerte der Funkstation; null = Standardname.",
     "entities": {
       "fanWifi": null,
-      "fanUptime": null
+      "fanUptime": null,
+      "fanResetReason": null
     }
   },
 
@@ -78,7 +80,9 @@
     "// user": "Benutzername des ESPHome-Webservers (beide ESP32). Das Passwort steht in secrets/esp_password.",
     "user": "smart-rad",
     "// watchdogSeconds": "Kommt so lange gar nichts vom ESP (auch kein Ping), gilt die Verbindung als tot und wird neu aufgebaut (5–120).",
-    "watchdogSeconds": 25
+    "watchdogSeconds": 25,
+    "// stateWatchdogSeconds": "Kommen nur noch Pings, aber so lange keine Messwerte, baut SMART RAD die Verbindung neu auf – der ESP schickt dann alle Werte neu (0 = aus, bis 900).",
+    "stateWatchdogSeconds": 120
   },
 
   "backup": {
