@@ -3,6 +3,7 @@
 // „Klassisch“ und (ab 3.3) „Smart Auto“ an echten Fahrten vergleichen, bevor eine neue Automatik sendet.
 // Alles hier ist reine Rechnung: keine Uhr, kein Store, kein Netzwerk.
 import {evaluate, buildRule, defaultSettings} from './control.js';
+import {createSmartAuto} from './demand.js';
 import {ACTIVE_WATT, ACTIVE_PAUSE_SECONDS, defaultLevelLabels} from './public/shared/settings.js';
 
 /** Regelwatt wie im Store: 15-s-Mittel, gültig ab 60 % Abdeckung. */
@@ -86,10 +87,13 @@ export function classicPolicy({rule = buildRule(), settings = defaultSettings(ru
   /** @type {{level: number, since: number} | null} */
   let candidate = null;
   /** @type {number | null} */
-  let lastSentAt = null,
-    gapSince = null,
-    activeSince = null,
-    lastActiveT = null;
+  let lastSentAt = null;
+  /** @type {number | null} */
+  let gapSince = null;
+  /** @type {number | null} */
+  let activeSince = null;
+  /** @type {number | null} */
+  let lastActiveT = null;
   return {
     name: 'klassisch',
     step(t, inputs) {
@@ -102,8 +106,9 @@ export function classicPolicy({rule = buildRule(), settings = defaultSettings(ru
       }
       const activeSeconds = activeSince === null ? 0 : (t - activeSince) / 1000;
       const ev = evaluate(inputs, settings, cur, rule, {activeSeconds});
-      let want = ev.target,
-        reason = ev.reason;
+      /** @type {number | null} */
+      let want = ev.target;
+      let reason = ev.reason;
       const effort = rule.signals.filter(s => s.key !== 'temp').map(s => inputs[s.key]);
       if (effort.length && effort.every(v => v === null || v === undefined)) {
         gapSince ??= t;
@@ -247,7 +252,35 @@ export function seriesMetrics(series, trace, {labels, ftp = null}) {
 /** @type {Record<string, (ctx: {settings: Record<string, number>, rule: import('./control.js').Rule, ftp: number | null, smart?: any}) => Policy>} */
 export const POLICIES = {
   klassisch: ({settings, rule}) => classicPolicy({settings, rule}),
+  smart: ({rule, ftp, smart}) => smartPolicy({ftp, smart, levels: rule.labels.length}),
 };
+
+/**
+ * 3.3: Smart Auto als Wiedergabe. Annahme: Der Nutzer folgt jeder Empfehlung „Lüfter ein/aus“ sofort
+ * (beste mögliche Bedienung) – so zeigt die Wiedergabe, was der Algorithmus will. Nur für drei Stufen.
+ * @param {{ftp?: number | null, smart?: {personalBias?: number} | null, levels?: number}} [o]
+ */
+export function smartPolicy({ftp = null, smart = null, levels = 3} = {}) {
+  const auto = createSmartAuto({ftp, settings: {personalBias: smart?.personalBias ?? 0}});
+  return {
+    name: 'smart',
+    /**
+     * @param {number} t
+     * @param {{power: number | null, hr: number | null, temp: number | null, humidity?: number | null, power3m?: number | null}} inputs
+     */
+    step(t, inputs) {
+      if (levels !== 3) return {level: null, reason: 'Smart Auto braucht drei Stufen', demand: null};
+      const st = auto.step(t, {
+        power: inputs.power,
+        power3m: inputs.power3m ?? null,
+        hr: inputs.hr,
+        temp: inputs.temp,
+        humidity: inputs.humidity ?? null,
+      });
+      return {level: st.level, reason: st.reason, demand: st.demand};
+    },
+  };
+}
 
 /**
  * Eine gespeicherte Fahrt vergleichen: aufgezeichnete Stufen gegen jede Wiedergabe.

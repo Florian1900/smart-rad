@@ -18,4 +18,10 @@ const withController =
 export const routes = [
   {method: 'POST', path: '/api/action', handler: withController((c, b) => c.execute(b?.action, b?.confirm))},
   {method: 'POST', path: '/api/settings', handler: withController((c, b) => c.setSetting(b?.key, b?.value))},
+  // 3.3: persönlicher Regler von Smart Auto („weniger ↔ mehr Wind“).
+  {
+    method: 'POST',
+    path: '/api/control/smart',
+    handler: withController((c, b) => c.setPersonalBias(b?.personalBias)),
+  },
 ];

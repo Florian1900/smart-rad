@@ -17,6 +17,54 @@ import {
   ACTIVE_WATT,
   ACTIVE_PAUSE_SECONDS,
 } from './public/shared/settings.js';
+import {createSmartAuto, PERSONAL_BIAS_LIMIT} from './demand.js';
+import {classicPolicy} from './replay.js';
+
+/** 3.3: Boost-Dauer (höchste Stufe), Komfort-Bias und dessen Abklingzeit, nötiger Schattenbetrieb. */
+export const BOOST_MS = 120_000;
+export const COMFORT_BIAS = 12;
+export const COMFORT_DECAY_MS = 10 * 60_000;
+export const SHADOW_MINUTES_REQUIRED = 20;
+const SMART_ACTIONS = new Set([
+  'algorithm_smart',
+  'algorithm_classic',
+  'fan_power_on',
+  'fan_power_off',
+  'boost_start',
+  'boost_stop',
+  'comfort_cold',
+  'comfort_ok',
+  'comfort_warm',
+]);
+/** Smart Auto ist für „Aus + drei echte Stufen“ gebaut. */
+const SMART_LEVELS = 3;
+
+/**
+ * Smart-Auto-Zustand aus der Einstellungsdatei (Abschnitt „smart“; ältere Dateien haben keinen).
+ * @param {string | null} file
+ */
+export function loadSmart(file) {
+  const out = {
+    released: false,
+    shadowMinutes: 0,
+    personalBias: 0,
+    algorithm: /** @type {'klassisch' | 'smart'} */ ('klassisch'),
+  };
+  if (!file) return out;
+  try {
+    const s = JSON.parse(readFileSync(file, 'utf8'))?.smart;
+    if (!s || typeof s !== 'object') return out;
+    if (typeof s.released === 'boolean') out.released = s.released;
+    if (Number.isFinite(s.shadowMinutes) && s.shadowMinutes >= 0)
+      out.shadowMinutes = Math.min(1e6, s.shadowMinutes);
+    if (Number.isFinite(s.personalBias) && Math.abs(s.personalBias) <= PERSONAL_BIAS_LIMIT)
+      out.personalBias = s.personalBias;
+    if (s.algorithm === 'smart' && out.released) out.algorithm = 'smart';
+  } catch {
+    // keine oder kaputte Datei: Standard
+  }
+  return out;
+}
 
 export {SETTINGS, validSetting};
 const RETRY_MS = 5000;
@@ -232,6 +280,7 @@ export function evaluate(inputs, s, current, rule = DEFAULT_RULE, ctx = {}) {
  * @property {string | null} [powerButton] ESPHome-Taste zum Ein/Aus-Umschalten (null = keine)
  * @property {readonly ('power' | 'hr' | 'temp')[]} [signals] Eingänge der Regel (Standard: alle)
  * @property {number} [pressRetryMs] Wartezeit vor dem zweiten Versuch einer Stufentaste
+ * @property {() => ({ftp?: number | null, hrMax?: number | null} | null)} [athlete] FTP/HFmax für Smart Auto
  */
 export class FanController {
   /** @param {FanControllerOptions} options */
@@ -245,6 +294,7 @@ export class FanController {
     powerButton = DEFAULT_POWER_BUTTON,
     signals = ALL_SIGNALS,
     pressRetryMs = 1500,
+    athlete = () => null,
   }) {
     if (!levels.length) throw new Error('Mindestens eine Lüfterstufe nötig');
     this.store = store;
@@ -300,8 +350,32 @@ export class FanController {
       activeSeconds: 0,
     };
     this.log = [];
-    /** @type {Record<string, number> | null} 3.3: Einstellungen von Smart Auto (null = Standard) */
-    this.smartSettings = null;
+    this.athlete = athlete;
+    /** 3.3: Smart Auto – Freigabe, Schattenminuten, persönlicher Regler, gewählter Algorithmus (gespeichert). */
+    this.smartConf = loadSmart(settingsFile);
+    if (levels.length !== SMART_LEVELS) this.smartConf.algorithm = 'klassisch';
+    /** @type {Record<string, number> | null} Einstellungen von Smart Auto für die Wiedergabe */
+    this.smartSettings = {personalBias: this.smartConf.personalBias};
+    // Ohne Athletenprofil anlegen: das Profil ist beim Bau der Steuerung evtl. noch nicht bereit (Startreihenfolge).
+    this.smartAuto = createSmartAuto({settings: {personalBias: this.smartConf.personalBias}});
+    /** @type {import('./demand.js').SmartState | null} */
+    this.smartState = null;
+    /** Lüfter an/aus: nur aus Angaben des Nutzers bekannt, nach einem Neustart „unbekannt“. */
+    /** @type {'an' | 'aus' | 'unbekannt'} */
+    this.fanPower = 'unbekannt';
+    /** @type {{kind: 'power_on' | 'power_off', text: string} | null} Empfehlung, die nur ein Klick ausführt */
+    this.recommendation = null;
+    /** @type {number | null} monoton: Boost bis */
+    this.boostUntil = null;
+    /** @type {{bias: number, at: number, label: string} | null} letzte Komfort-Rückmeldung */
+    this.comfort = null;
+    /** @type {{t: number, v: number}[]} Leistung der letzten 3 min (für Smart Auto) */
+    this.powerRing = [];
+    /** @type {ReturnType<typeof classicPolicy> | null} „Klassisch“ im Schatten, wenn Smart Auto regelt */
+    this.classicShadow = null;
+    /** @type {string | null} Stufe des jeweils anderen Algorithmus (Schattenbetrieb) */
+    this.shadowLabel = null;
+    this.shadowSeconds = 0;
     /** @type {((action: string, status: string) => void) | null} 3.2: Ereignisse in die Aufzeichnung */
     this.onRecord = null;
     store.controlView = now => this.view(now);
@@ -388,6 +462,10 @@ export class FanController {
     const cur = this.mode === 'Simulation' ? this.sim : this.current;
     const inputs = this.inputs(now);
     const activeSeconds = this.activeSeconds(inputs, t);
+    const smart = this.stepSmartAuto(now, t, inputs);
+    if (engaged && this.algorithm === 'smart') return this.stepSmart(now, t, smart, inputs, activeSeconds);
+    // Schatten: was Smart Auto gerade wollte (nur mit 3 Stufen).
+    this.shadowLabel = this.levels.length === SMART_LEVELS ? this.smartLabel(smart.level) : null;
     const ev = evaluate(inputs, this.settings, cur, this.rule, {activeSeconds});
     let want,
       reason = ev.reason,
@@ -409,6 +487,12 @@ export class FanController {
     } else {
       this.gapSince = null;
       want = ev.target;
+    }
+    // Boost: höchste Stufe für kurze Zeit (Vorrang vor der Automatik, nach Manuell).
+    const boostLeft = this.boostLeft(t);
+    if (engaged && boostLeft > 0) {
+      want = this.levels.length;
+      reason = `Boost: ${this.label(want)} noch ${boostLeft} s`;
     }
     this.decision = {
       requested: ev.requested,
@@ -449,6 +533,198 @@ export class FanController {
     const resend = this.settings.resendSeconds * 1000;
     if (resend > 0 && this.lastSentAt !== null && t - this.lastSentAt >= resend)
       this.send(cur, now, 'Wiederholung');
+  }
+
+  get algorithm() {
+    return this.smartConf.algorithm;
+  }
+  newSmart() {
+    const a = this.athlete?.() ?? null;
+    return createSmartAuto({
+      ftp: a?.ftp ?? null,
+      hrMax: a?.hrMax ?? null,
+      settings: {personalBias: this.smartConf.personalBias},
+    });
+  }
+  /** @param {number} level 0 = Aus */
+  smartLabel(level) {
+    return level === 0 ? 'Aus' : this.label(level);
+  }
+  /** @param {number} t monoton */
+  boostLeft(t) {
+    if (this.boostUntil === null) return 0;
+    const left = Math.ceil((this.boostUntil - t) / 1000);
+    if (left <= 0) {
+      this.boostUntil = null;
+      this.record('boost_end', 'Boost vorbei – Automatik übernimmt wieder');
+      return 0;
+    }
+    return left;
+  }
+  /** Komfort-Bias, linear abklingend. @param {number} t */
+  comfortBias(t) {
+    if (!this.comfort) return 0;
+    const f = 1 - (t - this.comfort.at) / COMFORT_DECAY_MS;
+    if (f <= 0) {
+      this.comfort = null;
+      return 0;
+    }
+    return this.comfort.bias * f;
+  }
+  /**
+   * Smart Auto rechnet jede Sekunde mit – als Regel oder im Schatten.
+   * @param {number} now
+   * @param {number} t
+   * @param {{power: number | null, hr: number | null, temp: number | null}} inputs
+   */
+  stepSmartAuto(now, t, inputs) {
+    const p = this.store.measurement('power', now);
+    if (p.status === 'valid' && typeof p.value === 'number') this.powerRing.push({t, v: p.value});
+    while (this.powerRing.length && this.powerRing[0].t < t - 180_000) this.powerRing.shift();
+    const power3m =
+      this.powerRing.length >= 108
+        ? this.powerRing.reduce((s, x) => s + x.v, 0) / this.powerRing.length
+        : null;
+    const hum = this.store.measurement('humidity', now);
+    const st = this.smartAuto.step(t, {
+      power: inputs.power,
+      power3m,
+      hr: inputs.hr,
+      temp: inputs.temp,
+      humidity: hum.status === 'valid' ? hum.value : null,
+      trust: this.store.climate(now).trust,
+      bias: this.comfortBias(t),
+    });
+    this.smartState = st;
+    // Schattenminuten zählen, solange Smart Auto bei einer echten Fahrt neben „Klassisch“ mitrechnet.
+    if (
+      this.algorithm === 'klassisch' &&
+      this.mode !== 'Manuell' &&
+      st.phase !== 'Bereit' &&
+      st.phase !== 'Datenlücke'
+    ) {
+      this.shadowSeconds++;
+      if (this.shadowSeconds >= 60) {
+        this.shadowSeconds = 0;
+        this.smartConf.shadowMinutes++;
+        this.saveFile();
+      }
+    }
+    return st;
+  }
+  /**
+   * Smart Auto regelt: Stufen nur bei eingeschaltetem (oder unbekanntem) Lüfter senden; Ein- und Ausschalten
+   * ist immer eine Empfehlung, die erst ein Klick ausführt. Power wird nie automatisch gesendet.
+   * @param {number} now
+   * @param {number} t
+   * @param {import('./demand.js').SmartState} st
+   * @param {{power: number | null, hr: number | null, temp: number | null}} inputs
+   * @param {number} activeSeconds
+   */
+  stepSmart(now, t, st, inputs, activeSeconds) {
+    this.classicShadow ??= classicPolicy({settings: this.settings, rule: this.rule});
+    this.shadowLabel = this.label(this.classicShadow.step(t, inputs).level);
+    const cur = this.mode === 'Simulation' ? this.sim : this.current;
+    let want = st.level,
+      reason = st.reason;
+    const boostLeft = this.boostLeft(t);
+    if (boostLeft > 0) {
+      want = SMART_LEVELS;
+      reason = `Boost: ${this.label(want)} noch ${boostLeft} s`;
+    }
+    const unknownNote =
+      this.fanPower === 'unbekannt' ? ' · Lüfterzustand unbekannt (Power wird nie automatisch gedrückt)' : '';
+    this.decision = {
+      requested: want,
+      target: want,
+      stabilized: cur,
+      reason: reason + unknownNote,
+      phase: st.phase,
+      adapt: null,
+      effective: null,
+      activeSeconds,
+    };
+    if (st.phase === 'Datenlücke' && boostLeft === 0) return; // halten, nichts senden
+    if (want === 0) {
+      this.recommendation =
+        this.fanPower === 'an'
+          ? {
+              kind: 'power_off',
+              text:
+                st.phase === 'Aufwärmen ohne Wind'
+                  ? 'Aufwärmen ohne Wind – Lüfter kann aus'
+                  : 'Kühlung nicht mehr nötig – Lüfter kann aus',
+            }
+          : null;
+      if (this.recommendation) this.decision.phase = 'Empfehlung: Lüfter ausschalten';
+      return;
+    }
+    if (this.fanPower === 'aus') {
+      this.recommendation = {
+        kind: 'power_on',
+        text:
+          boostLeft > 0
+            ? 'Boost angefordert – Lüfter ist aus'
+            : 'Du bist aufgewärmt – leichte Kühlung empfohlen',
+      };
+      this.decision.phase = 'Empfehlung: Lüfter einschalten';
+      return;
+    }
+    this.recommendation = null;
+    if (cur !== want) {
+      this.send(
+        want,
+        now,
+        boostLeft > 0
+          ? 'Boost'
+          : cur === null
+            ? 'Startstufe'
+            : want > (cur ?? 0)
+              ? 'hochgeregelt'
+              : 'runtergeregelt',
+      );
+      return;
+    }
+    const resend = this.settings.resendSeconds * 1000;
+    if (resend > 0 && this.lastSentAt !== null && t - this.lastSentAt >= resend)
+      this.send(cur, now, 'Wiederholung');
+  }
+  /** Einstellungen und Smart-Auto-Zustand atomar speichern. */
+  saveFile(settings = this.settings) {
+    if (!this.settingsFile) return null;
+    try {
+      mkdirSync(dirname(this.settingsFile), {recursive: true});
+      const tmp = `${this.settingsFile}.tmp`;
+      writeFileSync(tmp, JSON.stringify({version: 1, settings, smart: this.smartConf}, null, 2) + '\n', {
+        mode: 0o600,
+      });
+      renameSync(tmp, this.settingsFile);
+      return null;
+    } catch (e) {
+      return String(/** @type {any} */ (e)?.message ?? e).slice(0, 100);
+    }
+  }
+  /**
+   * Persönlicher Regler „weniger ↔ mehr Wind“ (Prozentpunkte Kühlbedarf).
+   * @param {unknown} value
+   */
+  setPersonalBias(value) {
+    if (typeof value !== 'number' || !Number.isInteger(value) || Math.abs(value) > PERSONAL_BIAS_LIMIT)
+      return {
+        code: 400,
+        error: `Regler muss eine ganze Zahl von −${PERSONAL_BIAS_LIMIT} bis ${PERSONAL_BIAS_LIMIT} sein`,
+      };
+    const before = this.smartConf.personalBias;
+    this.smartConf.personalBias = value;
+    const err = this.saveFile();
+    if (err) {
+      this.smartConf.personalBias = before;
+      return {code: 500, error: `Nicht gespeichert: ${err}`};
+    }
+    this.smartSettings = {personalBias: value};
+    this.smartAuto = this.newSmart();
+    this.record('Smart Auto', `Persönlicher Regler ${value > 0 ? '+' : ''}${value}`);
+    return {code: 202, accepted: true};
   }
 
   send(level, now, why) {
@@ -543,10 +819,133 @@ export class FanController {
     }
   }
 
+  /** Neuer Lauf von Automatik/Simulation: Smart Auto und Schatten frisch, Boost/Komfort weg. */
+  startSmartRun() {
+    this.smartAuto = this.newSmart();
+    this.classicShadow = null;
+    this.boostUntil = null;
+    this.comfort = null;
+    this.recommendation = null;
+  }
+  /**
+   * 3.3-Aktionen: Algorithmus wählen, Empfehlung per Klick ausführen, Boost, Komfort.
+   * @param {unknown} action
+   * @param {unknown} confirm
+   * @param {number} now
+   * @param {number} t
+   * @returns {Promise<{code: number, [k: string]: unknown}>}
+   */
+  async executeSmart(action, confirm, now, t) {
+    const engaged = this.mode !== 'Manuell';
+    switch (action) {
+      case 'algorithm_smart': {
+        if (this.levels.length !== SMART_LEVELS)
+          return {code: 409, error: 'Smart Auto braucht genau drei Lüfterstufen'};
+        if (this.mode === 'Automatik') return {code: 409, error: 'Erst die Automatik stoppen'};
+        if (!this.smartConf.released) {
+          if (this.smartConf.shadowMinutes < SHADOW_MINUTES_REQUIRED)
+            return {
+              code: 409,
+              error: `Smart Auto erst nach ${SHADOW_MINUTES_REQUIRED} min Schattenbetrieb (bisher ${this.smartConf.shadowMinutes} min) – Automatik oder Simulation mit „Klassisch“ fahren`,
+            };
+          if (confirm !== 'SMART_AUTO') return {code: 400, error: 'Freigabe von Smart Auto nicht bestätigt'};
+          this.smartConf.released = true;
+        }
+        this.smartConf.algorithm = 'smart';
+        const err = this.saveFile();
+        if (err) return {code: 500, error: `Nicht gespeichert: ${err}`};
+        this.startSmartRun();
+        this.record('Smart Auto', 'gewählt – sendet ab der nächsten Freigabe der Automatik');
+        return {code: 202, accepted: true, message: 'Smart Auto gewählt.'};
+      }
+      case 'algorithm_classic': {
+        if (this.mode === 'Automatik') return {code: 409, error: 'Erst die Automatik stoppen'};
+        this.smartConf.algorithm = 'klassisch';
+        const err = this.saveFile();
+        if (err) return {code: 500, error: `Nicht gespeichert: ${err}`};
+        this.record('Smart Auto', 'Klassisch gewählt – Smart Auto rechnet im Schatten mit');
+        return {code: 202, accepted: true, message: 'Klassisch gewählt.'};
+      }
+      case 'fan_power_on':
+      case 'fan_power_off': {
+        const kind = action === 'fan_power_on' ? 'power_on' : 'power_off';
+        if (!engaged || this.algorithm !== 'smart') return {code: 409, error: 'Nur mit Smart Auto'};
+        if (this.recommendation?.kind !== kind) return {code: 409, error: 'Keine passende Empfehlung (mehr)'};
+        if (confirm !== 'POWER_TOGGLE') return {code: 400, error: 'Manuelle Power-Bestätigung fehlt'};
+        if (!this.powerButton) return {code: 400, error: 'Keine Power-Taste eingerichtet'};
+        if (this.mode === 'Simulation') {
+          this.fanPower = kind === 'power_on' ? 'an' : 'aus';
+          this.sim = null;
+          this.recommendation = null;
+          this.record(action, 'Simulation: würde Power senden (Klick)');
+          return {code: 202, accepted: true, message: 'Simulation: Power würde gesendet.'};
+        }
+        if (!this.store.links.fan.connected) return {code: 409, error: this.store.readiness(now).fan.reason};
+        const ok = await this.enqueue(() => this.press('power', now, action, 'Klick auf Empfehlung'));
+        if (!ok) return {code: 502, error: `Funkstation: ${this.lastAttempt?.error}`};
+        this.fanPower = kind === 'power_on' ? 'an' : 'aus';
+        this.current = null; // nach dem Einschalten wird die Stufe gleich gesendet
+        this.recommendation = null;
+        return {
+          code: 202,
+          accepted: true,
+          message: 'Power gesendet. Am Lüfter prüfen – er meldet nichts zurück.',
+        };
+      }
+      case 'boost_start': {
+        if (!engaged) return {code: 409, error: 'Boost nur mit laufender Automatik oder Simulation'};
+        if (this.fanPower !== 'an' && confirm !== 'BOOST')
+          return {code: 400, error: `Lüfter ist ${this.fanPower} – Boost bitte bestätigen`};
+        this.boostUntil = t + BOOST_MS;
+        this.record('boost_start', `${BOOST_MS / 1000} s höchste Stufe`);
+        this.step(now);
+        return {code: 202, accepted: true, message: `Boost für ${BOOST_MS / 60000} min.`};
+      }
+      case 'boost_stop': {
+        if (this.boostUntil === null) return {code: 409, error: 'Kein Boost aktiv'};
+        this.boostUntil = null;
+        this.record('boost_stop', 'abgebrochen');
+        return {code: 202, accepted: true, message: 'Boost beendet.'};
+      }
+      case 'comfort_cold':
+      case 'comfort_ok':
+      case 'comfort_warm': {
+        if (!engaged) return {code: 409, error: 'Komfort nur mit laufender Automatik oder Simulation'};
+        const bias = action === 'comfort_cold' ? -COMFORT_BIAS : action === 'comfort_warm' ? COMFORT_BIAS : 0;
+        const label = action === 'comfort_cold' ? 'zu kalt' : action === 'comfort_warm' ? 'zu warm' : 'passt';
+        this.comfort = bias ? {bias, at: t, label} : null;
+        const st = this.smartState,
+          i = this.inputs(now);
+        const ftp = this.athlete?.()?.ftp ?? null;
+        const ctx = [
+          i.power !== null
+            ? `${Math.round(i.power)} W${ftp ? ` (${Math.round((100 * i.power) / ftp)} % FTP)` : ''}`
+            : null,
+          i.hr !== null ? `Puls ${Math.round(i.hr)}` : null,
+          i.temp !== null ? `Raum ${i.temp.toFixed(1).replace('.', ',')} °C` : null,
+          st ? `Kühlbedarf ${Math.round(st.demand)} %` : null,
+          st ? st.phase : null,
+          `Stufe ${this.smartLabel(this.mode === 'Simulation' ? (this.sim ?? 0) : (this.current ?? 0)) ?? 'unbekannt'}`,
+        ].filter(Boolean);
+        this.record(`Komfort: ${label}`, ctx.join(' · '));
+        return {
+          code: 202,
+          accepted: true,
+          message: bias ? `Notiert: ${label} – Automatik passt sich an.` : 'Notiert: passt.',
+        };
+      }
+      default:
+        return {code: 400, error: 'Unbekannte Aktion'};
+    }
+  }
+
   async execute(action, confirm) {
     const now = this.clock();
     const manualLevel = /^manual_([1-9]\d?)$/.exec(String(action));
     const level = manualLevel ? Number(manualLevel[1]) : null;
+    // 3.3-Aktionen; die übrigen laufen ohne zusätzliches await (Reihenfolge wie bisher).
+    if (SMART_ACTIONS.has(String(action)))
+      return this.executeSmart(action, confirm, now, this.elapsedAt(now));
     const known = ['toggle_power', 'auto_start', 'auto_stop', 'simulation_start'].includes(action);
     if ((!known && level === null) || (level !== null && level > this.levels.length))
       return {code: 400, error: 'Aktion nicht freigegeben'};
@@ -554,12 +953,16 @@ export class FanController {
       return {code: 400, error: 'Keine Power-Taste eingerichtet'};
     if (action === 'toggle_power' && confirm !== 'POWER_TOGGLE')
       return {code: 400, error: 'Manuelle Power-Bestätigung fehlt'};
-    if (action === 'auto_start' && confirm !== 'FAN_ON')
+    // Smart Auto darf mit ausgeschaltetem Lüfter starten (Aufwärmen ohne Wind); Klassisch braucht ihn an.
+    const fanOffStart = confirm === 'FAN_OFF' && this.algorithm === 'smart';
+    if (action === 'auto_start' && confirm !== 'FAN_ON' && !fanOffStart)
       return {code: 400, error: 'Bestätigung „Lüfter ist eingeschaltet“ fehlt'};
     if (action === 'auto_stop') {
       const was = this.mode;
       this.mode = 'Manuell';
       this.candidate = null;
+      this.boostUntil = null;
+      this.recommendation = null;
       this.record(
         'auto_stop',
         was === 'Manuell' ? 'war schon aus' : `${was} beendet; Lüfter bleibt in seinem letzten Zustand`,
@@ -572,6 +975,8 @@ export class FanController {
     }
     if (action === 'simulation_start') {
       this.mode = 'Simulation';
+      this.fanPower = confirm === 'FAN_OFF' ? 'aus' : confirm === 'FAN_ON' ? 'an' : 'unbekannt';
+      this.startSmartRun();
       this.sim = null;
       this.candidate = null;
       this.gapSince = null;
@@ -583,6 +988,8 @@ export class FanController {
       const gate = this.canArm(now);
       if (!gate.ok) return {code: 409, error: gate.reason};
       this.mode = 'Automatik';
+      this.fanPower = fanOffStart ? 'aus' : 'an';
+      this.startSmartRun();
       this.current = null;
       this.candidate = null;
       this.gapSince = null;
@@ -601,7 +1008,11 @@ export class FanController {
     const button = action === 'toggle_power' ? 'power' : /** @type {number} */ (level);
     const ok = await this.enqueue(() => this.press(button, now, action));
     if (!ok) return {code: 502, error: `Funkstation: ${this.lastAttempt?.error}`};
-    if (action === 'toggle_power') this.current = null;
+    if (action === 'toggle_power') {
+      this.current = null;
+      // Manuelles Umschalten: An/Aus ist danach nur bekannt, wenn er vorher bekannt war.
+      this.fanPower = this.fanPower === 'an' ? 'aus' : this.fanPower === 'aus' ? 'an' : 'unbekannt';
+    }
     return {
       code: 202,
       accepted: true,
@@ -616,19 +1027,35 @@ export class FanController {
     const next = {...this.settings, [key]: value};
     const broken = chainError(next, this.rule.chains, this.rule.labels);
     if (broken) return {code: 400, error: broken};
-    if (this.settingsFile) {
-      try {
-        mkdirSync(dirname(this.settingsFile), {recursive: true});
-        const tmp = `${this.settingsFile}.tmp`;
-        writeFileSync(tmp, JSON.stringify({version: 1, settings: next}, null, 2) + '\n', {mode: 0o600});
-        renameSync(tmp, this.settingsFile);
-      } catch (e) {
-        return {code: 500, error: `Einstellung nicht gespeichert: ${String(e.message).slice(0, 100)}`};
-      }
-    }
+    const err = this.saveFile(next);
+    if (err) return {code: 500, error: `Einstellung nicht gespeichert: ${err}`};
     this.settings = next;
     this.record(`Einstellung ${key}`, `Wert ${value} gespeichert`);
     return {code: 202, accepted: true};
+  }
+
+  smartView() {
+    const st = this.smartState,
+      t = this.mono();
+    return {
+      available: this.levels.length === SMART_LEVELS,
+      released: this.smartConf.released,
+      shadowMinutes: this.smartConf.shadowMinutes,
+      shadowRequired: SHADOW_MINUTES_REQUIRED,
+      personalBias: this.smartConf.personalBias,
+      personalBiasLimit: PERSONAL_BIAS_LIMIT,
+      fanPower: this.fanPower,
+      recommendation: this.recommendation ? {...this.recommendation} : null,
+      boostLeftSeconds: this.boostUntil === null ? 0 : Math.max(0, Math.ceil((this.boostUntil - t) / 1000)),
+      comfort: this.comfort ? {label: this.comfort.label, bias: Math.round(this.comfortBias(t))} : null,
+      demand: st?.demand ?? null,
+      load: st?.load ?? null,
+      phase: st?.phase ?? null,
+      level: st ? this.smartLabel(st.level) : null,
+      warmupLeftSeconds: st?.warmupLeftSeconds ?? 0,
+      next: st?.next ? {level: this.smartLabel(st.next.level), inSeconds: st.next.inSeconds} : null,
+      reason: st?.reason ?? null,
+    };
   }
 
   /** @returns {import('./types.js').ControlView} */
@@ -667,11 +1094,20 @@ export class FanController {
       signals: this.rule.signals.map(s => s.key),
       powerButton: Boolean(this.powerButton),
       // Was eine Aufzeichnung als Lüfterstufe speichert: simuliert oder zuletzt bestätigt gesendet.
-      recordLevel: this.mode === 'Simulation' ? this.label(this.sim) : this.label(this.lastSentLevel),
+      recordLevel:
+        this.fanPower === 'aus'
+          ? 'Aus'
+          : this.mode === 'Simulation'
+            ? this.label(this.sim)
+            : this.label(this.lastSentLevel),
       // 3.2: getrennt gespeichert – wirklich gesendet (bestätigt von der Funkstation) und simuliert.
-      sentLevel: this.label(this.lastSentLevel),
-      simLevel: this.mode === 'Simulation' ? this.label(this.sim) : null,
-      algorithm: 'klassisch',
+      sentLevel:
+        this.fanPower === 'aus' && this.mode !== 'Simulation' ? 'Aus' : this.label(this.lastSentLevel),
+      simLevel: this.mode === 'Simulation' ? (this.fanPower === 'aus' ? 'Aus' : this.label(this.sim)) : null,
+      algorithm: this.algorithm,
+      shadowLevel: this.shadowLabel,
+      demand: this.smartState ? this.smartState.demand : null,
+      smart: this.smartView(),
       // 2.2: wirksame Schwellen (nach Raumtemperatur) und Aufwärmzeit des Pulses.
       effectiveThresholds: d.effective ? {...d.effective} : null,
       adaptation: d.adapt

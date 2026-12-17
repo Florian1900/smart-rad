@@ -124,6 +124,8 @@ function run() {
         levels: config.fan.levels,
         powerButton: config.fan.powerButton,
         signals,
+        // 3.3: Smart Auto rechnet relativ zur FTP/HFmax aus dem Athletenprofil.
+        athlete: () => workouts?.athlete() ?? null,
       })
     : null;
   let auth, workouts;

@@ -725,6 +725,68 @@
                 <p class="feedback" id="cFeedback" role="status" aria-live="polite"></p>
               </section>
 
+              <section class="panel cool-smart" aria-labelledby="h-c-smart" id="cSmart">
+                <header class="panel-head">
+                  <h2 id="h-c-smart">Smart Auto</h2>
+                  <span class="badge" id="cSmartBadge"></span>
+                </header>
+                <div class="smart-demand">
+                  <div class="smart-demand-num">
+                    <strong id="cSmartDemand">—</strong><small>Kühlbedarf</small>
+                  </div>
+                  <div class="smart-demand-bar" aria-hidden="true"><span id="cSmartBar"></span></div>
+                  <p class="smart-reason" id="cSmartReason"></p>
+                </div>
+                <div class="smart-reco" id="cSmartReco" hidden>
+                  <p id="cSmartRecoText"></p>
+                  <button type="button" class="btn btn-primary btn-lg" id="cSmartRecoBtn"></button>
+                </div>
+                <dl class="facts facts-row" id="cSmartFacts"></dl>
+                <h3 class="sub-head">Komfort</h3>
+                <div class="btn-row" role="group" aria-label="Wie fühlt sich der Wind an?">
+                  <button type="button" class="btn btn-secondary" data-action="comfort_cold">Zu kalt</button>
+                  <button type="button" class="btn btn-secondary" data-action="comfort_ok">Passt</button>
+                  <button type="button" class="btn btn-secondary" data-action="comfort_warm">Zu warm</button>
+                  <button type="button" class="btn btn-warn" data-action="boost_start" id="cBoost">
+                    Boost 2 min
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-secondary"
+                    data-action="boost_stop"
+                    id="cBoostStop"
+                    hidden
+                  >
+                    Boost abbrechen
+                  </button>
+                </div>
+                <form class="smart-bias" id="cSmartBias">
+                  <label for="cSmartBiasInput">Persönlich: weniger ↔ mehr Wind</label>
+                  <input type="range" id="cSmartBiasInput" min="-20" max="20" step="1" />
+                  <output id="cSmartBiasOut" for="cSmartBiasInput"></output>
+                  <button type="submit" class="btn btn-secondary">Speichern</button>
+                </form>
+                <h3 class="sub-head">Algorithmus</h3>
+                <div class="btn-row">
+                  <button type="button" class="btn btn-secondary" data-action="algorithm_classic">
+                    Klassisch
+                  </button>
+                  <button type="button" class="btn btn-secondary" data-action="algorithm_smart">
+                    Smart Auto
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-primary"
+                    data-action="auto_start_off"
+                    id="cAutoOff"
+                    hidden
+                  >
+                    Freigeben – Lüfter ist aus …
+                  </button>
+                </div>
+                <p class="hint" id="cSmartHint"></p>
+              </section>
+
               <section class="panel cool-chain" aria-labelledby="h-c-chain">
                 <header class="panel-head">
                   <h2 id="h-c-chain">Regelkette</h2>

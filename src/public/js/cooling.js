@@ -3,7 +3,7 @@
 // Sicherheitsentscheidungen liegen beim Server (Freigabeliste, Bestätigungen, Frische); die Oberfläche
 // erklärt und fragt nur. Stufentasten, Schwellen-Tabelle und Messbalken entstehen aus der Konfiguration
 // (control.levels, control.signals): 1–N Stufen, nur vorhandene Eingänge.
-import {num, clockTime, isLive, orderSettingWrites, fanStage, shortLevel} from './core.js';
+import {num, clockTime, isLive, orderSettingWrites, fanStage, shortLevel, smartPanelView} from './core.js';
 import {buildSettings, SIGNALS, thresholdKeys, defaultLevelLabels} from '../shared/settings.js';
 import {$, $$, el, api, feedback, confirmDialog, setText} from './ui.js';
 
@@ -19,6 +19,16 @@ const ACTION_LABELS = {
   auto_start: 'Automatik freigegeben',
   auto_stop: 'Automatik gestoppt',
   simulation_start: 'Simulation gestartet',
+  auto_start_off: 'Smart Auto freigegeben (Lüfter aus)',
+  algorithm_smart: 'Smart Auto gewählt',
+  algorithm_classic: 'Klassisch gewählt',
+  fan_power_on: 'Lüfter eingeschaltet (Klick)',
+  fan_power_off: 'Lüfter ausgeschaltet (Klick)',
+  boost_start: 'Boost',
+  boost_stop: 'Boost abgebrochen',
+  comfort_cold: 'Komfort: zu kalt',
+  comfort_ok: 'Komfort: passt',
+  comfort_warm: 'Komfort: zu warm',
 };
 const actionLabel = (/** @type {string} */ a) => {
   const m = /^manual_(\d+)$/.exec(a);
@@ -42,7 +52,67 @@ export function init(app) {
     const b = /** @type {HTMLElement} */ (e.target).closest('[data-action]');
     if (b instanceof HTMLButtonElement && !b.disabled) perform(app, /** @type {string} */ (b.dataset.action));
   });
+  $('#cSmartRecoBtn').addEventListener('click', e => {
+    const a = /** @type {HTMLButtonElement} */ (e.currentTarget).dataset.reco;
+    if (a) perform(app, a);
+  });
+  const bias = /** @type {HTMLInputElement} */ ($('#cSmartBiasInput'));
+  bias.addEventListener('input', () => {
+    biasDirty = true;
+    setText($('#cSmartBiasOut'), signed(Number(bias.value)));
+  });
+  $('#cSmartBias').addEventListener('submit', async e => {
+    e.preventDefault();
+    try {
+      await api.post('/api/control/smart', {personalBias: Number(bias.value)});
+      biasDirty = false;
+      feedback($('#cFeedback'), `Persönlicher Regler gespeichert: ${signed(Number(bias.value))}`, 'ok');
+    } catch (err) {
+      feedback($('#cFeedback'), err.message, 'crit');
+    }
+  });
   buildLayout(app);
+}
+let biasDirty = false;
+const signed = (/** @type {number} */ v) => (v > 0 ? `+${v}` : String(v));
+
+/** 3.3: Smart-Auto-Panel. @param {any} app */
+function renderSmart(app) {
+  const v = smartPanelView(app.state.snap?.control);
+  $('#cSmart').hidden = !v;
+  if (!v) return;
+  const badge = $('#cSmartBadge');
+  badge.dataset.tone = v.badge.tone;
+  setText(badge, v.badge.text);
+  setText($('#cSmartDemand'), v.demand);
+  $('#cSmartBar').dataset.pct = String(Math.round(v.bar / 5) * 5);
+  setText($('#cSmartReason'), v.reason);
+  $('#cSmartReco').hidden = !v.recommendation;
+  if (v.recommendation) {
+    setText($('#cSmartRecoText'), v.recommendation.text);
+    const b = $('#cSmartRecoBtn');
+    setText(b, v.recommendation.label);
+    b.dataset.reco = v.recommendation.action;
+  }
+  const root = $('#cSmartFacts');
+  root.replaceChildren(
+    ...v.facts.map(([k, val]) => el('div', {}, el('dt', {text: k}), el('dd', {text: val}))),
+  );
+  $('#cBoost').hidden = v.boostLeft > 0;
+  $('#cBoostStop').hidden = v.boostLeft === 0;
+  if (v.boostLeft > 0) setText($('#cBoostStop'), `Boost abbrechen (${v.boostLeft} s)`);
+  const bias = /** @type {HTMLInputElement} */ ($('#cSmartBiasInput'));
+  if (!biasDirty && document.activeElement !== bias) {
+    bias.value = String(v.bias);
+    setText($('#cSmartBiasOut'), signed(v.bias));
+  }
+  $('#cAutoOff').hidden = !v.canStartOff;
+  for (const b of $$('#cSmart [data-action^="algorithm_"]')) {
+    const mine = (b.dataset.action === 'algorithm_smart') === v.active;
+    b.classList.toggle('is-sent', mine);
+    b.setAttribute('aria-pressed', String(mine));
+  }
+  setText($('#cSmartHint'), v.hint);
 }
 
 /**
@@ -143,6 +213,7 @@ export function render(app, reason) {
   if (['telemetry', 'tick', 'route'].includes(reason)) {
     buildLayout(app);
     renderState(app);
+    renderSmart(app);
     renderChain(app);
     renderParams(app);
   }
@@ -209,8 +280,8 @@ function renderState(app) {
     b.disabled =
       busy ||
       Boolean(g.all) ||
-      ((a.startsWith('manual_') || a === 'toggle_power') && Boolean(g.rf)) ||
-      (a === 'auto_start' && Boolean(g.auto));
+      ((a.startsWith('manual_') || a === 'toggle_power' || a === 'boost_start') && Boolean(g.rf)) ||
+      ((a === 'auto_start' || a === 'auto_start_off') && Boolean(g.auto));
   }
   setText(
     $('#cAutoHint'),
@@ -225,7 +296,56 @@ function renderState(app) {
 async function perform(app, action) {
   if (busy) return;
   let confirm = '';
-  if (action === 'auto_start') {
+  if (action === 'auto_start_off') {
+    const ok = await confirmDialog({
+      title: 'Smart Auto mit ausgeschaltetem Lüfter freigeben?',
+      tone: 'warn',
+      confirmLabel: 'Freigeben',
+      body: [
+        'Smart Auto wärmt dich ohne Wind auf. Wird Kühlung nötig, erscheint eine Empfehlung – erst dein Klick sendet die Power-Taste.',
+        ['Der Lüfter ist jetzt aus.', 'Du trainierst gerade und beaufsichtigst den Lüfter.'],
+      ],
+      acknowledge: 'Der Ventilator ist aus und ich bin anwesend.',
+    });
+    if (!ok) return;
+    action = 'auto_start';
+    confirm = 'FAN_OFF';
+  }
+  if (action === 'algorithm_smart' && !app.state.snap?.control?.smart?.released) {
+    const ok = await confirmDialog({
+      title: 'Smart Auto freigeben?',
+      confirmLabel: 'Smart Auto freigeben',
+      body: [
+        'Smart Auto hat im Schatten mitgerechnet. Ab jetzt sendet es die Stufen, „Klassisch“ rechnet im Schatten mit.',
+        'Zurück geht es jederzeit mit „Klassisch“.',
+      ],
+    });
+    if (!ok) return;
+    confirm = 'SMART_AUTO';
+  }
+  if (action === 'fan_power_on' || action === 'fan_power_off') {
+    const ok = await confirmDialog({
+      title: action === 'fan_power_on' ? 'Lüfter einschalten?' : 'Lüfter ausschalten?',
+      tone: 'warn',
+      confirmLabel: 'Power-Taste senden',
+      body: ['Sendet einmal die Power-Taste. Prüfe am Lüfter, ob er wirklich umgeschaltet hat.'],
+    });
+    if (!ok) return;
+    confirm = 'POWER_TOGGLE';
+  }
+  if (action === 'boost_start' && app.state.snap?.control?.smart?.fanPower !== 'an') {
+    const ok = await confirmDialog({
+      title: 'Boost senden?',
+      tone: 'warn',
+      confirmLabel: 'Boost',
+      body: [
+        'Der Lüfter ist laut SMART RAD nicht sicher an. Boost sendet die höchste Stufe, aber nie Power.',
+      ],
+    });
+    if (!ok) return;
+    confirm = 'BOOST';
+  }
+  if (action === 'auto_start' && !confirm) {
     const ok = await confirmDialog({
       title: 'Lüfterautomatik freigeben?',
       tone: 'warn',

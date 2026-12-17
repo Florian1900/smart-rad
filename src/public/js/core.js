@@ -658,3 +658,63 @@ export function fanEvalView(r) {
     note: `${r.note}. Die Wiedergabe rechnet die Fahrt nach, ohne etwas zu senden; „aufgezeichnet“ sind die gesendeten (oder simulierten) Stufen.`,
   };
 }
+
+/**
+ * 3.3: Anzeige von Smart Auto aus control (Server-Sicht). Reine Funktion, damit testbar.
+ * @param {any} c control aus dem Snapshot
+ */
+export function smartPanelView(c) {
+  const s = c?.smart ?? null;
+  if (!s) return null;
+  const active = c.algorithm === 'smart';
+  const running = c.mode !== 'Manuell';
+  const pct = typeof s.demand === 'number' ? Math.round(s.demand) : null;
+  const fanText = {an: 'an', aus: 'aus', unbekannt: 'unbekannt'}[s.fanPower] ?? '—';
+  const badge = !s.available
+    ? {tone: 'idle', text: 'nur mit drei Stufen'}
+    : active
+      ? {tone: running ? 'ok' : 'info', text: running ? `regelt · ${s.phase ?? '—'}` : 'gewählt'}
+      : {tone: 'idle', text: running ? 'rechnet im Schatten mit' : 'Schatten'};
+  const facts = [
+    ['Belastung', typeof s.load === 'number' ? `${Math.round(s.load)} %` : '—'],
+    ['Smart Auto will', s.level ?? '—'],
+    active
+      ? ['Klassisch würde', c.shadowLevel ?? '—']
+      : ['Klassisch sendet', (c.mode === 'Simulation' ? c.simLevel : c.sentLevel) ?? '—'],
+    ['Lüfter', fanText],
+  ];
+  if (s.warmupLeftSeconds > 0) facts.push(['Aufwärmen', `noch ${Math.ceil(s.warmupLeftSeconds / 60)} min`]);
+  if (s.next) facts.push(['Nächster Wechsel', `${s.next.level} in ${s.next.inSeconds} s`]);
+  if (s.comfort)
+    facts.push(['Komfort', `${s.comfort.label} (${s.comfort.bias > 0 ? '+' : ''}${s.comfort.bias})`]);
+  const missing = Math.max(0, s.shadowRequired - s.shadowMinutes);
+  const hint = !s.available
+    ? 'Smart Auto ist für „Aus + drei Stufen“ gebaut; mit anderer Stufenzahl bleibt „Klassisch“.'
+    : active
+      ? 'Smart Auto sendet nur Stufen. Ein- und Ausschalten ist immer eine Empfehlung, erst dein Klick sendet Power.'
+      : s.released
+        ? 'Freigegeben – „Smart Auto“ wählen, dann die Automatik starten.'
+        : missing > 0
+          ? `Noch ${missing} min Schattenbetrieb (Automatik oder Simulation mit „Klassisch“), dann kann Smart Auto freigegeben werden.`
+          : 'Schattenbetrieb erfüllt – Smart Auto kann freigegeben werden.';
+  return {
+    badge,
+    demand: pct === null ? '—' : `${pct} %`,
+    bar: pct ?? 0,
+    reason: s.reason ?? (running ? '' : 'Rechnet, sobald du fährst.'),
+    recommendation: s.recommendation
+      ? {
+          text: s.recommendation.text,
+          action: s.recommendation.kind === 'power_on' ? 'fan_power_on' : 'fan_power_off',
+          label: s.recommendation.kind === 'power_on' ? 'Lüfter einschalten' : 'Lüfter ausschalten',
+        }
+      : null,
+    facts,
+    boostLeft: s.boostLeftSeconds,
+    bias: s.personalBias,
+    hint,
+    active,
+    canChoose: s.available && !running,
+    canStartOff: active && !running,
+  };
+}

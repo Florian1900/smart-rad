@@ -311,3 +311,63 @@ test('3.2: fanEvalView baut die Vergleichstabelle aus aufgezeichnet und Wiederga
   assert.deepEqual(v.rows.at(-1), ['Zeit Stufe II', '20 min', '—']);
   assert.match(fanEvalView({recorded: m(0, {}), replay: {}, note: 'x'}).meta, /vor 3.2/);
 });
+
+test('3.3: smartPanelView – Schatten, Freigabe, Empfehlung, Fakten', async () => {
+  const {smartPanelView} = await import('../src/public/js/core.js');
+  const smart = {
+    available: true,
+    released: false,
+    shadowMinutes: 5,
+    shadowRequired: 20,
+    personalBias: 0,
+    fanPower: 'aus',
+    recommendation: null,
+    boostLeftSeconds: 0,
+    comfort: null,
+    demand: 41.6,
+    load: 40,
+    phase: 'Kühlen',
+    level: 'Stufe I',
+    warmupLeftSeconds: 0,
+    next: null,
+    reason: 'Kühlbedarf 42 % → Stufe I',
+  };
+  const shadow = smartPanelView({mode: 'Simulation', algorithm: 'klassisch', shadowLevel: 'Stufe I', smart});
+  assert.equal(shadow.badge.text, 'rechnet im Schatten mit');
+  assert.equal(shadow.demand, '42 %');
+  assert.match(shadow.hint, /Noch 15 min Schattenbetrieb/);
+  assert.equal(shadow.canChoose, false, 'während der Simulation nicht umschalten');
+  assert.deepEqual(
+    smartPanelView({mode: 'Simulation', algorithm: 'klassisch', simLevel: 'Stufe II', smart}).facts[2],
+    ['Klassisch sendet', 'Stufe II'],
+  );
+  const live = smartPanelView({
+    mode: 'Automatik',
+    algorithm: 'smart',
+    shadowLevel: 'Stufe II',
+    smart: {
+      ...smart,
+      released: true,
+      recommendation: {kind: 'power_on', text: 'Du bist aufgewärmt'},
+      warmupLeftSeconds: 61,
+    },
+  });
+  assert.deepEqual(live.recommendation, {
+    text: 'Du bist aufgewärmt',
+    action: 'fan_power_on',
+    label: 'Lüfter einschalten',
+  });
+  assert.deepEqual(
+    live.facts.find(f => f[0] === 'Klassisch würde'),
+    ['Klassisch würde', 'Stufe II'],
+  );
+  assert.deepEqual(
+    live.facts.find(f => f[0] === 'Aufwärmen'),
+    ['Aufwärmen', 'noch 2 min'],
+  );
+  assert.equal(
+    smartPanelView({mode: 'Manuell', smart: {...smart, available: false}}).badge.text,
+    'nur mit drei Stufen',
+  );
+  assert.equal(smartPanelView({mode: 'Manuell'}), null);
+});
