@@ -161,6 +161,7 @@ test('HTTP-Vertrag: alle Routen antworten wie in der Referenz', async () => {
     for (const name of ['zones', 'efforts', 'settings']) await get(`/shared/${name}.js`);
     for (const path of [
       '/api/me',
+      '/api/app',
       '/api/telemetry',
       '/api/status',
       '/api/activity',

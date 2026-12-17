@@ -122,7 +122,10 @@ test('frontend only references allowlisted, CSP-compatible assets', () => {
   assert.doesNotMatch(html, /\son[a-z]+\s*=/i, 'inline event handlers are blocked by CSP');
   assert.doesNotMatch(html, /(?:src|href)\s*=\s*["']https?:/i, 'no external resources');
   assert.deepEqual(
-    readdirSync(join(pub, 'js')).sort(),
+    readdirSync(join(pub, 'js'), {recursive: true})
+      .map(f => String(f).replaceAll('\\', '/'))
+      .filter(f => f.endsWith('.js'))
+      .sort(),
     MODULES.map(m => `${m}.js`).sort(),
     'every module file is allowlisted',
   );

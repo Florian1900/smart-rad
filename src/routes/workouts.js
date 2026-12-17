@@ -30,6 +30,26 @@ const recordAction = run =>
 
 const snapshot = (/** @type {import('../http/router.js').Context} */ ctx) => ctx.store.snapshot(ctx.clock());
 
+/**
+ * Laufende Einheit, letzte Einheiten und Aufzeichnungsstand (auch für /api/app).
+ * @param {import('../http/router.js').Context} ctx
+ * @param {number} limit
+ */
+export function workoutsBody(ctx, limit) {
+  return {
+    active: ctx.workouts?.current() ?? null,
+    items: ctx.workouts?.list(limit) ?? [],
+    recording: {
+      sampleIntervalMs: 1000,
+      error: ctx.recording.error,
+      // Nach einem Server-Neustart fortgesetzte Einheit (für einen Hinweis in der Oberfläche).
+      resumed: ctx.workouts?.resumed
+        ? {workoutId: ctx.workouts.resumed.id, gapSeconds: Math.round(ctx.workouts.resumed.gapMs / 1000)}
+        : null,
+    },
+  };
+}
+
 /** @type {import('../http/router.js').Route[]} */
 export const routes = [
   {
@@ -39,18 +59,7 @@ export const routes = [
       const limit = Number(url.searchParams.get('limit') ?? 50);
       if (!Number.isInteger(limit) || limit < 1 || limit > 200)
         return json(res, 400, {error: 'limit muss 1–200 sein'});
-      json(res, 200, {
-        active: ctx.workouts?.current() ?? null,
-        items: ctx.workouts?.list(limit) ?? [],
-        recording: {
-          sampleIntervalMs: 1000,
-          error: ctx.recording.error,
-          // Nach einem Server-Neustart fortgesetzte Einheit (für einen Hinweis in der Oberfläche).
-          resumed: ctx.workouts?.resumed
-            ? {workoutId: ctx.workouts.resumed.id, gapSeconds: Math.round(ctx.workouts.resumed.gapMs / 1000)}
-            : null,
-        },
-      });
+      json(res, 200, workoutsBody(ctx, limit));
     },
   },
   {

@@ -60,6 +60,41 @@ export function font(res, file) {
 }
 
 /**
+ * Medien (4.0: Wachhalte-Video) mit Byte-Bereichen – Safari und manche TV-Browser spielen Videos nur so.
+ * @param {import('node:http').IncomingMessage} req
+ * @param {Res} res
+ * @param {StaticFile} file
+ */
+export function media(req, res, file) {
+  file.bytes ??= readFileSync(file.file);
+  const bytes = /** @type {Buffer} */ (file.bytes);
+  const head = {
+    'Content-Type': file.type,
+    'Cache-Control': 'private, max-age=604800',
+    'Accept-Ranges': 'bytes',
+  };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
+  if (!m || (m[1] === '' && m[2] === '')) {
+    res.writeHead(200, {...head, 'Content-Length': bytes.length});
+    return res.end(bytes);
+  }
+  let start = m[1] === '' ? bytes.length - Number(m[2]) : Number(m[1]);
+  let end = m[1] === '' || m[2] === '' ? bytes.length - 1 : Number(m[2]);
+  start = Math.max(0, start);
+  end = Math.min(end, bytes.length - 1);
+  if (start > end) {
+    res.writeHead(416, {'Content-Range': `bytes */${bytes.length}`});
+    return res.end();
+  }
+  res.writeHead(206, {
+    ...head,
+    'Content-Range': `bytes ${start}-${end}/${bytes.length}`,
+    'Content-Length': end - start + 1,
+  });
+  res.end(bytes.subarray(start, end + 1));
+}
+
+/**
  * Ein SSE-Ereignis. Ein Browser, der nichts mehr abholt (Puffer > 256 kB), wird getrennt.
  * @param {Res} res
  * @param {string} name

@@ -19,6 +19,7 @@ import * as climateRoutes from './routes/climate.js';
 import * as replayRoutes from './routes/replay.js';
 import * as smartRoutes from './routes/smart.js';
 import * as settingsIoRoutes from './routes/settings-io.js';
+import * as appRoutes from './routes/app.js';
 
 export {MODULES, SHARED} from './routes/static.js';
 
@@ -27,6 +28,7 @@ const PUBLIC = [...telemetryRoutes.publicRoutes, ...staticRoutes.publicRoutes, .
 /** Nur mit gültiger Sitzung. API zuerst, statische Dateien zuletzt. */
 const PROTECTED = [
   ...authRoutes.routes,
+  ...appRoutes.routes,
   ...telemetryRoutes.routes,
   ...controlRoutes.routes,
   ...workoutRoutes.routes,
@@ -172,14 +174,22 @@ function startLiveLoop(ctx) {
   /** @type {number | null} */
   let lastPreviewAt = null;
 
-  function publish(snapshot = store.snapshot(clock())) {
+  /**
+   * @param {any} [snapshot]
+   * @param {{v1?: boolean}} [opts] v1: auch die alten Browser (volles Bild als „telemetry“) bedienen
+   */
+  function publish(snapshot = store.snapshot(clock()), {v1 = true} = {}) {
+    const now = clock();
     for (const client of clients) {
       if (!auth.check(client.req)) {
         client.res.end();
         clients.delete(client);
         continue;
       }
-      sendEvent(client.res, 'telemetry', snapshot);
+      // 4.0: schlanker Strom (1×/s „live“, volles „state“ nur bei Änderung) – siehe live-stream.js.
+      if (client.streamer)
+        for (const [name, data] of client.streamer.next(snapshot, now)) sendEvent(client.res, name, data);
+      else if (v1) sendEvent(client.res, 'telemetry', snapshot);
     }
   }
   const unsubscribe = store.onChange(() => {
@@ -214,7 +224,7 @@ function startLiveLoop(ctx) {
       history.push(snap);
       publish(snap);
       lastPreviewAt = now;
-    }
+    } else publish(snap, {v1: false}); // schlanker Strom: jede Sekunde
   }, 1000);
   const heartbeat = setInterval(() => {
     for (const client of clients) {

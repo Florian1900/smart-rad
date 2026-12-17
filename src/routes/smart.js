@@ -11,22 +11,32 @@ function suggestionsOf(ctx) {
   return suggest(w.comfortFeedback(), c.smartConf);
 }
 
+/**
+ * Smart Auto: Profil, Regler, Vorschläge, Verlauf (auch für /api/app). null ohne Lüftersteuerung.
+ * @param {import('../http/router.js').Context} ctx
+ */
+export function smartBody(ctx) {
+  const c = ctx.controller;
+  if (!c) return null;
+  return {
+    profile: c.smartConf.profile,
+    profiles: Object.entries(PROFILES).map(([id, p]) => ({id, label: p.label, text: p.text})),
+    personalBias: c.smartConf.personalBias,
+    warmupScale: c.smartConf.warmupScale,
+    suggestions: suggestionsOf(ctx),
+    history: [...c.smartConf.history].reverse().slice(0, 10),
+  };
+}
+
 /** @type {import('../http/router.js').Route[]} */
 export const routes = [
   {
     method: 'GET',
     path: '/api/smart',
     handler: (ctx, _req, res) => {
-      const c = ctx.controller;
-      if (!c) return json(res, 503, {error: 'Steuerung nicht konfiguriert'});
-      json(res, 200, {
-        profile: c.smartConf.profile,
-        profiles: Object.entries(PROFILES).map(([id, p]) => ({id, label: p.label, text: p.text})),
-        personalBias: c.smartConf.personalBias,
-        warmupScale: c.smartConf.warmupScale,
-        suggestions: suggestionsOf(ctx),
-        history: [...c.smartConf.history].reverse().slice(0, 10),
-      });
+      const body = smartBody(ctx);
+      if (!body) return json(res, 503, {error: 'Steuerung nicht konfiguriert'});
+      json(res, 200, body);
     },
   },
   {

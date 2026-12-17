@@ -2,6 +2,7 @@
 // Live-Daten: Gesundheitsprüfung, Momentaufnahme, Status, Verlauf, Steuerprotokoll und SSE-Strom.
 import {json, sendEvent} from '../http/respond.js';
 import {VERSION} from '../version.js';
+import {createStreamer} from '../live-stream.js';
 
 /** Höchstzahl gleichzeitiger Live-Ströme; der älteste wird bei Bedarf getrennt. */
 const MAX_STREAMS = 15;
@@ -80,7 +81,7 @@ export const routes = [
   {
     method: 'GET',
     path: '/api/events',
-    handler: (ctx, req, res) => {
+    handler: (ctx, req, res, {url}) => {
       // Ein Browser, der ohne Abmelden verschwand (schwaches WLAN, Fire TV im Standby), hält seinen
       // Socket minutenlang. Den ältesten Strom trennen statt den neu verbindenden Browser abzuweisen.
       if (ctx.clients.size >= MAX_STREAMS) {
@@ -95,9 +96,13 @@ export const routes = [
         'X-Accel-Buffering': 'no',
       });
       res.write('retry: 3000\n\n');
-      const client = {req, res};
+      // ?v=2 (Oberfläche 4.0): schlanker Strom mit „state“ und „live“; ohne: volles „telemetry“ wie bisher.
+      const streamer = url.searchParams.get('v') === '2' ? createStreamer() : null;
+      const client = {req, res, streamer};
       ctx.clients.add(client);
-      sendEvent(res, 'telemetry', ctx.store.snapshot(ctx.clock()));
+      const snap = ctx.store.snapshot(ctx.clock());
+      if (streamer) for (const [name, data] of streamer.next(snap, ctx.clock())) sendEvent(res, name, data);
+      else sendEvent(res, 'telemetry', snap);
       res.on('close', () => ctx.clients.delete(client));
     },
   },

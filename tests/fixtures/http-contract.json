@@ -527,6 +527,108 @@
     }
   },
   {
+    "request": "GET /api/app",
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": false,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "version": "3.0.0",
+      "athlete": {
+        "ftp": 200,
+        "weightKg": 75,
+        "hrMax": null
+      },
+      "workouts": {
+        "active": null,
+        "items": [
+          {
+            "id": 1,
+            "started_at": 1793725200000,
+            "ended_at": 1793726100000,
+            "title": "Vertrag",
+            "notes": "",
+            "stop_reason": "Manuell beendet",
+            "ftp_at_start": 200,
+            "weight_at_start": 75,
+            "sample_interval_ms": 1000,
+            "hr_max_at_start": null,
+            "algorithm": "manuell",
+            "app_version": "3.0.0",
+            "settings_snapshot": "{\"mode\":\"Manuell\",\"levels\":null,\"signals\":null,\"settings\":null,\"smart\":null,\"climate\":null}",
+            "stats": {
+              "samples": 901,
+              "avgPower": 238.5,
+              "maxPower": 327,
+              "avgHeartRate": 139.3,
+              "maxHeartRate": 159,
+              "avgCadence": 88,
+              "powerSamples": 901
+            },
+            "laps": [
+              {
+                "number": 1,
+                "label": "Runde 1",
+                "started_at": 1793725200000,
+                "ended_at": 1793725650000
+              },
+              {
+                "number": 2,
+                "label": "Runde 2",
+                "started_at": 1793725650000,
+                "ended_at": 1793726100000
+              }
+            ]
+          }
+        ],
+        "recording": {
+          "sampleIntervalMs": 1000,
+          "error": null,
+          "resumed": null
+        }
+      },
+      "smart": {
+        "profile": "smart",
+        "profiles": [
+          {
+            "id": "smart",
+            "label": "Smart Auto",
+            "text": "Ausgewogen – Standard"
+          },
+          {
+            "id": "sanft",
+            "label": "Sanft",
+            "text": "Später und weniger Wind, langsamer hoch"
+          },
+          {
+            "id": "intensiv",
+            "label": "Intensiv",
+            "text": "Früher und mehr Wind, schnell hoch"
+          },
+          {
+            "id": "intervalle",
+            "label": "Intervalle",
+            "text": "Reagiert schnell, hält Pausen länger"
+          },
+          {
+            "id": "individuell",
+            "label": "Individuell",
+            "text": "Deine eigenen und gelernten Werte"
+          }
+        ],
+        "personalBias": 0,
+        "warmupScale": 1,
+        "suggestions": [],
+        "history": []
+      },
+      "fan": true
+    }
+  },
+  {
     "request": "GET /api/telemetry",
     "status": 200,
     "type": "application/json; charset=utf-8",

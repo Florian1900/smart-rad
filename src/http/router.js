@@ -14,7 +14,7 @@
  * @property {import('../insights.js').TrainingInsights | null} insights
  * @property {boolean} cookieSecure
  * @property {string | null} publicOrigin
- * @property {Set<{req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse}>} clients
+ * @property {Set<{req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, streamer?: ReturnType<typeof import('../live-stream.js').createStreamer> | null}>} clients
  * @property {{error: string | null}} recording Zustand der 1-Hz-Aufzeichnung
  * @property {SensorWriter | null} sensor Sensorstation
  * @property {import('../calibration.js').Calibration | null} calibration Kalibrierung der Eigenwärme (3.1)

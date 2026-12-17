@@ -2,7 +2,7 @@
 // Ausgelieferte Dateien: feste Liste, kein Verzeichnis-Zugriff. Anmeldeseite öffentlich, Rest hinter der PIN.
 import {join, dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {page, font, redirect} from '../http/respond.js';
+import {page, font, media, redirect} from '../http/respond.js';
 
 const pub = join(dirname(fileURLToPath(import.meta.url)), '../public');
 const HTML = 'text/html; charset=utf-8';
@@ -28,6 +28,19 @@ export const MODULES = [
   'system',
   'climate',
   'coolbar',
+  // 4.0
+  'dom',
+  'store',
+  'nav',
+  'device',
+  'spatial',
+  'stream',
+  'session',
+  'awake',
+  'views/ride',
+  'views/full',
+  'views/history',
+  'views/settings',
 ];
 
 /** @type {Record<string, import('../http/respond.js').StaticFile>} */
@@ -74,6 +87,9 @@ export const publicRoutes = Object.entries(loginFiles).map(([path, file]) => ({
   },
 }));
 
+/** 4.0: Wachhalte-Video (stumm, wenige KB), siehe js/awake.js. */
+const mediaFiles = {'/media/awake.mp4': {type: 'video/mp4', file: join(pub, 'media/awake.mp4')}};
+
 /** @type {import('../http/router.js').Route[]} */
 export const routes = [
   ...Object.entries(files).map(([path, file]) => ({
@@ -85,5 +101,10 @@ export const routes = [
     method: /** @type {const} */ ('GET'),
     path,
     handler: (_ctx, _req, res) => font(res, file),
+  })),
+  ...Object.entries(mediaFiles).map(([path, file]) => ({
+    method: /** @type {const} */ ('GET'),
+    path,
+    handler: (_ctx, req, res) => media(req, res, file),
   })),
 ];
