@@ -1,7 +1,7 @@
 // @ts-check
 // 4.0: Daten vom Server und Bedienaktionen. Start: ein Abruf /api/app; danach nur, was gebraucht wird
 // (laufende Einheit alle 5 s, Analyse beim Fahren, Übersicht im Verlauf, Protokoll in den Einstellungen).
-// Aktionen: Training starten (mit Automatik), Runde, beenden, Lüfter-Aktionen, Sperren.
+// Aktionen: Training starten (die Automatik kommt über den Selbststart), Runde, beenden, Lüfter-Aktionen, Sperren.
 // Schlägt /api/app fehl, wird alle 5 s nachgefasst; bis dahin lädt schedule() nichts anderes (sonst
 // doppelte Abrufe beim Start). Eigene Änderungen (Start, Stopp, Runde) erhöhen einen Generationszähler:
 // ältere Antworten werden verworfen und gleich neu geladen – sonst setzte eine Abfrage, die vor dem Start

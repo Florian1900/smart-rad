@@ -6,7 +6,7 @@ Alles läuft in Docker. Befehle im Projektordner ausführen.
 
 ```bash
 ./update.sh               # neuester Stand
-./update.sh v3.0.0        # bestimmter Stand (Tag oder Commit)
+./update.sh v4.0.0        # bestimmter Stand (Tag oder Commit)
 ./update.sh --rollback    # zurück zum Stand vor dem letzten Update
 ```
 
@@ -16,7 +16,8 @@ Alles läuft in Docker. Befehle im Projektordner ausführen.
    Neustart weiter) oder Projektdateien lokal geändert sind,
 2. holt den neuen Stand (`git pull --ff-only`) und führt **alle Tests** aus – schlagen sie fehl, bleibt der alte
    Stand,
-3. **sichert die Datenbank** nach `data/backups/vor-update-<Zeit>.sqlite`,
+3. **sichert die Datenbank** nach `data/backups/vor-update-<Zeit>.sqlite` (auch bei gestopptem Container; die
+   letzten 5 bleiben) – schlägt das fehl, bricht das Update ab (bewusst ohne Sicherung: `--no-backup`),
 4. merkt sich das laufende Image als `…:rollback`, baut und startet den neuen Stand,
 5. wartet auf den **Health-Check** – wird der Container nicht gesund, kommen Code und Image automatisch zurück.
 
@@ -45,7 +46,7 @@ gespeichert.
 `http://<server>:3000/health` (ohne Anmeldung) liefert z. B.:
 
 ```json
-{"status":"ok","version":"3.0.0","recording":false,"links":{"sensor":{"connected":true,"lastEventAgeSeconds":1},…},"database":{"ok":true,"error":null}}
+{"status":"ok","version":"4.0.0","recording":false,"links":{"sensor":{"connected":true,"lastEventAgeSeconds":1},…},"database":{"ok":true,"error":null}}
 ```
 
 - `ok`: beide ESP32 verbunden, Datenbank schreibt.
@@ -57,14 +58,25 @@ gespeichert.
 - **Geräte, Namen, Lüfterstufen, Regel-Eingänge:** `data/config.json` (Vorlage mit Erklärungen:
   `config.example.json`), danach `docker compose restart backend`. Ein Tippfehler wird beim Start mit Feldpfad
   gemeldet, z. B. `„fan.levels[1].button“ fehlt`.
-- **Schwellen und Zeiten der Lüfterregel:** in der Oberfläche unter _Kühlung → Regelparameter_. Gilt sofort.
-- **Smart Auto (ab 3.0):** _Kühlung → Smart Auto_ – Profil, persönlicher Regler „weniger ↔ mehr Wind“,
+- **Schwellen und Zeiten der Lüfterregel:** in der Oberfläche unter _Einstellungen → Regelung_ (Regelparameter,
+  dazu Regelkette und Steuerprotokoll). Gilt sofort.
+- **Smart Auto (ab 3.0):** _Einstellungen → Kühlung_ – Profil, persönlicher Regler „weniger ↔ mehr Wind“,
   Vorschläge aus den Komfort-Rückmeldungen, Verlauf und „Letzte Änderung rückgängig“.
-- **Einstellungen sichern/übertragen:** _System → Einstellungen sichern_ – Export/Import als JSON. Enthält keine
+- **Einstellungen sichern/übertragen:** _Einstellungen → Daten sichern_ – Export/Import als JSON. Enthält keine
   PIN, Passwörter oder Schlüssel; Freigaben von Smart Auto und Automatik werden nie importiert.
+- **Anzeige (je Browser):** _Einstellungen → Anzeige_ – Zusatzfelder, Zeitfenster der Kurven, Geräteprofil
+  (Handy, Tablet, Fernseher, PC; falls die Erkennung danebenliegt), „Bildschirm wach halten“ und Tastenkürzel.
 - **PIN:** `./install.sh --pin`, dann `docker compose restart backend`. Alle Geräte müssen sich neu anmelden.
 - **ESP-Passwort:** neues Passwort in `esphome/secrets.yaml` (`web_password`), beide ESP32 neu flashen, dann
   `secrets/esp_password` ändern und neu starten.
+
+## Oberfläche
+
+Drei Bereiche: _Fahren_ (`#/`), _Verlauf_ (`#/history`) und _Einstellungen_ (`#/settings`), dazu das
+_Vollbild_ (`#/full`, Taste `F`) für Fernseher und Rolle. Lesezeichen aus 3.x (Übersicht, Fahrt, Race, TV,
+Training, Kühlung, System) führen auf die passende neue Seite. Probleme stehen in der Statuszeile; ein Tipp darauf
+führt zu _Einstellungen → Probleme und Abhilfe_. Ohne HTTPS (Wake Lock) hält ein stummes Video den Bildschirm
+wach.
 
 ## Zugriff und Anmeldung
 
@@ -122,8 +134,8 @@ Smart Auto ist die adaptive Lüfterregel für „Aus + drei Stufen“. „Klassi
 
 1. **Ohne Freigabe:** Smart Auto ist ab Werk gewählt, und die Automatik startet von selbst, sobald 30 s lang
    getreten wird (Lücken bis 10 s zählen mit) – auch ohne gestartetes Training. Nach 5 min Stillstand stoppt sie
-   wieder. Abschalten unter _Kühlung → Smart Auto_ („Automatik startet von selbst …“); die Wahl bleibt über
-   Neustarts.
+   wieder. Abschalten mit dem Schalter „Selbststart“ im Kühlung-Blatt (_Fahren → Kühlung_) oder unter
+   _Einstellungen → Kühlung_; die Wahl bleibt über Neustarts.
    Ohne Trainer zählt ein gültiger Puls als Treten.
 2. **Vorrang:** Wer selbst eingreift („Automatik stoppen“, eine Stufentaste, Power), hat bis zum Ende der Fahrt
    Ruhe vor dem Selbststart – auch über einen Neustart. Nach 5 min ohne Treten gilt die nächste Fahrt wieder als
@@ -139,10 +151,12 @@ Smart Auto ist die adaptive Lüfterregel für „Aus + drei Stufen“. „Klassi
      „unbekannt“. Dann sendet die Automatik nur Stufen, bis jemand „Lüfter ist an/aus“ angibt (ohne Funk).
    - **Boost** bei bekannt ausgeschaltetem Lüfter schaltet ihn ein und geht auf die höchste Stufe; bei
      „unbekannt“ nur die höchste Stufe, mit Bestätigung.
-   - **Abschaltbar** unter _Kühlung → Smart Auto_ (`POST /api/control/smart {"autoPower": false}`): dann ist
-     Ein/Aus wieder nur eine Empfehlung, die erst der Klick sendet. Die Simulation schaltet nur rechnerisch.
-4. **Wiedergabe ansehen:** Unter _Training → Einheit → Lüfter: Auswertung und Wiedergabe_ stehen gesendete
-   Stufen neben der Wiedergabe beider Algorithmen (Wechsel, Zeit je Stufe, Reaktion auf Intervalle).
+   - **Abschaltbar** mit dem Schalter „Lüfter selbst ein- und ausschalten“ im Kühlung-Blatt bzw. unter
+     _Einstellungen → Kühlung_ (`POST /api/control/smart {"autoPower": false}`): dann ist Ein/Aus wieder nur
+     eine Empfehlung, die erst der Klick sendet. Die Simulation schaltet nur rechnerisch.
+   - **Ohne Funkstation** sind Stufen, Power, Boost und die Ein/Aus-Empfehlung gesperrt.
+4. **Wiedergabe ansehen:** Unter _Verlauf → Einheit → Lüfter_ stehen gesendete Stufen neben der Wiedergabe
+   beider Algorithmen (Wechsel, Zeit je Stufe, Reaktion auf Intervalle).
 5. **Zurück:** _Klassisch_ wählen – wirkt sofort, auch während die Automatik läuft, und bleibt über Neustarts.
    Ein Wechsel des Algorithmus oder des Reglers mitten in der Fahrt behält Stufe und Aufwärmen.
 
@@ -151,11 +165,12 @@ Smart Auto ist die adaptive Lüfterregel für „Aus + drei Stufen“. „Klassi
 Die Sensorstation in der Box misst ihre eigene Abwärme mit. Firmware 3.0 zieht die geschätzte Eigenwärme ab
 (Endwert, Zeitkonstante, Offset) und rechnet die Luftfeuchte passend um.
 
-- **Schnellabgleich:** _System → Klima_ – Thermometerwert neben der Box eingeben. Setzt die aktuelle Eigenwärme,
-  ändert die Parameter nicht.
-- **Genaue Kalibrierung:** Box mindestens 1 h stromlos (kalt), dann den Assistenten starten, alle 10–20 min den
-  Thermometerwert eintragen, nach 2–3 h auswerten. Übernahme schreibt die Werte in die Sensorstation, liest sie
-  zurück; „Rückgängig“ stellt die vorherigen wieder her.
+- **Schnellabgleich:** _Einstellungen → Raumklima_ – Thermometerwert neben der Box eingeben. Setzt die aktuelle
+  Eigenwärme, ändert die Parameter nicht.
+- **Genaue Kalibrierung:** Box mindestens 1 h stromlos (kalt), dann unter _Einstellungen → Raumklima →
+  Kalibrierung_ den Assistenten starten, alle 10–20 min den Thermometerwert eintragen, nach 2–3 h auswerten.
+  Übernahme schreibt die Werte in die Sensorstation, liest sie zurück; „Rückgängig“ stellt die vorherigen wieder
+  her.
 - **Zustände:** _Restwärme unbekannt_ (nach Strom-aus, ca. 10 min ungenau), _Fehler_ (Sensor liefert nichts – die
   Regel nutzt dann keine Raumtemperatur).
 

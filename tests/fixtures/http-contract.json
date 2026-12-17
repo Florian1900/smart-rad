@@ -11,7 +11,7 @@
     "nosniff": "nosniff",
     "body": {
       "status": "degraded",
-      "version": "3.0.0",
+      "version": "4.0.0",
       "uptimeSeconds": "[Laufzeit]",
       "recording": false,
       "sensor": false,
@@ -537,7 +537,7 @@
     "disposition": null,
     "nosniff": "nosniff",
     "body": {
-      "version": "3.0.0",
+      "version": "4.0.0",
       "athlete": {
         "ftp": 200,
         "weightKg": 75,
@@ -558,7 +558,7 @@
             "sample_interval_ms": 1000,
             "hr_max_at_start": null,
             "algorithm": "manuell",
-            "app_version": "3.0.0",
+            "app_version": "4.0.0",
             "stats": {
               "samples": 901,
               "avgPower": 238.5,
@@ -638,7 +638,7 @@
     "disposition": null,
     "nosniff": "nosniff",
     "body": {
-      "version": "3.0.0",
+      "version": "4.0.0",
       "timestamp": "2026-11-03T18:00:00.000Z",
       "links": {
         "sensor": {
@@ -1103,7 +1103,7 @@
     "disposition": null,
     "nosniff": "nosniff",
     "body": {
-      "version": "3.0.0",
+      "version": "4.0.0",
       "timestamp": "2026-11-03T18:00:00.000Z",
       "links": {
         "sensor": {
@@ -1368,7 +1368,7 @@
           "sample_interval_ms": 1000,
           "hr_max_at_start": null,
           "algorithm": "manuell",
-          "app_version": "3.0.0",
+          "app_version": "4.0.0",
           "stats": {
             "samples": 901,
             "avgPower": 238.5,
@@ -1438,7 +1438,7 @@
         "sample_interval_ms": 1000,
         "hr_max_at_start": null,
         "algorithm": "manuell",
-        "app_version": "3.0.0",
+        "app_version": "4.0.0",
         "settings_snapshot": "{\"mode\":\"Manuell\",\"levels\":null,\"signals\":null,\"settings\":null,\"smart\":null,\"climate\":null}",
         "stats": {
           "samples": 901,
@@ -1614,7 +1614,7 @@
         "sample_interval_ms": 1000,
         "hr_max_at_start": null,
         "algorithm": "manuell",
-        "app_version": "3.0.0",
+        "app_version": "4.0.0",
         "settings_snapshot": "{\"mode\":\"Manuell\",\"levels\":null,\"signals\":null,\"settings\":null,\"smart\":null,\"climate\":null}",
         "stats": {
           "samples": 901,
@@ -1807,7 +1807,7 @@
     "nosniff": "nosniff",
     "body": {
       "bytes": 242825,
-      "sha256": "a4b85a26e6318930"
+      "sha256": "73a1ca34e1b6030d"
     }
   },
   {
@@ -1893,7 +1893,7 @@
           "sample_interval_ms": 1000,
           "hr_max_at_start": null,
           "algorithm": "manuell",
-          "app_version": "3.0.0",
+          "app_version": "4.0.0",
           "stats": {
             "samples": 901,
             "avgPower": 238.5,
@@ -2280,7 +2280,7 @@
         "sample_interval_ms": 1000,
         "hr_max_at_start": null,
         "algorithm": "manuell",
-        "app_version": "3.0.0",
+        "app_version": "4.0.0",
         "settings_snapshot": "{\"mode\":\"Manuell\",\"levels\":null,\"signals\":null,\"settings\":null,\"smart\":null,\"climate\":null}",
         "stats": {
           "samples": 901,
@@ -2347,7 +2347,7 @@
         "sample_interval_ms": 1000,
         "hr_max_at_start": null,
         "algorithm": "manuell",
-        "app_version": "3.0.0",
+        "app_version": "4.0.0",
         "settings_snapshot": "{\"mode\":\"Manuell\",\"levels\":null,\"signals\":null,\"settings\":null,\"smart\":null,\"climate\":null}",
         "stats": {
           "samples": 901,
@@ -2474,7 +2474,7 @@
         "sample_interval_ms": 1000,
         "hr_max_at_start": 185,
         "algorithm": "manuell",
-        "app_version": "3.0.0",
+        "app_version": "4.0.0",
         "settings_snapshot": "{\"mode\":\"Manuell\",\"levels\":[\"Stufe I\",\"Stufe II\",\"Stufe III\"],\"signals\":[\"power\",\"hr\",\"temp\"],\"settings\":{\"watt2\":185,\"watt3\":250,\"hysteresisWatt\":20,\"hr2\":140,\"hr3\":160,\"hysteresisHr\":5,\"temp2\":22,\"temp3\":26,\"hysteresisTemp\":1,\"hrWarmupMinutes\":10,\"tempRef\":20,\"tempShiftWatt\":4,\"tempShiftHr\":1,\"riseSeconds\":10,\"fallSeconds\":45,\"minSeconds\":15,\"gapSeconds\":120,\"resendSeconds\":0},\"smart\":{\"available\":true,\"released\":false,\"shadowMinutes\":0,\"shadowRequired\":20,\"personalBias\":0,\"autoArm\":false,\"autoStarted\":false,\"profile\":\"smart\",\"warmupScale\":1,\"settings\":{\"personalBias\":0,\"warmupScale\":1},\"canUndo\":false,\"personalBiasLimit\":20,\"fanPower\":\"unbekannt\",\"fanPowerSource\":null,\"fanPowerAt\":null,\"autoPower\":true,\"powerBusy\":false,\"autoSuppressed\":true,\"recommendation\":null,\"boostLeftSeconds\":0,\"comfort\":null,\"demand\":0,\"load\":0,\"phase\":\"Datenlücke\",\"level\":\"Aus\",\"warmupLeftSeconds\":0,\"next\":null,\"reason\":\"Weder Leistung noch Puls – Zustand wird gehalten\"},\"climate\":{\"firmware\":null,\"calibration\":null,\"params\":{\"end\":null,\"tau\":null,\"offset\":null,\"airflow\":null,\"correction\":null,\"airflowCorrection\":null,\"confirmed\":null}}}",
         "stats": {
           "samples": 1,
@@ -2551,7 +2551,7 @@
         "sample_interval_ms": 1000,
         "hr_max_at_start": 185,
         "algorithm": "manuell",
-        "app_version": "3.0.0",
+        "app_version": "4.0.0",
         "settings_snapshot": "{\"mode\":\"Manuell\",\"levels\":[\"Stufe I\",\"Stufe II\",\"Stufe III\"],\"signals\":[\"power\",\"hr\",\"temp\"],\"settings\":{\"watt2\":185,\"watt3\":250,\"hysteresisWatt\":20,\"hr2\":140,\"hr3\":160,\"hysteresisHr\":5,\"temp2\":22,\"temp3\":26,\"hysteresisTemp\":1,\"hrWarmupMinutes\":10,\"tempRef\":20,\"tempShiftWatt\":4,\"tempShiftHr\":1,\"riseSeconds\":10,\"fallSeconds\":45,\"minSeconds\":15,\"gapSeconds\":120,\"resendSeconds\":0},\"smart\":{\"available\":true,\"released\":false,\"shadowMinutes\":0,\"shadowRequired\":20,\"personalBias\":0,\"autoArm\":false,\"autoStarted\":false,\"profile\":\"smart\",\"warmupScale\":1,\"settings\":{\"personalBias\":0,\"warmupScale\":1},\"canUndo\":false,\"personalBiasLimit\":20,\"fanPower\":\"unbekannt\",\"fanPowerSource\":null,\"fanPowerAt\":null,\"autoPower\":true,\"powerBusy\":false,\"autoSuppressed\":true,\"recommendation\":null,\"boostLeftSeconds\":0,\"comfort\":null,\"demand\":0,\"load\":0,\"phase\":\"Datenlücke\",\"level\":\"Aus\",\"warmupLeftSeconds\":0,\"next\":null,\"reason\":\"Weder Leistung noch Puls – Zustand wird gehalten\"},\"climate\":{\"firmware\":null,\"calibration\":null,\"params\":{\"end\":null,\"tau\":null,\"offset\":null,\"airflow\":null,\"correction\":null,\"airflowCorrection\":null,\"confirmed\":null}}}",
         "stats": {
           "samples": 1,
@@ -2643,7 +2643,7 @@
           "sample_interval_ms": 1000,
           "hr_max_at_start": null,
           "algorithm": "manuell",
-          "app_version": "3.0.0",
+          "app_version": "4.0.0",
           "stats": {
             "samples": 901,
             "avgPower": 238.5,

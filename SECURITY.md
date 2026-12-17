@@ -15,4 +15,4 @@ Beschreibe, was betroffen ist und wie man es nachvollziehen kann. Du bekommst ei
 - Anmeldung mit PIN (scrypt-Hash), Sitzungs-Cookie HttpOnly/SameSite, Begrenzung von Fehlversuchen
 - Schutz gegen Cross-Site-Anfragen (Origin-Prüfung, eigener Header), strenge Content-Security-Policy
 - Container ohne Root, schreibgeschütztes Dateisystem, keine Linux-Capabilities
-- Die Lüfterautomatik drückt nie die Ein/Aus-Taste
+- Die Lüfterautomatik schaltet Power nur von einem bekannten Zustand aus, entprellt und nie wiederholt

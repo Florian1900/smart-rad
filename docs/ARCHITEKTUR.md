@@ -52,8 +52,60 @@ flowchart LR
 | `src/analytics.js`, `src/insights.js`, `src/export.js` | Auswertung (NP/IF/TSS, Zonen), Übersicht, TCX                                                   |
 | `src/backup.js`                                        | Nächtliche Sicherung mit `VACUUM INTO`                                                          |
 | `src/http.js`, `src/http/`, `src/routes/`              | HTTP-Server, Routen-Tabellen, 1-Hz-Schleife, SSE an Browser                                     |
+| `src/live-stream.js`                                   | Live-Strom v2 (`/api/events?v=2`): 1×/s „live“, volles „state“ nur bei Änderung                 |
 | `src/public/shared/`                                   | Gemeinsam für Server und Browser: Zonen, Bestwerte, Regelparameter                              |
-| `src/public/`                                          | Oberfläche: Vanilla-JS-Module, strenge CSP, keine Fremdbibliotheken                             |
+| `src/public/`                                          | Oberfläche: Vanilla-JS-Module ohne Build, strenge CSP, keine Fremdbibliotheken (siehe unten)    |
+
+## Oberfläche (4.0)
+
+Drei Bereiche und ein Vollbild, als Hash-Adressen: _Fahren_ (`#/`), _Verlauf_ (`#/history`, Einheit
+`#/history/<id>`), _Einstellungen_ (`#/settings/<seite>`), _Vollbild_ (`#/full`). Adressen aus 3.x leiten um. Die
+Module werden einzeln als ES-Module ausgeliefert; welche es gibt, steht in `MODULES` in `src/routes/static.js`
+(alles andere unter `/js/` ist 404).
+
+```mermaid
+flowchart LR
+  APP["/api/app"] --> SE[session.js<br/>Abrufe, Aktionen]
+  EV["/api/events?v=2"] --> SR[stream.js<br/>state + live]
+  SE --> ST[store.js<br/>Themen]
+  SR --> ST
+  ST --> V[views/*.js]
+  V -- "Start, Runde, Lüfter …" --> SE
+  NAV[nav.js] --> SH[app.js<br/>Hülle]
+  SH --> V
+```
+
+Beim Start holt `session.js` alles Nötige in einer Antwort (`/api/app`), danach nur gezielt (laufende Einheit,
+Analyse, Übersicht im Verlauf). Der Live-Strom bringt „state“ (volles Bild bei bleibenden Änderungen, spätestens
+alle 15 s) und 1×/s „live“ (Messwerte, geänderte Lüfterfelder); `stream.js` setzt beides zu einem Bild zusammen.
+`store.js` meldet Änderungen nach Themen (`live`, `state`, `workouts`, `overview`, …), gebündelt je Bild – jede
+Ansicht zeichnet nur, was sie betrifft.
+
+| Datei unter `src/public/`                                                              | Aufgabe                                                                                              |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `app.js`                                                                               | Hülle: Zustand, Navigation, Statuszeile, Blätter, Meldungen, Tastenkürzel, Start                     |
+| `js/nav.js`                                                                            | Adressen, Umleitung der 3.x-Adressen; Zurück schließt erst Blatt oder Dialog, dann das Vollbild      |
+| `js/store.js`, `js/stream.js`, `js/session.js`                                         | Zustand mit Themen; Live-Strom mit Wächter (10 s) und Nachladen nach Lücken; Abrufe und Aktionen     |
+| `js/device.js`, `js/spatial.js`, `js/awake.js`                                         | Geräteprofil (Handy, Tablet, Fernseher, PC); Steuerkreuz für Fire TV; Bildschirm wach halten         |
+| `js/shell.js`, `js/dom.js`, `js/ui.js`                                                 | Aufräum-Bereich je Ansicht, Statuszeilen-Pille; DOM-Bausteine ohne `innerHTML`; API, Dialog, Prefs   |
+| `js/core.js`, `js/charts.js`                                                           | Formatierung, Zonen, Messwert-Modell; Canvas-Kurven mit ehrlichen Lücken, Cursor und Zoom            |
+| `js/model.js`, `js/history-model.js`                                                   | Rechnung und Texte für Fahren, Vollbild, Kühlung-Blatt bzw. Verlauf und Einheit                      |
+| `js/settings-model.js`, `js/settings-control-model.js`, `js/settings-devices-model.js` | Rechnung und Texte der Einstellungsseiten, der Regelung bzw. von Raumklima und Geräten               |
+| `js/views/ride.js`, `js/views/full.js`                                                 | Fahren (bereit/unterwegs), Vollbild-Cockpit                                                          |
+| `js/views/parts.js`, `js/views/trace.js`                                               | Gemeinsam für Fahren und Vollbild: Kühlleiste, Kühlung-Blatt, Geräte-Ampel; Kurve der letzten 10 min |
+| `js/views/history.js`, `js/views/workout.js`                                           | Verlauf, eine Einheit                                                                                |
+| `js/views/settings.js`, `js/views/settings/*.js`                                       | Liste der Einstellungsseiten, je Seite ein Modul; gemeinsame Bausteine in `kit.js`                   |
+
+- **Rechnen getrennt vom Zeichnen:** `core.js` und die `*-model.js` kommen ohne DOM aus und werden in Node
+  getestet (`tests/ui-*.test.js`). Die Ansichten zeichnen nur und senden Aktionen.
+- **Entscheiden tut der Server:** Frische (`readiness()`), Lüfterregel und Power-Logik laufen im Backend; die
+  Oberfläche zeigt an. Rückfragen vor Lüfter-Aktionen stehen an einer Stelle (`fanAsk` in `model.js`).
+- **Aufräumen:** Eine Ansicht wird mit `mount(main, ctx, route, scope)` eingehängt; `scope` (`shell.js`) löst beim
+  Verlassen Anmeldungen, Timer und Observer.
+- **Fire TV:** DOM nur bei Änderung schreiben, Fokus über `data-k` stabil halten, Segment-Knöpfe statt `<select>`;
+  Knöpfe, die den Fokus behalten müssen, sperrt `aria-disabled` statt `disabled`.
+- **Prüfung im Browser:** `./dev.sh smoke` bedient die Oberfläche in vier Geräteprofilen und misst bei 4-facher
+  CPU-Drosselung die Arbeit je Live-Bild (Grenze 16 ms), lange Aufgaben (100 ms) und den Live-Strom (1,5 KB/s).
 
 ## Frische: eine Stelle entscheidet
 
@@ -123,7 +175,7 @@ stateDiagram-v2
   überbrückt; NP/IF/TSS nur bei mindestens 80 % lückenloser Leistung.
 - **Automatisches Ende:** nach 30 Minuten ohne Aktivität – weder Leistung noch Kadenz noch gültiger Puls. Wer
   nur mit Pulsgurt fährt (Trainer an Zwift vergeben), wird nicht beendet.
-- **Übersicht (Training):** Kennzahlen und Bestwerte je Einheit werden beim Stopp in `workout_insights`
+- **Übersicht (Verlauf):** Kennzahlen und Bestwerte je Einheit werden beim Stopp in `workout_insights`
   gespeichert (Schlüssel mit Rechenstand, FTP, Gewicht, HFmax). Fehlende oder veraltete Werte rechnet die
   Übersicht Fahrt für Fahrt nach und lässt dazwischen den 1-Hz-Takt laufen; die laufende Einheit höchstens
   alle 30 s.

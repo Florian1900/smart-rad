@@ -14,23 +14,26 @@ Jeden Punkt abhaken; bei einem Fehler das Log des ESP32 (`esphome logs sensorsta
 ## Funkstation
 
 - [ ] Nach dem Flashen unter `http://smart-rad-fan.local` erreichbar (Benutzer `smart-rad`).
-- [ ] SMART RAD → System: Funkstation „Verbunden“, Adresse mit „(mDNS)“ (oder „fest konfiguriert“).
-- [ ] Kühlung → Stufe I, II, III einzeln senden: Lüfter wechselt jeweils hörbar.
+- [ ] SMART RAD → Einstellungen → Geräte und Verbindungen: Funkstation „Verbunden“, Adresse mit „(mDNS)“
+      (oder „fest konfiguriert“).
+- [ ] Fahren → Kühlung → Stufe von Hand: I, II, III einzeln senden – Lüfter wechselt jeweils hörbar.
 - [ ] Power-Taste (mit Bestätigung): Lüfter schaltet um.
 
 ## Sensorstation
 
 - [ ] Unter `http://smart-rad-sensor.local` erreichbar, Einträge „BLE Geräte in der Nähe“, „Puls Adresse“,
       „Trainer Adresse“ sichtbar.
-- [ ] SMART RAD → System → **Geräte in der Nähe** zeigt Trainer und Pulsgurt(e) mit Signalstärke.
-- [ ] Raumtemperatur und Luftfeuchte plausibel (Übersicht).
+- [ ] SMART RAD → Einstellungen → Geräte und Verbindungen → **Bluetooth in der Nähe** zeigt Trainer und
+      Pulsgurt(e) mit Signalstärke.
+- [ ] Raumtemperatur und Luftfeuchte plausibel (Fahren bzw. Einstellungen → Raumklima).
 
 ## Bluetooth-Slots
 
 - [ ] **Automatisch:** Gurt anlegen → innerhalb von ~15 s Puls in SMART RAD, „Aktiver Pulsgurt“ zeigt den Namen.
 - [ ] **Gurt wechseln:** ersten Gurt ablegen (oder Batterie raus), zweiten anlegen → nach ~15–30 s Puls vom
       zweiten Gurt, Name wechselt.
-- [ ] **Fest wählen:** in „Geräte in der Nähe“ einen Gurt antippen → Status „Fest: …“, nur dieser Gurt wird genutzt.
+- [ ] **Fest wählen:** in „Bluetooth in der Nähe“ bei einem Gurt „Wählen“ → Status „Fest: …“, nur dieser Gurt
+      wird genutzt.
 - [ ] **Fest übersteht Neustart:** Sensorstation neu starten (Taste „Sensorstation Neustart“) → verbindet sich
       wieder mit demselben Gurt, Status weiter „Fest: …“.
 - [ ] Zurück auf **Automatisch** stellen.
@@ -42,5 +45,5 @@ Jeden Punkt abhaken; bei einem Fehler das Log des ESP32 (`esphome logs sensorsta
 
 - [ ] **ESP-Neustart während der Fahrt:** Sensorstation neu starten → SMART RAD zeigt „Sensorstation getrennt“,
       die Aufzeichnung läuft weiter (Lücke im Diagramm), nach ~30 s sind alle Werte wieder live,
-      System zeigt „1× neu gestartet“.
-- [ ] Freier Speicher der Sensorstation (System) bleibt über 20 kB.
+      Einstellungen → Geräte und Verbindungen zeigt „1× neu gestartet“.
+- [ ] Freier Speicher der Sensorstation (Einstellungen → Geräte und Verbindungen) bleibt über 20 kB.

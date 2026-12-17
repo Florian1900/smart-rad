@@ -9,8 +9,9 @@ Danke für dein Interesse! SMART RAD ist ein kleines Projekt mit klaren Regeln �
   TypeScript, Playwright) sind `devDependencies` und laufen über Docker.
 - **Keine Verhaltensänderung ohne Test.** Bei einer Fehlerbehebung zuerst einen Test schreiben, der den Fehler
   zeigt, dann beheben.
-- **Sicherheit des Lüfters:** Die Automatik drückt nie die Ein/Aus-Taste. Ob Daten frisch genug sind, entscheidet
-  nur `store.readiness()`.
+- **Sicherheit des Lüfters:** Die Automatik schaltet Power nur von einem bekannten Zustand (an/aus) aus,
+  entprellt und nie wiederholt; bei „unbekannt“ nie. Ob Daten frisch genug sind, entscheidet nur
+  `store.readiness()`.
 - **Ehrliche Daten:** Fehlende Werte bleiben fehlend. Nichts wird interpoliert, aufgefüllt oder geschätzt, ohne
   dass es in der Oberfläche klar steht.
 - **Sprache:** Oberfläche, Fehlermeldungen, Doku und Commit-Nachrichten auf Deutsch.

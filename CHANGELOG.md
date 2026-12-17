@@ -2,6 +2,81 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [4.0.0] – 2026-12
+
+Neue Oberfläche mit drei Bereichen für Handy, Tablet, Fernseher und PC, am Fire TV ganz mit der Fernbedienung.
+Mehr Sportler-Kennzahlen (Leistungskurve, Fitness & Form). Smart Auto schaltet den Lüfter selbst ein und aus.
+
+### Neu
+
+- **Drei Bereiche und Vollbild:** _Fahren_ (`#/`), _Verlauf_ (`#/history`, eine Einheit unter `#/history/<id>`),
+  _Einstellungen_ (`#/settings/<seite>`) und das **Vollbild** (`#/full`), das Race und TV ersetzt. Alte Adressen
+  leiten weiter: `#/overview`, `#/ride` → `#/`; `#/race`, `#/tv` → `#/full`; `#/training` → `#/history`;
+  `#/cooling` → `#/settings/cooling`; `#/system` → `#/settings`.
+- **Geräteprofile** Handy, Tablet, Fernseher und PC – automatisch erkannt, unter _Einstellungen → Anzeige_
+  festlegbar. Fire TV komplett mit dem Steuerkreuz, Handy auch quer. Tasten: `L` bzw. Play/Pause Runde, `F`
+  Vollbild, `Esc` schließt; am PC `1`/`2`/`3` für die drei Bereiche.
+- **Fahren:** bereit mit Raumklima, Kühlung, Geräte-Ampel, Start mit Titel, „Diese Woche“ (Zeit, Einheiten, kJ,
+  TSS, Tagesbalken, Fitness und Form) und letzter Einheit; unterwegs große Leistung mit Zone, Puls, Kadenz, vier
+  wählbare Zusatzfelder (Voreinstellungen Race, Endurance, Intervalle, Recovery), Zeit in Zonen live, Kühlleiste
+  und Kurven mit Zonenfläche.
+- **Verlauf:** Summen, Trainingsvolumen, **Fitness & Form** (CTL 42 Tage, ATL 7 Tage, TSB), Zeit in Zonen,
+  Bestwerte mit W/kg, Leistungsprofil und die Einheiten mit Suche.
+- **Einheit:** Kennzahlen mit Effizienz (EF), Variabilität (VI) und Pw:HR-Entkopplung, Leistung als Fläche in
+  Zonenfarben, **Leistungskurve** (Bestleistung je Dauer von 1 s bis 3 h), Runden, Zonen, Raumklima, Lüfter mit
+  Wiedergabe, Notizen, Export. Titel umbenennbar (`POST /api/workouts/title`).
+- **Einstellungen** in zehn Seiten: Kühlung, Regelung, Raumklima, Geräte und Verbindungen, Probleme und Abhilfe,
+  Athletenprofil, Anzeige, Daten sichern, Protokoll, Zugang.
+- **Ereignisprotokoll** vollständig (Gerätewechsel, Aufzeichnung gestartet/beendet/fortgesetzt, Lüfter-Fehler),
+  Probleme auch im Vollbild, „Bildschirm wach halten“ wählbar (Automatisch, Immer auf Fahren, Nie).
+- **Neuer Login** mit großem Ziffernblock für Touch, Tastatur und Fernbedienung.
+- **Live-Strom v2** (`/api/events?v=2`): 1×/s nur Messwerte und geänderte Lüfterfelder, das volle Bild nur bei
+  Änderungen – unter 1 KB/s. **`/api/app`** liefert alles für den Start in einer Antwort.
+- **Browser-Rauchtest** für vier Geräteprofile mit Leistungsmessung (`./dev.sh smoke`), Simulator mit
+  Beispiel-Historie (`--history=N`).
+
+### Geändert
+
+- **Smart Auto schaltet den Lüfter selbst ein und aus (Power)** – nur von einem bekannten Zustand (an/aus) aus,
+  entprellt (90 s Abstand, 3 min Mindestzeit, höchstens 4 je Stunde) und nie wiederholt; bei „unbekannt“ nie,
+  dann nur Stufen bis zur Angabe „Lüfter ist an/aus“. Aus nach 2 min „Aus“ und am Fahrtende. Abschaltbar
+  („Lüfter selbst ein- und ausschalten“). Ersetzt die 3.0-Regel „Power nur per Klick“.
+- Ohne Funkstation sind Boost, Power, Stufen und die Ein/Aus-Empfehlung gesperrt.
+- **Live-Ansicht schneller:** ≈ 9–11 ms statt ~18 ms Arbeit je Live-Bild (bei 4-facher CPU-Drosselung).
+- Die Selbststart-Sperre nach einem Eingriff übersteht einen Neustart und endet nach 5 min ohne Treten; Puls zählt
+  als Treten, wenn die Leistung fehlt.
+- Der Verlauf rechnet Kennzahlen beim Stopp vor (`workout_insights`) und Fehlendes schrittweise nach, statt den
+  Server zu blockieren.
+- `update.sh` bleibt nach Fehler oder Rollback auf dem Branch, sichert auch bei gestopptem Container (Ausweg
+  `--no-backup`), testet mit dem Node-Image des neuen Dockerfiles und behält die letzten 5 Sicherungen vor Updates.
+  `install.sh` startet keinen Container als root und führt `.env` nicht mehr aus. Compose mit Log-Rotation,
+  Speicher- und Prozessgrenze.
+- Saubere Statuscodes (400/404/405/409/503); der Import meldet nur wirklich Übernommenes.
+- Firmware: Updates über WLAN auch in `funk-codes-lernen` verschlüsselt; die CI führt die Firmware-Tests aus.
+
+### Behoben
+
+- Die Aufzeichnung endete nach 30 min, wenn nur Puls oder Kadenz kamen.
+- Algorithmuswahl rollt bei Speicherfehler zurück, klassischer Boost wirkt sofort, die Empfehlung verschwindet in
+  Datenlücken, Regelwatt sind bei getrennter Sensorstation sofort ungültig.
+- Firmware: Beim Trennen kommt „kein Wert“ trotz Drosselung (`throttle_with_priority`) sofort durch.
+
+### Entfernt
+
+- Die 14 Module der 3.x-Oberfläche (`actions`, `climate`, `coolbar`, `cooling`, `data`, `diagnosis`, `hud`,
+  `keys`, `live`, `overview`, `ride`, `router`, `system`, `training`).
+- Race- und TV-Seite – aufgegangen im Vollbild.
+- Schnellstart „Training + Automatik“ – der Selbststart übernimmt.
+
+### Sicherheit
+
+- Nur bekannte Host-Namen (Schutz gegen DNS-Rebinding, sonst 421; `ALLOWED_HOSTS`, `PUBLIC_ORIGIN`),
+  `TRUST_PROXY` für Reverse-Proxys, Server-Timeouts.
+- PIN-Fehlversuche stehen im Log; global wird nur gebremst statt gesperrt, die Sitzung verlängert sich bei Nutzung.
+- Die Automatik drückt Power nie bei unbekanntem Zustand, nie in einer Datenlücke und nie wiederholt; Simulation
+  und Schattenbetrieb senden nichts.
+- Die Datenbank bekommt nur eine neue Tabelle – 3.0 läuft mit ihr weiter (Rückweg).
+
 ## [3.0.0] – 2026-12
 
 Genaue Raumtemperatur trotz Box, adaptive Kühlung für drei echte Stufen, Fahrbildschirm mit Kühlleiste,

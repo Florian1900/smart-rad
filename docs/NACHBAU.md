@@ -134,9 +134,9 @@ Feste Bluetooth-Adressen sind nicht nötig. Die Sensorstation sucht selbst nach 
 - **Puls:** mit dem Gurt mit dem stärksten Signal. Wer zwei Gurte hat, legt einfach den anderen an.
 - **Trainer:** mit dem stärksten Trainer in Reichweite.
 
-In SMART RAD unter **System → Geräte in der Nähe** siehst du alle gefundenen Geräte mit Name, Adresse und
-Signalstärke und kannst eines **fest wählen** (antippen). Die Wahl bleibt im ESP32 gespeichert, auch nach einem
-Neustart.
+In SMART RAD unter **Einstellungen → Geräte und Verbindungen** (Abschnitt „Bluetooth in der Nähe“) siehst du
+alle gefundenen Geräte mit Name, Adresse und Signalstärke und kannst eines **fest wählen** („Wählen“). Die Wahl
+bleibt im ESP32 gespeichert, auch nach einem Neustart.
 
 Tipps:
 
@@ -178,27 +178,32 @@ Gerätenamen für die Oberfläche (z. B. „KICKR CORE 2“, „COROS“) in `da
 
 ## 8. Erste Fahrt
 
-1. Trainer und Pulsgurt einschalten, Lüfter **von Hand einschalten**.
-2. In SMART RAD: oben links muss „Live“ stehen, unter _Übersicht → Geräte_ alles grün.
-3. _Fahrt_ → **Training starten**. Für den Fernseher: **TV-Modus** (oder Taste `T`).
-4. _Kühlung_ → **Automatik freigeben**: Die Regel sendet sofort die passende Stufe und regelt dann nach Leistung,
-   Puls und Raumtemperatur. Die Schwellen stellst du unter _Regelparameter_ ein. Mit **Simulation** kannst du die
-   Regel erst einmal beobachten, ohne dass gesendet wird.
-5. Nach der Fahrt: **Beenden** – die Einheit erscheint unter _Training_ mit Auswertung und Export (TCX für
+1. Trainer und Pulsgurt einschalten.
+2. In SMART RAD: in der Statuszeile oben muss „Live“ stehen, auf _Fahren_ sind alle Geräte grün. Sonst führt ein
+   Tipp auf die Meldung zu _Einstellungen → Probleme und Abhilfe_.
+3. Einmal angeben, wie der Lüfter gerade steht: _Fahren_ → **Kühlung** → **Lüfter ist an** bzw. **Lüfter ist
+   aus**. Der Lüfter meldet seinen Zustand nicht zurück; erst mit dieser Angabe schaltet die Automatik ihn
+   selbst ein und aus (abschaltbar).
+4. _Fahren_ → **Training starten**. Für den Fernseher: **Vollbild** (oder Taste `F`).
+5. Nach 30 s Treten startet die Automatik von selbst (im Kühlung-Blatt auch per **Automatik starten**), sendet die
+   passende Stufe und regelt dann nach Leistung, Puls und Raumtemperatur. Die Schwellen stellst du unter
+   _Einstellungen → Regelung_ ein. Mit **Nur simulieren (sendet nichts)** kannst du die Regel erst einmal
+   beobachten.
+6. Nach der Fahrt: **Beenden** – die Einheit erscheint unter _Verlauf_ mit Auswertung und Export (TCX für
    Strava & Co.).
 
 ## 9. Fehlersuche
 
-| Anzeige / Problem                                            | Ursache und Lösung                                                                                                                                                                                            |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| „Sensorstation nicht erreichbar – Passwort falsch“           | `secrets/esp_password` ≠ `web_password` der ESP32. Mit `./install.sh` neu setzen oder neu flashen.                                                                                                            |
-| „smart-rad-sensor.local nicht gefunden“                      | ESP aus, nicht im WLAN, oder das Netz blockiert mDNS (manche Gast-WLANs/Mesh-Systeme). Feste Adresse in `.env` (`SENSOR_URL=http://192.168.x.y`) eintragen und im Router reservieren.                         |
-| „Trainer sendet keine Daten (Pause, Schlafmodus oder aus)“   | Trainer schläft nach einigen Minuten ohne Treten. Kurz treten. Bleibt es so: unter _System → Geräte in der Nähe_ prüfen, ob er gefunden wird.                                                                 |
-| Trainer oder Gurt erscheint nicht unter „Geräte in der Nähe“ | Zu weit weg (>3 m), schon mit einem anderen Gerät verbunden (Gurt), oder alte Sensorstation-Firmware.                                                                                                         |
-| Lüfter reagiert nicht, obwohl „gesendet“                     | Falsche Codes oder zu kurze Reichweite: Antenne (17,3 cm) prüfen, Funkstation näher an den Lüfter, Codes neu auslesen (Abschnitt 4). Der Lüfter muss eingeschaltet sein – die Automatik schaltet ihn nie ein. |
-| Fire TV fragt nach der PIN                                   | Sitzungen gelten 30 Tage. Nach einer PIN-Änderung müssen sich alle Geräte neu anmelden.                                                                                                                       |
-| SMART RAD nur auf dem Server erreichbar                      | `SMART_RAD_BIND` in `.env` ist `127.0.0.1`. Die LAN-Adresse eintragen, dann `docker compose up -d`.                                                                                                           |
-| Start bricht mit „Konfiguration fehlerhaft“ ab               | Die Meldung nennt das Feld, z. B. `„fan.levels[1].button“ fehlt`. In `data/config.json` korrigieren.                                                                                                          |
-| „Trainingsdatenbank beschädigt“                              | Siehe [BETRIEB.md](BETRIEB.md#wiederherstellen).                                                                                                                                                              |
+| Anzeige / Problem                                               | Ursache und Lösung                                                                                                                                                                                                                                                                                                                             |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| „Sensorstation nicht erreichbar – Passwort falsch“              | `secrets/esp_password` ≠ `web_password` der ESP32. Mit `./install.sh` neu setzen oder neu flashen.                                                                                                                                                                                                                                             |
+| „smart-rad-sensor.local nicht gefunden“                         | ESP aus, nicht im WLAN, oder das Netz blockiert mDNS (manche Gast-WLANs/Mesh-Systeme). Feste Adresse in `.env` (`SENSOR_URL=http://192.168.x.y`) eintragen und im Router reservieren.                                                                                                                                                          |
+| „Trainer sendet keine Daten (Pause, Schlafmodus oder aus)“      | Trainer schläft nach einigen Minuten ohne Treten. Kurz treten. Bleibt es so: unter _Einstellungen → Geräte und Verbindungen_ prüfen, ob er gefunden wird.                                                                                                                                                                                      |
+| Trainer oder Gurt erscheint nicht unter „Bluetooth in der Nähe“ | Zu weit weg (>3 m), schon mit einem anderen Gerät verbunden (Gurt), oder alte Sensorstation-Firmware.                                                                                                                                                                                                                                          |
+| Lüfter reagiert nicht, obwohl „gesendet“                        | Falsche Codes oder zu kurze Reichweite: Antenne (17,3 cm) prüfen, Funkstation näher an den Lüfter, Codes neu auslesen (Abschnitt 4). Der Lüfter muss eingeschaltet sein: Die Automatik schaltet ihn nur selbst ein, wenn sein Zustand bekannt ist (an/aus) – sonst oder nach Umschalten von Hand im Kühlung-Blatt „Lüfter ist an/aus“ angeben. |
+| Fire TV fragt nach der PIN                                      | Sitzungen gelten 30 Tage. Nach einer PIN-Änderung müssen sich alle Geräte neu anmelden.                                                                                                                                                                                                                                                        |
+| SMART RAD nur auf dem Server erreichbar                         | `SMART_RAD_BIND` in `.env` ist `127.0.0.1`. Die LAN-Adresse eintragen, dann `docker compose up -d`.                                                                                                                                                                                                                                            |
+| Start bricht mit „Konfiguration fehlerhaft“ ab                  | Die Meldung nennt das Feld, z. B. `„fan.levels[1].button“ fehlt`. In `data/config.json` korrigieren.                                                                                                                                                                                                                                           |
+| „Trainingsdatenbank beschädigt“                                 | Siehe [BETRIEB.md](BETRIEB.md#wiederherstellen).                                                                                                                                                                                                                                                                                               |
 
 Mehr Details stehen im Log: `docker compose logs --tail=100 backend`.

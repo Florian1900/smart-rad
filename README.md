@@ -14,17 +14,18 @@ Läuft komplett lokal in Docker. Kein Home Assistant, keine Cloud.
 
 ## Was es kann
 
-- Live-Anzeige mit Watt, Zonen, Puls, Kadenz und Runden. Auf dem Fire TV mit der Fernbedienung bedienbar.
+- Live-Anzeige mit Watt, Zonen, Puls, Kadenz und Runden, auf Handy, Tablet, Fernseher und PC. Auf dem Fire TV
+  komplett mit der Fernbedienung bedienbar.
 - Aufzeichnung mit 1 Hz direkt auf dem Server, Browser zu oder Server-Neustart ist egal.
 - Export als CSV und TCX, z. B. für Strava oder intervals.icu
-- NP, IF, TSS, Zonenzeiten, Bestwerte und Wochen-/Monatsumfang
+- NP, IF, TSS, Zonenzeiten, Bestwerte, Leistungskurve, Fitness & Form (CTL/ATL/TSB) und Wochen-/Monatsumfang
 - Lüfter mit bis zu 8 Stufen, mit Hysterese damit er nicht dauernd hin und her schaltet.
   Ist bekannt, ob er an oder aus ist, schaltet die Automatik ihn auch selbst ein und aus (entprellt, abschaltbar).
 - Wenn ein Sensor weg ist sieht man das sofort. Lücken in der Aufzeichnung bleiben Lücken, da wird nichts
   geschönt.
 - ESP32 werden per mDNS gefunden, Gurt und Trainer per Bluetooth. Keine IPs oder MAC-Adressen eintragen.
 
-| Fahrt                          | Cockpit (TV)                             | Kühlung                             |
+| Fahrt                          | Vollbild                                 | Kühlung                             |
 | ------------------------------ | ---------------------------------------- | ----------------------------------- |
 | ![Fahrt](docs/bilder/ride.png) | ![Cockpit](docs/bilder/cockpit-race.png) | ![Kühlung](docs/bilder/cooling.png) |
 
