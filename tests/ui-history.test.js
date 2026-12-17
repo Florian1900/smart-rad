@@ -709,3 +709,85 @@ test('Fahren: Zonen live – Streifen und die größten Anteile', async () => {
   assert.equal(z.parts.length, 4);
   assert.deepEqual(liveZones(null).top, []);
 });
+
+test('Fitness und Form: CTL 42 Tage, ATL 7 Tage, TSB vom Vortag, Einheiten ohne TSS zählen nicht', async () => {
+  const {fitnessView, formState, CTL_DAYS, ATL_DAYS} = await import('../src/public/js/history-model.js');
+  const now = new Date(2026, 11, 17, 18, 0).getTime();
+  const day = (/** @type {number} */ back) => new Date(2026, 11, 17 - back, 8, 0).getTime();
+  // 60 Tage lang täglich 100 TSS, dazu eine Einheit ohne TSS
+  const items = Array.from({length: 60}, (_, i) => ({started_at: day(59 - i), analysis: {tss: 100}}));
+  items.push({started_at: day(3), analysis: {tss: null}});
+  const v = fitnessView(items, now, {days: 30});
+  assert.equal(v.has, true);
+  assert.equal(v.series.length, 30);
+  assert.equal(v.missing, 1);
+  // geschlossene Form der Glättung nach 60 Tagen
+  const expect = (/** @type {number} */ k) => Math.round(100 * (1 - (1 - 1 / k) ** 60));
+  assert.equal(v.ctl, expect(CTL_DAYS));
+  assert.equal(v.atl, expect(ATL_DAYS));
+  assert.ok(v.tsb < 0, 'tägliche Last: Ermüdung über Fitness');
+  assert.ok(v.ramp > 0);
+  // Ruhetag heute: TSB = Stand von gestern
+  const last = v.series.at(-1);
+  assert.equal(Math.round(last.tsb), Math.round(v.series.at(-2).ctl - v.series.at(-2).atl));
+  assert.deepEqual(fitnessView([], now), {
+    has: false,
+    series: [],
+    ctl: null,
+    atl: null,
+    tsb: null,
+    ramp: null,
+    missing: 0,
+  });
+  assert.deepEqual(
+    [30, 10, 0, -20, -40].map(t => formState(t).label),
+    ['Sehr frisch', 'Frisch', 'Ausgeglichen', 'Aufbau', 'Sehr belastet'],
+  );
+});
+
+test('Einheit: Effizienz, Variabilität und Pw:HR-Entkopplung', async () => {
+  const {enduranceView} = await import('../src/public/js/history-model.js');
+  const t0 = NOW - 3_600_000;
+  // 40 min konstant 200 W; Puls 140 in der ersten, 147 in der zweiten Hälfte (Drift 5 %)
+  const points = Array.from({length: 2401}, (_, s) => ({
+    at: t0 + s * 1000,
+    power: 200,
+    heartRate: s < 1200 ? 140 : 147,
+  }));
+  const v = enduranceView(points, {normalizedPower: 210, avgPower: 200, avgHeartRate: 143});
+  assert.equal(v.ef, 1.47);
+  assert.equal(v.vi, 1.05);
+  assert.equal(v.decoupling, 4.8);
+  // unter 20 min oder ohne Puls: keine Entkopplung
+  assert.equal(enduranceView(points.slice(0, 600), {}).decoupling, null);
+  const noHr = enduranceView(
+    points.map(p => ({...p, heartRate: null})),
+    {avgPower: 200},
+  );
+  assert.deepEqual(noHr, {ef: null, vi: null, decoupling: null});
+});
+
+test('Einheit: Kacheln für EF, VI und Entkopplung nur mit Werten', async () => {
+  const {enduranceTiles} = await import('../src/public/js/history-model.js');
+  assert.deepEqual(
+    enduranceTiles({ef: 1.47, vi: 1.05, decoupling: 4.8}).map(t => [t.label, t.value, t.unit, t.note]),
+    [
+      ['EF', '1,47', '', ''],
+      ['VI', '1,05', '', ''],
+      ['Entkopplung', '4,8', '%', 'stabil'],
+    ],
+  );
+  assert.equal(enduranceTiles({ef: null, vi: null, decoupling: 7.2})[0].note, 'Drift');
+  assert.deepEqual(enduranceTiles({ef: null, vi: null, decoupling: null}), []);
+});
+
+test('Diese Woche: Form-Zeile nur mit TSS-Daten', async () => {
+  const {formLine} = await import('../src/public/js/history-model.js');
+  assert.equal(
+    formLine({has: false, series: [], ctl: null, atl: null, tsb: null, ramp: null, missing: 0}),
+    null,
+  );
+  const l = formLine({has: true, series: [], ctl: 48, atl: 40, tsb: 8, ramp: 2, missing: 0});
+  assert.deepEqual([l?.fitness, l?.form, l?.label, l?.tone], ['48', '+8', 'Frisch', 'ok']);
+  assert.match(String(l?.title), /Ermüdung \(ATL\) 40/);
+});

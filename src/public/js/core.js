@@ -398,6 +398,16 @@ export function dataIssues(snapshot, {streamStale = false, recordingError = null
     });
   return issues;
 }
+/**
+ * Das wichtigste Problem für eine Zeile (Vollbild): erst kritisch, dann Warnung; Hinweise zählen nicht.
+ * @param {{level: string, area: string, text: string}[]} issues
+ */
+export function topIssue(issues) {
+  const top = issues.find(i => i.level === 'crit') ?? issues.find(i => i.level === 'warn');
+  if (!top) return null;
+  const more = issues.filter(i => i !== top && i.level !== 'info').length;
+  return {tone: top.level, text: top.text, more};
+}
 export const worstLevel = issues =>
   issues.some(i => i.level === 'crit')
     ? 'crit'

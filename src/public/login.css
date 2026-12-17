@@ -198,10 +198,10 @@ h1 {
   background: var(--accent);
   color: var(--text-inv);
 }
-.keypad .key-ok:hover {
+.keypad .key-ok:hover:not([aria-disabled='true']) {
   background: #d6f56a;
 }
-.keypad .key-ok:disabled {
+.keypad .key-ok[aria-disabled='true'] {
   background: var(--surface);
   color: var(--text-3);
   cursor: default;

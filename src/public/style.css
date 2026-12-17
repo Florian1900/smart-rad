@@ -1353,6 +1353,35 @@
   .week > h2 {
     margin: 0;
   }
+  .week-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s1) var(--s4);
+    margin: 0;
+    padding-top: var(--s3);
+    border-top: 1px solid var(--line);
+    color: var(--text-2);
+    font-size: 0.875rem;
+  }
+  .week-form b {
+    margin-left: var(--s1);
+    color: var(--text);
+    font-size: 1rem;
+  }
+  .week-form em {
+    margin-left: var(--s2);
+    font-style: normal;
+    font-weight: 600;
+  }
+  .week-form[data-tone='ok'] em {
+    color: var(--ok);
+  }
+  .week-form[data-tone='info'] em {
+    color: var(--info);
+  }
+  .week-form[data-tone='crit'] em {
+    color: var(--crit);
+  }
   .week-tiles {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1794,6 +1823,48 @@
   }
   .hist-tile .metric-note:empty {
     min-height: 0;
+  }
+  .hist-tile[data-tone='ok'] .metric-note {
+    color: var(--ok);
+  }
+  .hist-tile[data-tone='info'] .metric-note {
+    color: var(--info);
+  }
+  .hist-tile[data-tone='warn'] .metric-note {
+    color: var(--warn);
+  }
+  .hist-tile[data-tone='crit'] .metric-note {
+    color: var(--crit);
+  }
+  /* Fitness & Form: drei Zahlen, Legende mit Ablesewert, Diagramm */
+  .fit-facts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--s3);
+    margin: 0 0 var(--s4);
+  }
+  .fit-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s1) var(--s4);
+    margin: 0 0 var(--s2);
+    color: var(--text-2);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  .fit-legend > span:not(.fit-readout) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+  }
+  .fit-legend .key-bar {
+    width: 0.375rem;
+    height: 0.75rem;
+  }
+  .fit-readout {
+    margin-left: auto;
+    color: var(--text);
   }
   .hist-tile .metric-value {
     font-family: var(--font-num);
@@ -2455,6 +2526,18 @@
   .full-clock {
     color: var(--text-2);
     font-size: 1.25rem;
+  }
+  .full-alert {
+    min-width: 0;
+    max-width: min(36rem, 100%);
+  }
+  .full-alert-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .full-fs {
+    min-height: 2.25rem;
   }
   .full-power {
     grid-area: power;

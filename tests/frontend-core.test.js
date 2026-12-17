@@ -487,3 +487,17 @@ test('Smart Auto schaltet selbst: Hinweise, Lüfterzustand mit Herkunft, Korrekt
     0,
   );
 });
+
+test('Vollbild: wichtigstes Problem zuerst kritisch, dann Warnung; Hinweise zählen nicht', async () => {
+  const {topIssue} = await import('../src/public/js/core.js');
+  assert.equal(topIssue([]), null);
+  assert.equal(topIssue([{level: 'info', area: 'fan', text: 'Funkstation'}]), null);
+  assert.deepEqual(
+    topIssue([
+      {level: 'warn', area: 'hr', text: 'Kein gültiges Pulssignal'},
+      {level: 'info', area: 'fan', text: 'Funkstation'},
+      {level: 'crit', area: 'recording', text: 'Speichern fehlgeschlagen'},
+    ]),
+    {tone: 'crit', text: 'Speichern fehlgeschlagen', more: 1},
+  );
+});

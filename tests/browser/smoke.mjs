@@ -1,6 +1,9 @@
 // @ts-check
-// Browser-Smoke-Test (Playwright, Chromium): Simulator starten, mit PIN anmelden, jede Ansicht öffnen.
-// Fehlschlag bei jedem Konsolen- oder Seitenfehler, bei fehlenden Live-Daten oder einer kaputten Ansicht.
+// Browser-Smoke-Test 4.0 (Playwright, Chromium): Simulator mit Beispiel-Historie starten und die Oberfläche
+// in vier Geräteprofilen bedienen – Handy, Tablet, Fernseher (nur Steuerkreuz), PC – dazu Aufzeichnung,
+// Tastenkürzel, Geräteauswahl, KICKR-Ausfall, andere Lüfter-Hardware und eine Leistungsmessung
+// (4-fache CPU-Drosselung: Arbeit je Live-Bild, lange Aufgaben, Datenmenge des Live-Stroms).
+// Fehlschlag bei jedem Konsolen- oder Seitenfehler, kaputter Ansicht oder zu viel Last.
 // Aufruf über ./dev.sh smoke (läuft im Playwright-Image). Screenshots: tests/browser/screenshots/.
 import {spawn} from 'node:child_process';
 import {mkdirSync} from 'node:fs';
@@ -13,12 +16,43 @@ const shots = join(root, 'tests/browser/screenshots');
 mkdirSync(shots, {recursive: true});
 const PIN = '135790';
 const BASE = 'http://127.0.0.1:3100';
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+const MOCK = 'http://127.0.0.1:3101/mock';
+const sleep = (/** @type {number} */ ms) => new Promise(r => setTimeout(r, ms));
+
+// Grenzen der Leistungsmessung (bei 4-facher CPU-Drosselung)
+const MAX_WORK_PER_FRAME_MS = 16; // Ø Haupt-Thread-Arbeit je Live-Bild (1 Hz) inkl. Kurven
+const MAX_LONG_TASK_MS = 100; // keine einzelne Aufgabe darüber
+const MAX_STREAM_BYTES_PER_S = 1536; // Live-Strom höchstens 1,5 KB/s
+
+/** @type {{name: string, device: string, options: import('playwright').BrowserContextOptions}[]} */
+const PROFILES = [
+  {
+    name: 'handy',
+    device: 'phone',
+    options: {viewport: {width: 390, height: 844}, deviceScaleFactor: 2, isMobile: true, hasTouch: true},
+  },
+  {
+    name: 'tablet',
+    device: 'tablet',
+    options: {viewport: {width: 1180, height: 820}, isMobile: true, hasTouch: true},
+  },
+  {
+    name: 'tv',
+    device: 'tv',
+    options: {
+      viewport: {width: 960, height: 540},
+      // Fire TV Silk meldet ein „AFT…“-Modell
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 9; AFTKA Build/PS7633) AppleWebKit/537.36 (KHTML, like Gecko) Silk/120.1 like Chrome/120.0 Safari/537.36',
+    },
+  },
+  {name: 'pc', device: 'desktop', options: {viewport: {width: 1440, height: 900}}},
+];
 
 let mockLog = '';
 /** @param {object | null} config */
 function startMock(config) {
-  const proc = spawn(process.execPath, ['scripts/dev-mock.mjs'], {
+  const proc = spawn(process.execPath, ['scripts/dev-mock.mjs', '--history=8'], {
     cwd: root,
     env: {...process.env, PORT: '3100', MOCK_CONFIG: config ? JSON.stringify(config) : ''},
   });
@@ -26,14 +60,24 @@ function startMock(config) {
   proc.stderr.on('data', d => (mockLog += d));
   return proc;
 }
+/** @param {import('node:child_process').ChildProcess} proc */
+const stopMock = proc =>
+  new Promise(r => {
+    if (proc.exitCode !== null) return r(null);
+    proc.once('exit', r);
+    proc.kill('SIGTERM');
+  });
 let mock = startMock(null);
 
 /** @type {string[]} */
 const problems = [];
-const fail = (/** @type {string} */ msg) => problems.push(msg);
+/** @type {string[]} */
+const report = [];
+let where = '';
+const fail = (/** @type {string} */ msg) => problems.push(where ? `[${where}] ${msg}` : msg);
 
 async function waitForServer() {
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 80; i++) {
     try {
       if ((await fetch(`${BASE}/health`)).ok) return;
     } catch {
@@ -44,13 +88,14 @@ async function waitForServer() {
   throw new Error(`Simulator startet nicht:\n${mockLog}`);
 }
 
-const browser = await chromium.launch();
-try {
-  await waitForServer();
-  const context = await browser.newContext({viewport: {width: 1600, height: 1000}, locale: 'de-DE'});
+/** Seite mit Fehler-Sammlern. @param {import('playwright').BrowserContext} context */
+async function openPage(context) {
   const page = await context.newPage();
   page.on('console', msg => {
-    if (msg.type() === 'error') fail(`Konsole (${page.url()}): ${msg.text()}`);
+    if (msg.type() !== 'error') return;
+    // Der 401 vor der Anmeldung und nach der falschen PIN ist erwartet.
+    if (/status of 401/.test(msg.text())) return;
+    fail(`Konsole (${page.url()}): ${msg.text()}`);
   });
   page.on('pageerror', err => fail(`Seitenfehler (${page.url()}): ${err.message}`));
   page.on('requestfailed', req => {
@@ -58,120 +103,371 @@ try {
     const error = req.failure()?.errorText ?? '';
     if (!error.includes('ERR_ABORTED')) fail(`Anfrage fehlgeschlagen: ${req.url()} ${error}`);
   });
+  return page;
+}
 
+/** @param {import('playwright').Page} page @param {string} name */
+const shot = (page, name) => page.screenshot({path: join(shots, `${where}-${name}.png`)});
+
+/** Hash der Seite. @param {import('playwright').Page} page */
+const hash = page => page.evaluate(() => location.hash);
+
+/**
+ * Wartet, bis eine Bedingung im Browser gilt; false statt Ausnahme.
+ * @param {import('playwright').Page} page
+ * @param {Function | string} fn
+ * @param {any} [arg]
+ */
+const until = (page, fn, arg, timeout = 10000) =>
+  page
+    .waitForFunction(/** @type {any} */ (fn), arg, {timeout})
+    .then(() => true)
+    .catch(() => false);
+
+// ---------- Anmeldung ----------
+const KEYPAD = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'ok'];
+/**
+ * Fernbedienung: Pfeile bewegen den Fokus im 3×4-Block, Enter drückt. Der erste Pfeil fokussiert die „5“.
+ * @param {import('playwright').Page} page
+ * @param {string} pin
+ */
+async function loginDpad(page, pin) {
+  await page.keyboard.press('ArrowDown');
+  let at = KEYPAD.indexOf('5');
+  for (const key of [...pin, 'ok']) {
+    const to = KEYPAD.indexOf(key);
+    while (Math.floor(at / 3) !== Math.floor(to / 3)) {
+      const down = Math.floor(to / 3) > Math.floor(at / 3);
+      await page.keyboard.press(down ? 'ArrowDown' : 'ArrowUp');
+      at += down ? 3 : -3;
+    }
+    while (at !== to) {
+      await page.keyboard.press(to > at ? 'ArrowRight' : 'ArrowLeft');
+      at += to > at ? 1 : -1;
+    }
+    const focused = await page.evaluate(
+      () => /** @type {HTMLElement} */ (document.activeElement)?.dataset?.key ?? document.activeElement?.id,
+    );
+    const expected = key === 'ok' ? 'loginButton' : key;
+    if (focused !== expected) fail(`Ziffernblock: Fokus auf ${focused} statt ${expected}`);
+    await page.keyboard.press('Enter');
+  }
+}
+
+/**
+ * @param {import('playwright').Page} page
+ * @param {string} device
+ */
+async function login(page, device) {
   await page.goto(BASE + '/');
   if (!page.url().endsWith('/login')) fail(`Ohne Anmeldung keine Umleitung auf /login (${page.url()})`);
-  await page.fill('#pin', '000000');
-  await page.click('#loginButton');
-  await page.waitForSelector('#message:not(:empty)');
-  problems.length = 0; // der 401 der falschen PIN ist erwartet
-  await page.fill('#pin', PIN);
-  await page.click('#loginButton');
-  await page.waitForURL(`${BASE}/#/overview`);
-
-  // Warten, bis Live-Daten im Browser ankommen.
-  await page.waitForFunction(
-    () => document.querySelector('[data-link-text]')?.textContent?.startsWith('Live'),
-    null,
-    {
-      timeout: 15000,
-    },
-  );
-
-  for (const view of ['overview', 'ride', 'training', 'cooling', 'system']) {
-    await page.goto(`${BASE}/#/${view}`);
-    await sleep(2500);
-    const visible = await page.locator(`[data-view="${view}"]`).isVisible();
-    if (!visible) fail(`Ansicht ${view} ist nicht sichtbar`);
-    await page.screenshot({path: join(shots, `${view}.png`)});
+  if (device === 'tv') await loginDpad(page, PIN);
+  else if (device === 'phone' || device === 'tablet') {
+    for (const d of PIN) await page.tap(`[data-key="${d}"]`);
+    await page.tap('#loginButton');
+  } else {
+    await page.keyboard.type(PIN);
+    await page.keyboard.press('Enter');
   }
-  // Fahrt: Leistung kommt live an (Simulator fährt 140–310 W).
-  await page.goto(`${BASE}/#/ride`);
-  await sleep(2000);
-  const fields = await page.locator('[data-fields] .field .fv').allTextContents();
-  if (!fields.some(t => /\d/.test(t))) fail(`Fahrt zeigt keine Live-Werte: ${fields.join(' | ')}`);
+  // Nach der Anmeldung: Startseite „Fahren“ (/ oder /#/)
+  await page.waitForURL(/:3100\/(#\/)?$/, {timeout: 10000});
+  const live = await until(
+    page,
+    () => document.querySelector('[data-top-status]')?.textContent?.includes('Live'),
+    null,
+    20000,
+  );
+  if (!live) fail('Keine Live-Daten nach der Anmeldung');
+  const got = await page.evaluate(() => document.documentElement.dataset.device);
+  if (got !== device) fail(`Geräteprofil erkannt: ${got} statt ${device}`);
+}
 
-  // Training aufzeichnen, Runde, beenden → Detailansicht.
-  await page.goto(`${BASE}/#/ride`);
-  await page.locator('[data-start-form] button[type="submit"]:visible').first().click();
-  await sleep(3500);
-  await page.keyboard.press('l');
-  await sleep(2000);
-  await page.locator('[data-cmd="stop"]:visible').first().click();
-  await page.locator('#dialogOk').click();
-  await page.waitForURL(/#\/training\/\d+$/, {timeout: 10000});
-  await sleep(2000);
-  const title = await page.locator('#dTitle').textContent();
-  if (!title || title.startsWith('Lade') || title.includes('nicht'))
-    fail(`Trainingsdetail lädt nicht: ${title}`);
-  await page.screenshot({path: join(shots, 'training-detail.png')});
+// ---------- Ansichten je Profil ----------
+/** @param {import('playwright').Page} page */
+async function checkRide(page) {
+  await page.goto(`${BASE}/#/`);
+  const ok = await until(page, () => /\d/.test(document.querySelector('.power-value')?.textContent ?? ''));
+  if (!ok) fail('Fahren zeigt keine Live-Leistung');
+  await shot(page, 'fahren');
+}
 
-  // Geräte in der Nähe: Liste da, einen Pulsgurt fest wählen, dann wieder automatisch.
-  await page.goto(`${BASE}/#/system`);
-  await page.waitForSelector('.nearby-device', {timeout: 10000});
-  const nearby = await page.locator('.nearby-device').count();
-  if (nearby !== 3) fail(`Geräte in der Nähe: ${nearby} statt 3`);
-  await page.locator('.nearby-device', {hasText: 'COROS HRM 77B0'}).locator('button').click();
-  const fixed = await page
-    .waitForFunction(
-      () => /Fest: COROS HRM 77B0/.test(document.querySelector('#sNearby')?.textContent ?? ''),
-      null,
-      {
-        timeout: 5000,
-      },
-    )
-    .then(() => true)
-    .catch(() => false);
-  if (!fixed) fail('Feste Auswahl des Pulsgurts wird nicht angezeigt');
-  await page.screenshot({path: join(shots, 'geraete-in-der-naehe.png')});
-  await page
-    .locator('.nearby-slot', {hasText: 'Pulsgurt'})
-    .getByRole('button', {name: 'Automatisch'})
-    .click();
+/** @param {import('playwright').Page} page */
+async function checkHistory(page) {
+  await page.goto(`${BASE}/#/history`);
+  const rows = await until(page, () => document.querySelectorAll('a[href^="#/history/"]').length >= 8);
+  if (!rows) fail('Verlauf: Liste der Beispiel-Einheiten fehlt');
+  const bars = await page.locator('.vbar').count();
+  if (!bars) fail('Verlauf: Trainingsvolumen ohne Balken');
+  await shot(page, 'verlauf');
+  const first = /** @type {string} */ (
+    await page.locator('a[href^="#/history/"]').first().getAttribute('href')
+  );
+  await page.goto(`${BASE}/${first}`);
+  await checkWorkout(page);
+}
+
+/** Detail einer Einheit: Titel, Kennzahlen, Kurven, Leistungskurve. @param {import('playwright').Page} page */
+async function checkWorkout(page) {
+  // geladen = Kurven und Leistungskurve gezeichnet
+  const loaded = await until(page, () => document.querySelectorAll('main canvas').length >= 3, null, 12000);
+  const title = (await page.locator('main h1').first().textContent()) ?? '';
+  if (!loaded || !title || /Lädt|nicht/.test(title))
+    fail(`Einheit lädt nicht: ${title} (${await page.locator('main canvas').count()} Diagramme)`);
+  await shot(page, 'einheit');
+}
+
+/** Jede Einstellungsseite öffnen. @param {import('playwright').Page} page */
+async function checkSettings(page) {
+  await page.goto(`${BASE}/#/settings`);
+  await sleep(800);
+  const links = await page
+    .locator('a[href^="#/settings/"]')
+    .evaluateAll(as => as.map(a => a.getAttribute('href')));
+  if (links.length < 8) fail(`Einstellungen: nur ${links.length} Seiten verlinkt`);
+  await shot(page, 'einstellungen');
+  for (const href of links) {
+    await page.goto(`${BASE}/${href}`);
+    await sleep(700);
+    const broken = await page.locator('.view-error, [data-view-error]').count();
+    if (broken) fail(`Einstellungsseite ${href} zeigt einen Fehler`);
+  }
+}
+
+/** @param {import('playwright').Page} page */
+async function checkFull(page) {
+  await page.goto(`${BASE}/#/`);
+  await sleep(500);
+  await page.goto(`${BASE}/#/full`);
+  const ok = await until(page, () => /\d/.test(document.querySelector('main')?.textContent ?? ''));
+  if (!ok) fail('Vollbild zeigt keine Werte');
+  await shot(page, 'vollbild');
+}
+
+/**
+ * Fernseher: nur Steuerkreuz. Von „Fahren“ über die Navigation in den Verlauf, eine Einheit öffnen,
+ * mit Zurück wieder hinaus.
+ * @param {import('playwright').Page} page
+ */
+async function checkDpad(page) {
+  await page.goto(`${BASE}/#/`);
+  await sleep(1000);
+  const inNav = () =>
+    page.evaluate(() => Boolean(document.activeElement?.closest('nav, [data-nav], header')));
+  let reached = false;
+  for (let i = 0; i < 12 && !reached; i++) {
+    await page.keyboard.press('ArrowUp');
+    reached = await inNav();
+  }
+  if (!reached) return fail('Steuerkreuz: Navigation oben nicht erreichbar');
+  let onHistory = false;
+  for (let i = 0; i < 6 && !onHistory; i++) {
+    onHistory = await page.evaluate(() => document.activeElement?.getAttribute('href') === '#/history');
+    if (!onHistory) await page.keyboard.press('ArrowRight');
+  }
+  if (!onHistory) return fail('Steuerkreuz: „Verlauf“ nicht erreichbar');
+  await page.keyboard.press('Enter');
+  await sleep(1200);
+  if ((await hash(page)) !== '#/history')
+    fail(`Steuerkreuz: Enter auf „Verlauf“ führt zu ${await hash(page)}`);
+  let onRow = false;
+  for (let i = 0; i < 40 && !onRow; i++) {
+    await page.keyboard.press('ArrowDown');
+    onRow = await page.evaluate(() =>
+      /^#\/history\/\d+$/.test(document.activeElement?.getAttribute('href') ?? ''),
+    );
+  }
+  if (!onRow) return fail('Steuerkreuz: keine Einheit in der Liste erreichbar');
+  const focusVisible = await page.evaluate(() => {
+    const el = /** @type {HTMLElement} */ (document.activeElement);
+    const s = getComputedStyle(el);
+    return s.outlineStyle !== 'none' || s.boxShadow !== 'none';
+  });
+  if (!focusVisible) fail('Steuerkreuz: Fokus ist nicht sichtbar');
+  await shot(page, 'fokus-liste');
+  await page.keyboard.press('Enter');
   await sleep(1500);
+  if (!/^#\/history\/\d+$/.test(await hash(page)))
+    fail(`Steuerkreuz: Einheit nicht geöffnet (${await hash(page)})`);
+  await page.keyboard.press('Escape');
+  await sleep(800);
+  if ((await hash(page)) !== '#/history') fail(`Steuerkreuz: Zurück führt zu ${await hash(page)}`);
+}
 
-  // Tastenkürzel: F → Race, Escape → zurück, T → TV, Escape → zurück.
-  await page.goto(`${BASE}/#/overview`);
+// ---------- PC: Aufzeichnung, Tastenkürzel, Geräte, Leistung ----------
+/** @param {import('playwright').Page} page */
+async function checkRecording(page) {
+  await page.goto(`${BASE}/#/`);
+  await page.locator('[data-k="start"]:visible').first().click();
+  const started = await until(page, () => document.querySelector('[data-k="rec"]') !== null, null, 8000);
+  if (!started) return fail('Training startet nicht');
+  await sleep(3000);
+  const before = await page.evaluate(() => document.querySelector('.ride-lap')?.textContent ?? '');
+  await page.keyboard.press('l');
+  const lapped = await until(
+    page,
+    b =>
+      (document.querySelector('.ride-lap')?.textContent ?? '') !== b &&
+      /Runde 2/.test(document.querySelector('.ride-lap')?.textContent ?? ''),
+    before,
+    6000,
+  );
+  if (!lapped) fail('Taste L: keine neue Runde');
+  await shot(page, 'aufzeichnung');
+  await page.locator('[data-k="stop"]:visible').first().click();
+  await page.locator('#dialogOk').click();
+  await page
+    .waitForURL(/#\/history\/\d+$/, {timeout: 10000})
+    .catch(() => fail('Nach dem Beenden keine Einheit'));
+  await checkWorkout(page);
+}
+
+/** @param {import('playwright').Page} page */
+async function checkKeys(page) {
+  await page.goto(`${BASE}/#/`);
   await sleep(500);
   for (const [key, expected] of [
-    ['f', '#/race'],
-    ['Escape', '#/overview'],
-    ['t', '#/tv'],
-    ['Escape', '#/overview'],
+    ['f', '#/full'],
+    ['Escape', '#/'],
+    ['2', '#/history'],
+    ['3', '#/settings'],
+    ['1', '#/'],
   ]) {
     await page.keyboard.press(key);
-    await sleep(400);
-    const hash = await page.evaluate(() => location.hash);
-    if (hash !== expected) fail(`Taste ${key}: erwartet ${expected}, ist ${hash}`);
+    await sleep(500);
+    const h = await hash(page);
+    if (h !== expected) fail(`Taste ${key}: erwartet ${expected}, ist ${h}`);
   }
+}
 
-  // Race- und TV-Cockpit.
-  for (const mode of ['race', 'tv']) {
-    await page.goto(`${BASE}/#/${mode}`);
-    await sleep(2500);
-    if (!(await page.locator('#cockpit').isVisible())) fail(`Cockpit ${mode} nicht sichtbar`);
-    await page.screenshot({path: join(shots, `cockpit-${mode}.png`)});
+/** Geräte in der Nähe: einen Pulsgurt fest wählen, dann wieder automatisch. @param {import('playwright').Page} page */
+async function checkBle(page) {
+  await page.goto(`${BASE}/#/settings/devices`);
+  const listed = await until(page, () => document.querySelectorAll('.dev-device').length >= 3);
+  if (!listed) return fail(`Geräte in der Nähe: ${await page.locator('.dev-device').count()} statt 3`);
+  await page.locator('.dev-device', {hasText: 'COROS HRM 77B0'}).click();
+  const fixed = await until(
+    page,
+    () => /Fest: COROS HRM 77B0/.test(document.querySelector('.dev-ble')?.textContent ?? ''),
+    null,
+    6000,
+  );
+  if (!fixed) fail('Feste Auswahl des Pulsgurts wird nicht angezeigt');
+  await shot(page, 'geraete');
+  const slot = page.locator('.dev-slot', {hasText: 'COROS'});
+  await slot.locator('.dev-auto').click();
+  const auto = await until(
+    page,
+    () => !/Fest: COROS/.test(document.querySelector('.dev-ble')?.textContent ?? ''),
+    null,
+    6000,
+  );
+  if (!auto) fail('Zurück auf „Automatisch“ wird nicht übernommen');
+}
+
+/**
+ * Leistung auf „Fahren“ mit offenen Kurven bei 4-facher CPU-Drosselung: Haupt-Thread-Arbeit je Live-Bild,
+ * längste Aufgabe, Bytes des Live-Stroms.
+ * @param {import('playwright').Page} page
+ */
+async function checkPerformance(page) {
+  await page.goto(`${BASE}/#/`);
+  await until(page, () => document.querySelectorAll('.chart-canvas').length >= 3, null, 8000);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Performance.enable');
+  await cdp.send('Network.enable');
+  let streamBytes = 0;
+  cdp.on('Network.eventSourceMessageReceived', e => {
+    streamBytes += Buffer.byteLength(`event: ${e.eventName}\ndata: ${e.data}\n\n`);
+  });
+  await page.evaluate(() => {
+    /** @type {any} */ (window).__long = [];
+    new PerformanceObserver(l => {
+      for (const e of l.getEntries()) /** @type {any} */ (window).__long.push(e.duration);
+    }).observe({type: 'longtask', buffered: false});
+  });
+  await cdp.send('Emulation.setCPUThrottlingRate', {rate: 4});
+  await sleep(2000);
+  const metric = async () => {
+    const {metrics} = await cdp.send('Performance.getMetrics');
+    const get = (/** @type {string} */ n) => metrics.find(m => m.name === n)?.value ?? 0;
+    return (
+      get('ScriptDuration') + get('LayoutDuration') + get('RecalcStyleDuration') + get('TaskDuration') * 0
+    );
+  };
+  const t0 = Date.now(),
+    w0 = await metric(),
+    b0 = streamBytes;
+  await sleep(10000);
+  const seconds = (Date.now() - t0) / 1000,
+    work = ((await metric()) - w0) * 1000,
+    bytes = streamBytes - b0;
+  await cdp.send('Emulation.setCPUThrottlingRate', {rate: 1});
+  const longs = /** @type {number[]} */ (await page.evaluate(() => /** @type {any} */ (window).__long));
+  const perFrame = work / seconds; // 1 Live-Bild je Sekunde
+  const longest = longs.length ? Math.max(...longs) : 0;
+  const rate = bytes / seconds;
+  report.push(
+    `Leistung (4× gedrosselt, Fahren mit Kurven): Ø ${perFrame.toFixed(1)} ms Arbeit je Live-Bild, ` +
+      `längste Aufgabe ${Math.round(longest)} ms (${longs.length} über 50 ms), Live-Strom ${Math.round(rate)} B/s`,
+  );
+  if (perFrame > MAX_WORK_PER_FRAME_MS)
+    fail(`Zu viel Arbeit je Live-Bild: ${perFrame.toFixed(1)} ms (Grenze ${MAX_WORK_PER_FRAME_MS} ms)`);
+  if (longest > MAX_LONG_TASK_MS)
+    fail(`Lange Aufgabe: ${Math.round(longest)} ms (Grenze ${MAX_LONG_TASK_MS} ms)`);
+  if (rate > MAX_STREAM_BYTES_PER_S) fail(`Live-Strom zu groß: ${Math.round(rate)} B/s`);
+  if (!bytes) fail('Live-Strom: keine Daten gemessen');
+  await cdp.detach();
+}
+
+/** KICKR aus → Hinweis oben innerhalb von 15 s. @param {import('playwright').Page} page */
+async function checkKickrOff(page) {
+  await page.goto(`${BASE}/#/`);
+  await fetch(`${MOCK}?kickr=off`);
+  const shown = await until(
+    page,
+    () => /KICKR/.test(document.querySelector('[data-top-status]')?.textContent ?? ''),
+    null,
+    15000,
+  );
+  if (!shown) fail('KICKR aus: kein Hinweis oben innerhalb von 15 s');
+  await shot(page, 'kickr-aus');
+  await fetch(`${MOCK}?kickr=on`);
+}
+
+const browser = await chromium.launch();
+try {
+  await waitForServer();
+  for (const profile of PROFILES) {
+    where = profile.name;
+    const context = await browser.newContext({locale: 'de-DE', ...profile.options});
+    const page = await openPage(context);
+    if (profile.device === 'desktop') {
+      // Falsche PIN: Meldung, kein Zugang
+      await page.goto(`${BASE}/login`);
+      await page.keyboard.type('000000');
+      await page.keyboard.press('Enter');
+      const msg = await until(page, () => (document.getElementById('message')?.textContent ?? '') !== '');
+      if (!msg) fail('Falsche PIN ohne Meldung');
+    }
+    await login(page, profile.device);
+    await checkRide(page);
+    await checkHistory(page);
+    await checkSettings(page);
+    await checkFull(page);
+    if (profile.device === 'tv') await checkDpad(page);
+    if (profile.device === 'desktop') {
+      await checkKeys(page);
+      await checkRecording(page);
+      await checkBle(page);
+      await checkPerformance(page);
+      await checkKickrOff(page);
+    }
+    await context.close();
   }
-
-  // Ausfall: KICKR aus → Hinweis im Cockpit innerhalb von 15 s.
-  await fetch('http://127.0.0.1:3101/mock?kickr=off');
-  await page.goto(`${BASE}/#/race`);
-  const shown = await page
-    .waitForFunction(() => /KICKR/.test(document.querySelector('[data-ck-alert]')?.textContent ?? ''), null, {
-      timeout: 15000,
-    })
-    .then(() => true)
-    .catch(() => false);
-  if (!shown) fail('KICKR aus: kein Hinweis im Cockpit innerhalb von 15 s');
-  await page.screenshot({path: join(shots, 'cockpit-kickr-aus.png')});
-  await fetch('http://127.0.0.1:3101/mock?kickr=on');
 
   // Andere Hardware: 2 Stufen mit eigenen Namen, kein Pulsgurt, keine Power-Taste.
-  await page.goto('about:blank'); // Seite schließen, bevor der Simulator wechselt
-  await new Promise(r => {
-    mock.once('exit', r);
-    mock.kill('SIGTERM');
-  });
+  where = 'hardware';
+  await stopMock(mock);
   mock = startMock({
     fan: {
       levels: [
@@ -183,40 +479,46 @@ try {
     devices: {heartRate: {enabled: false}},
   });
   await waitForServer();
-  await page.goto(`${BASE}/login`);
-  await page.fill('#pin', PIN);
-  await page.click('#loginButton');
-  await page.waitForURL(`${BASE}/#/overview`);
-  await page.goto(`${BASE}/#/cooling`);
-  await sleep(2500);
-  const stages = await page.locator('[data-stage-buttons] .stage-num').allTextContents();
+  await fetch(`${MOCK}?ride=off`);
+  const context = await browser.newContext({locale: 'de-DE', viewport: {width: 1440, height: 900}});
+  const page = await openPage(context);
+  await login(page, 'desktop');
+  await page.goto(`${BASE}/#/settings/cooling`);
+  await sleep(2000);
+  const stages = await page.locator('.stage-grid .stage[data-k] .num').allTextContents();
   if (stages.join('|') !== 'Leise|Sturm') fail(`Stufentasten: ${stages.join('|')}`);
-  const head = await page.locator('#cParamsHead th').allTextContents();
-  if (head.join('|') !== 'Eingang|Sturm ab|Hysterese') fail(`Schwellen-Tabelle: ${head.join('|')}`);
-  const rows = await page.locator('#cParamsBody tr').count();
+  if (await page.locator('[data-k="power"], [data-k="state-on"], [data-k="autopower"]').count())
+    fail('Power-Bedienung sichtbar, obwohl keine Power-Taste eingerichtet');
+  await shot(page, 'kuehlung-2-stufen');
+  await page.goto(`${BASE}/#/settings/control`);
+  await sleep(2000);
+  const head = await page.locator('.ctl-phead span').allTextContents();
+  if (!head.length || head[0] !== 'Eingang' || !head.some(h => /Sturm/.test(h)))
+    fail(`Schwellen-Kopf: ${head.join('|')}`);
+  const rows = await page.locator('.ctl-sig').count();
   if (rows !== 2) fail(`Schwellen-Zeilen ohne Pulsgurt: ${rows} statt 2 (Watt, Raum)`);
-  if (await page.locator('[data-power-section]').isVisible())
-    fail('Power-Taste sichtbar, obwohl keine eingerichtet');
-  await page.screenshot({path: join(shots, 'cooling-2-stufen.png')});
-  await page.goto(`${BASE}/#/overview`);
-  await sleep(1500);
-  const devices = await page.locator('[data-devices] .device-name').allTextContents();
-  if (devices.some(d => d.includes('COROS'))) fail(`Pulsgurt in der Geräteliste: ${devices.join(', ')}`);
-  if (!devices.some(d => d.includes('KICKR CORE 2'))) fail(`Trainername fehlt: ${devices.join(', ')}`);
-  const issues = await page.locator('[data-issues]').allTextContents();
-  if (issues.some(t => /Pulssignal/.test(t)))
-    fail('Hinweis „Kein gültiges Pulssignal“ trotz fehlendem Pulsgurt');
+  await shot(page, 'regelung-2-stufen');
+  await page.goto(`${BASE}/#/`);
+  await sleep(2000);
+  const text = (await page.locator('main').textContent()) ?? '';
+  if (/COROS/.test(text)) fail('Pulsgurt auf „Fahren“, obwohl keiner eingerichtet');
+  if (!/KICKR CORE 2/.test(text)) fail('Trainername fehlt auf „Fahren“');
+  const top = (await page.locator('[data-top-status]').textContent()) ?? '';
+  if (/Puls/.test(top)) fail(`Puls-Hinweis trotz fehlendem Pulsgurt: ${top}`);
+  await context.close();
 } catch (e) {
-  fail(`Abbruch: ${e.message}`);
+  fail(`Abbruch: ${/** @type {Error} */ (e).message}`);
 } finally {
   await browser.close();
-  mock.kill('SIGTERM');
+  await stopMock(mock);
 }
 
+for (const line of report) console.log(`  ${line}`);
 if (problems.length) {
   console.error(`✖ Browser-Smoke-Test: ${problems.length} Problem(e)\n  – ${problems.join('\n  – ')}`);
   process.exit(1);
 }
 console.log(
-  '✔ Browser-Smoke-Test: Anmeldung, alle Ansichten, Aufzeichnung, Cockpit, KICKR-Ausfall – ohne Fehler',
+  '✔ Browser-Smoke-Test: Handy, Tablet, Fernseher (Steuerkreuz), PC – Anmeldung, alle Ansichten, Aufzeichnung, ' +
+    'Tastenkürzel, Geräteauswahl, Leistung, KICKR-Ausfall, andere Hardware – ohne Fehler',
 );

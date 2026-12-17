@@ -1118,6 +1118,176 @@ export class PowerCurve extends BaseChart {
 }
 
 /**
+ * Fitness und Form über die Tage: oben Fitness (CTL) und Ermüdung (ATL) als Linien, unten die Form (TSB)
+ * als Säulen um die Null-Linie (positiv = frisch, negativ = belastet). Zeigen blendet den Tag ein.
+ */
+export class FitnessChart extends BaseChart {
+  /**
+   * @param {HTMLElement} host
+   * @param {{height?: number, readout?: HTMLElement | null}} [opts]
+   */
+  constructor(host, {height = 190, readout = null} = {}) {
+    super(host, {
+      height,
+      pad: {l: 40, r: 12, t: 10, b: 24},
+      interactive: false,
+      ariaLabel: 'Fitness und Form',
+    });
+    this.canvas.setAttribute('aria-label', 'Fitness, Ermüdung und Form je Tag');
+    this.readout = readout;
+    /** @type {{at: number, ctl: number, atl: number, tsb: number}[]} */
+    this.series = [];
+    /** @type {number | null} */
+    this.hover = null;
+    const pick = (/** @type {PointerEvent} */ e) => {
+      const n = this.series.length;
+      if (n < 2 || !this.cssW) return;
+      const x = e.clientX - this.canvas.getBoundingClientRect().left;
+      const w = Math.max(10, this.cssW - this.pad.l - this.pad.r);
+      const i = Math.max(0, Math.min(n - 1, Math.round(((x - this.pad.l) / w) * (n - 1))));
+      if (i !== this.hover) {
+        this.hover = i;
+        this.draw();
+      }
+    };
+    this.canvas.addEventListener('pointermove', pick);
+    this.canvas.addEventListener('pointerdown', pick);
+    this.canvas.addEventListener('pointerleave', () => {
+      this.hover = null;
+      this.draw();
+    });
+  }
+  /** @param {{at: number, ctl: number, atl: number, tsb: number}[]} series */
+  setData(series) {
+    this.series = series;
+    this.hover = null;
+    this.draw();
+  }
+  draw() {
+    const f = this.frame();
+    if (!f) return;
+    const c = this.series,
+      {ctx, r} = f;
+    if (c.length < 2) {
+      setText(this.readout, '');
+      return;
+    }
+    const gap = Math.round(r.h * 0.06),
+      top = {x: r.x, y: r.y, w: r.w, h: Math.round((r.h - gap) * 0.66)};
+    const bot = {x: r.x, y: top.y + top.h + gap, w: r.w, h: r.h - top.h - gap};
+    const xOf = (/** @type {number} */ i) => r.x + (i / (c.length - 1)) * r.w;
+    const hi = c.reduce((m, p) => Math.max(m, p.ctl, p.atl), 10);
+    const ys = niceScale(0, hi * 1.05, 3);
+    const yTop = (/** @type {number} */ v) => top.y + top.h - ((v - ys.min) / (ys.max - ys.min)) * top.h;
+    const tsbMax = Math.max(10, ...c.map(p => Math.abs(p.tsb)));
+    const zero = bot.y + bot.h / 2,
+      yBot = (/** @type {number} */ v) => zero - (v / tsbMax) * (bot.h / 2);
+    ctx.font = this.font;
+    ctx.textBaseline = 'middle';
+    // Gitter und Achse oben
+    for (const v of ys.ticks) {
+      const y = Math.round(yTop(v)) + 0.5;
+      ctx.strokeStyle = tok('--chart-grid');
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(r.x, y);
+      ctx.lineTo(r.x + r.w, y);
+      ctx.stroke();
+      ctx.fillStyle = tok('--text-3');
+      const label = num(v);
+      ctx.fillText(label, r.x - 8 - ctx.measureText(label).width, y);
+    }
+    // Form: Säulen um die Null
+    const bw = Math.max(1, r.w / c.length - 1);
+    c.forEach((p, i) => {
+      const y = yBot(p.tsb);
+      ctx.fillStyle = alpha(tok(p.tsb >= 0 ? '--ok' : '--warn'), i === this.hover ? 0.95 : 0.6);
+      ctx.fillRect(xOf(i) - bw / 2, Math.min(y, zero), bw, Math.max(1, Math.abs(zero - y)));
+    });
+    ctx.strokeStyle = tok('--line');
+    ctx.beginPath();
+    ctx.moveTo(r.x, Math.round(zero) + 0.5);
+    ctx.lineTo(r.x + r.w, Math.round(zero) + 0.5);
+    ctx.stroke();
+    ctx.fillStyle = tok('--text-3');
+    ctx.fillText('0', r.x - 8 - ctx.measureText('0').width, zero);
+    // Fitness (Fläche + Linie) und Ermüdung (Linie)
+    const fit = tok('--info'),
+      tired = tok('--ch-hr');
+    const grad = ctx.createLinearGradient(0, top.y, 0, top.y + top.h);
+    grad.addColorStop(0, alpha(fit, 0.3));
+    grad.addColorStop(1, alpha(fit, 0.02));
+    ctx.beginPath();
+    ctx.moveTo(xOf(0), top.y + top.h);
+    c.forEach((p, i) => ctx.lineTo(xOf(i), yTop(p.ctl)));
+    ctx.lineTo(xOf(c.length - 1), top.y + top.h);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+    for (const [key, color, width] of /** @type {const} */ ([
+      ['atl', tired, 1.5],
+      ['ctl', fit, 2.25],
+    ])) {
+      ctx.beginPath();
+      c.forEach((p, i) => (i ? ctx.lineTo(xOf(i), yTop(p[key])) : ctx.moveTo(xOf(i), yTop(p[key]))));
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+    }
+    // x-Achse: Monatsanfänge (bei kurzer Reihe: Wochenanfänge)
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = tok('--text-3');
+    const weekly = c.length <= 45;
+    let lastEnd = -Infinity;
+    c.forEach((p, i) => {
+      const d = new Date(p.at);
+      if (weekly ? d.getDay() !== 1 : d.getDate() !== 1) return;
+      const label = weekly
+        ? d.toLocaleDateString('de-DE', {day: 'numeric', month: 'numeric'})
+        : d.toLocaleDateString('de-DE', {month: 'short'});
+      const tw = ctx.measureText(label).width,
+        lx = Math.max(r.x, Math.min(r.x + r.w - tw, xOf(i) - tw / 2));
+      if (lx < lastEnd + 10) return;
+      ctx.fillText(label, lx, f.h - 6);
+      lastEnd = lx + tw;
+    });
+    // gezeigter Tag
+    const i = this.hover;
+    if (i !== null && c[i]) {
+      const x = Math.round(xOf(i)) + 0.5;
+      ctx.strokeStyle = alpha(tok('--text-2'), 0.6);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, r.y);
+      ctx.lineTo(x, r.y + r.h);
+      ctx.stroke();
+      for (const [v, color] of /** @type {[number, string][]} */ ([
+        [c[i].ctl, fit],
+        [c[i].atl, tired],
+      ])) {
+        ctx.fillStyle = tok('--bg');
+        ctx.beginPath();
+        ctx.arc(xOf(i), yTop(v), 5, 0, 7);
+        ctx.fill();
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(xOf(i), yTop(v), 3.5, 0, 7);
+        ctx.fill();
+      }
+    }
+    const p = i !== null ? c[i] : null;
+    setText(
+      this.readout,
+      p
+        ? `${new Date(p.at).toLocaleDateString('de-DE', {weekday: 'short', day: 'numeric', month: 'short'})} · ` +
+            `Fitness ${num(p.ctl)} · Ermüdung ${num(p.atl)} · Form ${p.tsb > 0 ? '+' : ''}${num(p.tsb)}`
+        : '',
+    );
+  }
+}
+
+/**
  * Zugängliches Säulendiagramm aus DOM-Elementen (Trainingsvolumen je Woche/Monat). Jede Säule ist
  * fokussierbar und trägt ihren Wert als Text; Farbe ist nie der einzige Träger.
  * Klassen .vbars/.vbar-col/.vbar/.vbar-tip/.vbar-label (.bar ist der Fortschrittsbalken der 4.0-Oberfläche).

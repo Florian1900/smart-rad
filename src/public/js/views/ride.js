@@ -18,7 +18,7 @@ import {
   lastRide,
   rideFields,
 } from '../model.js';
-import {weekView, liveZones} from '../history-model.js';
+import {weekView, liveZones, fitnessView, formLine} from '../history-model.js';
 import {metric, coolbar, deviceRow, openCoolSheet} from './parts.js';
 
 /** @typedef {import('../../app.js').Ctx} Ctx */
@@ -171,12 +171,15 @@ function ready(root, ctx) {
   // Diese Woche: vier Zahlen und sieben Tagesbalken (heute im Akzent)
   const weekTiles = h('dl.week-tiles');
   const weekBars = h('div.week-bars', {attrs: {role: 'img'}});
+  // Fitness und Form (CTL/TSB) als eine Zeile unter den Balken
+  const weekForm = h('p.week-form');
   const week = h(
     'section.week',
     {attrs: {'aria-label': 'Diese Woche'}},
     h('h2.metric-label', null, 'Diese Woche'),
     weekTiles,
     weekBars,
+    weekForm,
   );
   let weekKey = '';
   const last = h('div.ready-last');
@@ -205,9 +208,22 @@ function ready(root, ctx) {
       if (topics.has('all') || topics.has('overview') || topics.has('workouts')) {
         const wv = weekView(st.overview?.items ?? null, ctx.now());
         show(week, Boolean(st.overview));
-        const key = JSON.stringify([wv.tiles, wv.days]);
+        const fl = formLine(fitnessView(st.overview?.items ?? [], ctx.now(), {days: 1}));
+        const key = JSON.stringify([wv.tiles, wv.days, fl]);
         if (key !== weekKey) {
           weekKey = key;
+          show(weekForm, fl !== null);
+          data(weekForm, 'tone', fl?.tone ?? null);
+          weekForm.title = fl?.title ?? '';
+          swap(
+            weekForm,
+            fl
+              ? [
+                  h('span', null, 'Fitness ', h('b.num', null, fl.fitness)),
+                  h('span', null, 'Form ', h('b.num', null, fl.form), h('em', null, fl.label)),
+                ]
+              : [],
+          );
           swap(
             weekTiles,
             wv.tiles.map(t =>

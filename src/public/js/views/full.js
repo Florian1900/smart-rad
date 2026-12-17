@@ -1,8 +1,9 @@
 // @ts-check
 // 4.0: Vollbild-Cockpit (#/full, ersetzt Race und TV von 3.x). Ein Cockpit, Anordnung nach Gerät und Ausrichtung
 // (CSS). Die Bedienleiste erscheint bei Tippen oder Taste und verschwindet nach 7 s; am Fire TV holt die
-// erste Taste nur die Leiste hervor, ohne etwas auszulösen.
-import {FIELDS, fieldValue, clockTime} from '../core.js';
+// erste Taste nur die Leiste hervor, ohne etwas auszulösen. Oben steht das wichtigste Problem (Aufnahmefehler,
+// fehlende Sensoren) – die Statuszeile der App ist im Vollbild ausgeblendet.
+import {FIELDS, fieldValue, clockTime, topIssue} from '../core.js';
 import {icon, prefs} from '../ui.js';
 import {h, text, data, show} from '../dom.js';
 import {powerView, hrView, valueView, sessionView} from '../model.js';
@@ -29,7 +30,34 @@ export function mount(main, ctx, _route) {
   const readyPill = h('span.pill', null, 'Bereit');
   const devices = deviceRow(ctx);
   const clock = h('span.full-clock.num');
-  const top = h('header.full-top', null, recPill, readyPill, devices.node, h('span.spacer'), clock);
+  const alertText = h('span.full-alert-text');
+  const alert = h('span.pill.full-alert', {attrs: {role: 'status'}}, icon('alert'), alertText);
+  // Echtes Vollbild braucht eine Geste: scheitert es beim Öffnen (Lesezeichen am TV) oder verlässt man es
+  // mit Esc, holt dieser Knopf es zurück.
+  const fsBtn = h(
+    'button.btn.icon-btn.full-fs',
+    {
+      type: 'button',
+      data: {k: 'fullscreen'},
+      attrs: {'aria-label': 'Bildschirm füllen', title: 'Bildschirm füllen'},
+      onclick: () => document.documentElement.requestFullscreen?.({navigationUI: 'hide'}).catch(() => {}),
+    },
+    icon('race'),
+  );
+  const top = h(
+    'header.full-top',
+    null,
+    recPill,
+    readyPill,
+    alert,
+    devices.node,
+    h('span.spacer'),
+    fsBtn,
+    clock,
+  );
+  const fsShow = () => show(fsBtn, Boolean(document.fullscreenEnabled) && !document.fullscreenElement);
+  document.addEventListener('fullscreenchange', fsShow);
+  fsShow();
   // Leistung
   const watts = h('span.power-value.num', null, '—');
   const pZone = h('span.zone-chip');
@@ -236,6 +264,13 @@ export function mount(main, ctx, _route) {
     show(readyPill, !s.recording);
     text(/** @type {Element} */ (recPill.lastChild), s.time);
     devices.render();
+    const issue = topIssue(ctx.issues());
+    show(alert, issue !== null);
+    if (issue) {
+      data(alert, 'tone', issue.tone);
+      text(alertText, issue.more ? `${issue.text} (+${issue.more})` : issue.text);
+      alert.title = issue.text;
+    }
     text(clock, clockTime(ctx.now()));
     const p = powerView(m, ctx.ftp());
     text(watts, p.text);
@@ -292,6 +327,7 @@ export function mount(main, ctx, _route) {
       off();
       clearTimeout(hideTimer);
       window.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('fullscreenchange', fsShow);
       trace.destroy();
     },
   };

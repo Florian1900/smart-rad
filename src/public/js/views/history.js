@@ -1,12 +1,12 @@
 // @ts-check
 // 4.0: Ansicht „Verlauf“ (#/history) und Weiche zur Einheit (#/history/<id>, siehe views/workout.js).
-//   Oben Zeitraum (7 T / 30 T / 90 T / 12 M, gespeichert) und Suche; Summen, Trainingsvolumen, Zeit in Zonen,
-//   Bestwerte und Leistungsprofil; darunter die Einheiten als fokussierbare Zeilen.
+//   Oben Zeitraum (7 T / 30 T / 90 T / 12 M, gespeichert) und Suche; Summen, Fitness & Form (CTL/ATL/TSB),
+//   Trainingsvolumen, Zeit in Zonen, Bestwerte und Leistungsprofil; darunter die Einheiten als fokussierbare Zeilen.
 // Daten: st.overview (session.refreshOverview, 365 Tage, Filter im Browser). Kein eigenes Abfragen im Takt.
 import {zoneTotals} from '../core.js';
-import {renderBars} from '../charts.js';
+import {renderBars, FitnessChart} from '../charts.js';
 import {icon, prefs} from '../ui.js';
-import {h, swap, text, rebuild} from '../dom.js';
+import {h, swap, text, rebuild, show} from '../dom.js';
 import {
   PERIODS,
   PERIOD_LABELS,
@@ -26,6 +26,8 @@ import {
   profileView,
   workoutRow,
   listEmpty,
+  fitnessView,
+  formState,
 } from '../history-model.js';
 import {mount as mountWorkout, section, zoneList, bestList, tile} from './workout.js';
 
@@ -124,6 +126,28 @@ function list(main, ctx, focusId) {
   const vol = section('Trainingsvolumen', {tools: metricSeg, cls: '.hist-volume'});
   const bars = h('div.hist-bars');
   vol.body.append(bars);
+  // Fitness und Form: über alle Einheiten der Übersicht; gezeigt werden mindestens 6 Wochen
+  const fitReadout = h('span.fit-readout.num');
+  const fit = section('Fitness & Form', {cls: '.hist-fitness'});
+  const fitFacts = h('dl.fit-facts');
+  const fitEmpty = h(
+    'p.hist-empty',
+    {attrs: {title: 'Der TSS braucht Leistung im Sekundentakt und eine FTP im Athletenprofil'}},
+    'Noch keine Einheiten mit TSS',
+  );
+  const fitHost = h('div.fit-chart');
+  const fitLegend = h(
+    'p.fit-legend',
+    {attrs: {'aria-hidden': 'true'}},
+    h('span', null, h('i.key', {style: {'--c': 'var(--info)'}}), 'Fitness'),
+    h('span', null, h('i.key', {style: {'--c': 'var(--ch-hr)'}}), 'Ermüdung'),
+    h('span', null, h('i.key.key-bar', {style: {'--c': 'var(--ok)'}}), 'Form'),
+    fitReadout,
+  );
+  fit.body.append(fitFacts, fitEmpty, fitLegend, fitHost);
+  /** @type {FitnessChart | null} */
+  let fitChart = null;
+  let fitKey = '';
   // Zonen, Bestwerte, Profil
   const zones = section('Leistungszonen', {cls: '.hist-zones'});
   const bests = section('Bestwerte', {cls: '.hist-best-sec'});
@@ -136,6 +160,7 @@ function list(main, ctx, focusId) {
   root.append(
     head,
     totals,
+    fit.node,
     h('div.hist-grid', null, vol.node, zones.node),
     h('div.hist-grid', null, bests.node, prof.node),
     units.node,
@@ -244,6 +269,49 @@ function list(main, ctx, focusId) {
     const tiles = loaded ? tot.tiles : tot.tiles.map(t => ({...t, value: '—', note: ''}));
     rebuild(totals, JSON.stringify(tiles), () => tiles.map(t => tile(t)));
 
+    // Fitness & Form
+    const fv = fitnessView(all, now, {days: Math.max(42, period)});
+    const fk = JSON.stringify([loaded, fv.ctl, fv.atl, fv.tsb, fv.series.length, fv.series.at(-1)?.at]);
+    if (fk !== fitKey) {
+      fitKey = fk;
+      show(fitEmpty, loaded && !fv.has);
+      show(fitLegend, fv.has);
+      show(fitHost, fv.has);
+      const fs = fv.tsb === null ? null : formState(fv.tsb);
+      const signed = (/** @type {number | null} */ v) => (v === null ? '—' : `${v > 0 ? '+' : ''}${v}`);
+      rebuild(fitFacts, JSON.stringify([loaded, fv.ctl, fv.atl, fv.tsb, fv.ramp]), () => [
+        tile({
+          key: 'ctl',
+          label: 'Fitness',
+          value: fv.ctl === null ? '—' : String(fv.ctl),
+          unit: '',
+          note: fv.ramp === null ? '' : `${signed(fv.ramp)} in 7 Tagen`,
+          title: 'CTL: Trainingsbelastung der letzten ~6 Wochen (TSS je Tag, geglättet über 42 Tage)',
+        }),
+        tile({
+          key: 'atl',
+          label: 'Ermüdung',
+          value: fv.atl === null ? '—' : String(fv.atl),
+          unit: '',
+          note: '',
+          title: 'ATL: Belastung der letzten Tage (geglättet über 7 Tage)',
+        }),
+        tile({
+          key: 'tsb',
+          label: 'Form',
+          value: signed(fv.tsb),
+          unit: '',
+          note: fs?.label ?? '',
+          tone: fs?.tone,
+          title: fs ? `TSB = Fitness − Ermüdung · ${fs.hint}` : '',
+        }),
+      ]);
+      if (fv.has) {
+        fitChart ??= new FitnessChart(fitHost, {readout: fitReadout});
+        fitChart.setData(fv.series);
+      }
+    }
+
     // Volumen (B4)
     const vv = volumeView(fl, {period, metric, now});
     const vKey = JSON.stringify([vv.bars.map(b => [b.start, b.text, b.title, b.current]), metric]);
@@ -338,6 +406,7 @@ function list(main, ctx, focusId) {
   return {
     unmount() {
       off();
+      fitChart?.destroy();
     },
   };
 }

@@ -1014,3 +1014,166 @@ export function liveZones(seconds) {
     .map(p => ({z: p.z, text: `Z${p.z} ${minutesLabel(s[p.z - 1])}`}));
   return {...strip, top};
 }
+
+// ---------- Fitness und Form ----------
+/** Zeitkonstanten der Belastungsmodelle (Tage): Fitness (chronisch) und Ermüdung (akut). */
+export const CTL_DAYS = 42;
+export const ATL_DAYS = 7;
+
+/**
+ * Einordnung der Form (TSB = Fitness − Ermüdung, Stand Tagesbeginn).
+ * @param {number} tsb
+ * @returns {{label: string, tone: 'ok' | 'info' | 'warn' | 'crit' | 'idle', hint: string}}
+ */
+export function formState(tsb) {
+  if (tsb > 25) return {label: 'Sehr frisch', tone: 'idle', hint: 'lange wenig Belastung – Fitness sinkt'};
+  if (tsb > 5) return {label: 'Frisch', tone: 'ok', hint: 'ausgeruht – gut für Tests und Wettkampf'};
+  if (tsb >= -10)
+    return {label: 'Ausgeglichen', tone: 'info', hint: 'Belastung und Erholung im Gleichgewicht'};
+  if (tsb >= -30) return {label: 'Aufbau', tone: 'ok', hint: 'produktive Belastung – Fitness steigt'};
+  return {label: 'Sehr belastet', tone: 'crit', hint: 'hohe Ermüdung – Erholung einplanen'};
+}
+
+/**
+ * Fitness (CTL, 42 Tage), Ermüdung (ATL, 7 Tage) und Form (TSB) aus dem TSS je Tag – exponentiell
+ * geglättet ab dem ersten Tag der Übersicht. Einheiten ohne TSS (ohne FTP, Altdaten) zählen nicht.
+ * @param {any[] | null | undefined} items Übersicht (bis 365 Tage)
+ * @param {number} now
+ * @param {{days?: number}} [opts] days: Länge der zurückgegebenen Reihe
+ */
+export function fitnessView(items, now, {days = 90} = {}) {
+  const list = (items ?? []).filter(w => fin(w?.started_at) && w.started_at <= now);
+  const withTss = list.filter(w => fin(w.analysis?.tss));
+  const today = new Date(now);
+  const dayStart = (/** @type {number} */ back) =>
+    new Date(today.getFullYear(), today.getMonth(), today.getDate() - back).getTime();
+  const first = withTss.reduce((m, w) => Math.min(m, w.started_at), Infinity);
+  if (!Number.isFinite(first))
+    return {has: false, series: [], ctl: null, atl: null, tsb: null, ramp: null, missing: list.length};
+  // Tage vom ersten Training bis heute (höchstens 365)
+  let span = 0;
+  while (span < 365 && dayStart(span) > first) span++;
+  const tssOf = new Map();
+  for (const w of withTss) {
+    const d = new Date(w.started_at);
+    const key = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    tssOf.set(key, (tssOf.get(key) ?? 0) + w.analysis.tss);
+  }
+  let ctl = 0,
+    atl = 0;
+  /** @type {{at: number, ctl: number, atl: number, tsb: number, tss: number}[]} */
+  const series = [];
+  for (let back = span; back >= 0; back--) {
+    const at = dayStart(back);
+    const tsb = ctl - atl; // Form am Morgen: aus dem Stand von gestern
+    const tss = tssOf.get(at) ?? 0;
+    ctl += (tss - ctl) / CTL_DAYS;
+    atl += (tss - atl) / ATL_DAYS;
+    series.push({at, ctl, atl, tsb, tss});
+  }
+  const last = series.at(-1),
+    weekAgo = series.at(-8);
+  return {
+    has: true,
+    series: series.slice(-days),
+    ctl: Math.round(/** @type {any} */ (last).ctl),
+    atl: Math.round(/** @type {any} */ (last).atl),
+    tsb: Math.round(/** @type {any} */ (last).tsb),
+    // Fitness-Zuwachs in 7 Tagen (Rampe); über ~8 pro Woche gilt als steil
+    ramp: weekAgo ? Math.round(/** @type {any} */ (last).ctl - weekAgo.ctl) : null,
+    missing: list.length - withTss.length,
+  };
+}
+
+// ---------- Effizienz und Ausdauer einer Einheit ----------
+/**
+ * Effizienz (EF = NP bzw. Ø W je Puls), Variabilität (VI = NP / Ø W) und Pw:HR-Entkopplung
+ * (Watt je Schlag in der zweiten Hälfte gegenüber der ersten; unter 5 % = gute Grundlagenausdauer).
+ * Entkopplung erst ab 20 min mit Leistung und Puls.
+ * @param {any[]} points nach Zeit sortiert
+ * @param {any} a analysis.stats
+ */
+export function enduranceView(points, a) {
+  a = a ?? {};
+  const np = fin(a.normalizedPower) ? a.normalizedPower : null,
+    avgP = fin(a.avgPower) && a.avgPower > 0 ? a.avgPower : null,
+    avgHr = fin(a.avgHeartRate) && a.avgHeartRate > 0 ? a.avgHeartRate : null;
+  const ef = avgHr && (np ?? avgP) ? /** @type {number} */ (np ?? avgP) / avgHr : null;
+  const vi = np && avgP ? np / avgP : null;
+  const both = (points ?? []).filter(
+    p => fin(p?.at) && fin(p.power) && p.power >= 0 && fin(p.heartRate) && p.heartRate > 0,
+  );
+  let decoupling = null;
+  if (both.length >= 2 && both.at(-1).at - both[0].at >= 20 * 60000) {
+    const mid = both[0].at + (both.at(-1).at - both[0].at) / 2;
+    const half = (/** @type {any[]} */ l) => {
+      const p = l.reduce((s, x) => s + x.power, 0),
+        h = l.reduce((s, x) => s + x.heartRate, 0);
+      return h > 0 ? p / h : null;
+    };
+    const r1 = half(both.filter(p => p.at < mid)),
+      r2 = half(both.filter(p => p.at >= mid));
+    if (r1 && r2) decoupling = ((r1 - r2) / r1) * 100;
+  }
+  return {
+    ef: ef === null ? null : Math.round(ef * 100) / 100,
+    vi: vi === null ? null : Math.round(vi * 100) / 100,
+    decoupling: decoupling === null ? null : Math.round(decoupling * 10) / 10,
+  };
+}
+
+/**
+ * Kacheln für EF, VI und Entkopplung (nur vorhandene Werte), passend zu metricTiles.
+ * @param {ReturnType<typeof enduranceView>} e
+ */
+export function enduranceTiles(e) {
+  /** @type {{key: string, label: string, value: string, unit: string, note: string, title: string, primary: boolean}[]} */
+  const out = [];
+  if (e.ef !== null)
+    out.push({
+      key: 'ef',
+      label: 'EF',
+      value: num(e.ef, 2),
+      unit: '',
+      note: '',
+      title: 'Effizienz: NP je Herzschlag (Ø Puls) – steigt mit der Grundlagenform',
+      primary: false,
+    });
+  if (e.vi !== null)
+    out.push({
+      key: 'vi',
+      label: 'VI',
+      value: num(e.vi, 2),
+      unit: '',
+      note: '',
+      title: 'Variabilität: NP / Ø Leistung – 1,00 = ganz gleichmäßig gefahren',
+      primary: false,
+    });
+  if (e.decoupling !== null)
+    out.push({
+      key: 'dec',
+      label: 'Entkopplung',
+      value: num(e.decoupling, 1),
+      unit: '%',
+      note: e.decoupling < 5 ? 'stabil' : 'Drift',
+      title: 'Pw:HR – Watt je Herzschlag, 2. gegen 1. Hälfte; unter 5 % = gute Grundlagenausdauer',
+      primary: false,
+    });
+  return out;
+}
+
+/**
+ * Eine Zeile für „Diese Woche“: Fitness und Form mit Einordnung, ohne TSS-Daten nichts.
+ * @param {ReturnType<typeof fitnessView>} fv
+ */
+export function formLine(fv) {
+  if (!fv.has || fv.ctl === null || fv.tsb === null) return null;
+  const fs = formState(fv.tsb);
+  return {
+    fitness: String(fv.ctl),
+    form: `${fv.tsb > 0 ? '+' : ''}${fv.tsb}`,
+    label: fs.label,
+    tone: fs.tone,
+    title: `Fitness (CTL) ${fv.ctl} · Ermüdung (ATL) ${fv.atl} · Form (TSB) ${fv.tsb} – ${fs.hint}`,
+  };
+}

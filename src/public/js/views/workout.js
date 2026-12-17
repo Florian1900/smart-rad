@@ -31,6 +31,8 @@ import {
   rangeText,
   effortZoom,
   powerCurve,
+  enduranceView,
+  enduranceTiles,
   NOTES_MAX,
   TITLE_MAX,
   notesCount,
@@ -132,13 +134,14 @@ export function bestList(rows, {onPick = null} = {}) {
 
 /**
  * Kennzahl: Beschriftung, große Zahl mit leiser Einheit, kurze Notiz; Erklärung nur als title.
- * @param {{key: string, label: string, value: string, unit: string, note: string, title?: string}} t
+ * @param {{key: string, label: string, value: string, unit: string, note: string, title?: string, tone?: string}} t
+ *   tone: Farbe der Notiz (ok, info, warn, crit) – z. B. die Einordnung der Form
  * @param {string} [cls]
  */
 export function tile(t, cls = '') {
   return h(
     `div.metric.hist-tile${cls}`,
-    {data: {key: t.key}, attrs: {title: t.title || null}},
+    {data: {key: t.key, tone: t.tone || null}, attrs: {title: t.title || null}},
     h('dt.metric-label', null, t.label),
     h(
       'dd.metric-line',
@@ -360,7 +363,7 @@ export function mount(main, ctx, id, {onDeleted} = {}) {
           ),
         ),
       );
-    parts.push(kpiSection(w, a, hd));
+    parts.push(kpiSection(w, a, hd, points));
     parts.push(curveSection(hd));
     parts.push(lapSection(analysis?.laps ?? [], hd));
     parts.push(h('div.wo-cols', null, ...zoneSections(a)));
@@ -373,9 +376,12 @@ export function mount(main, ctx, id, {onDeleted} = {}) {
     loadFan(w.id, fan, signal);
   }
 
-  /** @param {any} w @param {any} a @param {ReturnType<typeof detailHead>} hd */
-  function kpiSection(w, a, hd) {
-    const tiles = metricTiles(w, a, hd.end);
+  /** @param {any} w @param {any} a @param {ReturnType<typeof detailHead>} hd @param {any[]} points */
+  function kpiSection(w, a, hd, points) {
+    // Ausdauer-Kennzahlen (EF, VI, Entkopplung) gleich hinter Max und Kadenz
+    const base = metricTiles(w, a, hd.end);
+    const at = base.findIndex(t => t.key === 'wkg');
+    const tiles = [...base.slice(0, at), ...enduranceTiles(enduranceView(points, a)), ...base.slice(at)];
     return h(
       'section.wo-kpis',
       {attrs: {'aria-label': 'Kennzahlen'}},

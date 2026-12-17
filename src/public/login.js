@@ -19,7 +19,9 @@ function renderDots() {
     dots.replaceChildren(...Array.from({length: slots}, () => document.createElement('i')));
   }
   [...dots.children].forEach((d, i) => d.classList.toggle('on', i < n));
-  okButton.disabled = busy || n < 6;
+  // aria-disabled statt disabled: die Taste bleibt mit der Fernbedienung erreichbar (von „9“ nach unten);
+  // abgeschickt wird trotzdem erst ab 6 Ziffern (siehe submit).
+  okButton.setAttribute('aria-disabled', String(busy || n < 6));
 }
 
 /** @param {string} key Ziffer oder „del“ */
