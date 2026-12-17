@@ -583,3 +583,125 @@ test('Einheit: Titel prüfen wie beim Start, Notiz-Zähler, Export und Löschen'
   assert.match(d.body[0], /^„Grundlage“ vom .+ wird mit allen 3600 Messpunkten, Runden und der Notiz/);
   assert.match(d.body[1], /nicht rückgängig/);
 });
+
+test('Leistungskurve: Bestwert je Dauer bis zur Länge der Fahrt, fallend, mit Beschriftung', async () => {
+  const {powerCurve, curveLabel} = await import('../src/public/js/history-model.js');
+  const t0 = NOW - 3_600_000;
+  // 20 min: 10 s Sprint 600 W, sonst 5 min bei 300 W, Rest 150 W
+  const points = [];
+  for (let s = 0; s <= 1200; s++) {
+    const power = s >= 100 && s < 110 ? 600 : s >= 400 && s < 700 ? 300 : 150;
+    points.push({at: t0 + s * 1000, power});
+  }
+  const c = powerCurve(points);
+  assert.ok(c.length >= 10);
+  assert.equal(c[0].seconds, 1);
+  assert.equal(c.at(-1).seconds, 1200, 'nicht länger als die Fahrt');
+  for (let i = 1; i < c.length; i++)
+    assert.ok(c[i].watts <= c[i - 1].watts, 'Bestwerte fallen mit der Dauer');
+  assert.equal(c.find(x => x.seconds === 5).watts, 600);
+  assert.equal(c.find(x => x.seconds === 300).watts, 300);
+  assert.deepEqual([1, 45, 60, 90, 300, 3600, 5400].map(curveLabel), [
+    '1 s',
+    '45 s',
+    '1 min',
+    '1:30 min',
+    '5 min',
+    '1 h',
+    '1,5 h',
+  ]);
+  // alte ~5-s-Aufzeichnung: erst ab 1 min
+  assert.ok(powerCurve(points, {dense: false}).every(x => x.seconds >= 60));
+  assert.deepEqual(powerCurve([]), []);
+});
+
+test('Runden: Balken in der Zone des Rundenmittels', async () => {
+  const {lapView} = await import('../src/public/js/history-model.js');
+  const lap = (number, pct, start) => ({
+    number,
+    label: `Runde ${number}`,
+    started_at: start,
+    ended_at: start + 600_000,
+    metrics: {avgPower: pct * 2, avgPctFtp: pct},
+  });
+  const v = lapView(
+    [lap(1, 50, NOW), lap(2, 97, NOW + 600_000), lap(3, 130, NOW + 1_200_000)],
+    NOW + 1_800_000,
+  );
+  assert.deepEqual(
+    v.rows.map(r => r.zone),
+    [1, 4, 6],
+  );
+});
+
+test('Zonenglättung: gleitender Mittelwert über ein Zeitfenster', async () => {
+  const {windowMeans} = await import('../src/public/js/charts.js');
+  // abwechselnd 100/120 W im Sekundentakt → Fenster ±2 s um 3 s: 120+100+120+100+120 = 560 / 5
+  const pos = [0, 1, 2, 3, 4, 5, 6],
+    v = [100, 120, 100, 120, 100, 120, 100];
+  const m = windowMeans(
+    pos,
+    v,
+    v.map(() => 1),
+    2,
+  );
+  assert.equal(m[3], 112);
+  assert.equal(m[0], (100 + 120 + 100) / 3, 'am Rand nur vorhandene Werte');
+  // Spalten mit Summe und Anzahl
+  assert.deepEqual(windowMeans([0, 1], [300, 100], [3, 1], 5), [100, 100]);
+  assert.deepEqual(windowMeans([], [], [], 1), []);
+});
+
+test('Fahren: diese Woche – Montag bis Sonntag, Minuten je Tag, Summen', async () => {
+  const {weekView} = await import('../src/public/js/history-model.js');
+  // Mittwoch, 16. Dezember 2026, 18:00 Ortszeit
+  const now = new Date(2026, 11, 16, 18, 0).getTime();
+  const at = (/** @type {number} */ day, /** @type {number} */ hour) =>
+    new Date(2026, 11, day, hour).getTime();
+  const ride = (start, min, extra = {}) => ({
+    started_at: start,
+    ended_at: start + min * 60000,
+    analysis: {workKj: min * 10, tss: min, avgPower: 150, validPowerSeconds: min * 60},
+    ...extra,
+  });
+  const items = [
+    ride(at(13, 10), 90), // Sonntag der Vorwoche: zählt nicht
+    ride(at(14, 18), 60), // Montag
+    ride(at(16, 7), 30), // Mittwoch
+    ride(at(16, 12), 15), // Mittwoch, zweite Einheit
+  ];
+  const v = weekView(items, now);
+  assert.equal(v.count, 3);
+  assert.deepEqual(
+    v.days.map(d => d.minutes),
+    [60, 0, 45, 0, 0, 0, 0],
+  );
+  assert.deepEqual(
+    v.days.map(d => d.label),
+    ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'],
+  );
+  assert.equal(v.days[2].today, true);
+  assert.equal(v.days[3].future, true);
+  assert.equal(v.days[0].h, 100, 'höchster Tag (mindestens 1 h) = volle Höhe');
+  assert.equal(v.tiles.find(t => t.key === 'kj').value, '1050', 'de-DE gruppiert erst ab 5 Stellen');
+  assert.equal(v.tiles.find(t => t.key === 'tss').value, '105');
+  // leere Woche: keine NaN, Zeit 0 h
+  const e = weekView([], now);
+  assert.equal(e.count, 0);
+  assert.equal(e.tiles[0].value, '0');
+  assert.ok(e.days.every(d => d.h === 0));
+  // laufende Einheit zählt bis jetzt
+  const live = weekView([{started_at: now - 20 * 60000, ended_at: null, analysis: null}], now);
+  assert.equal(live.days[2].minutes, 20);
+});
+
+test('Fahren: Zonen live – Streifen und die größten Anteile', async () => {
+  const {liveZones} = await import('../src/public/js/history-model.js');
+  const z = liveZones([60, 1200, 0, 600, 30, 0, 0]);
+  assert.deepEqual(
+    z.top.map(t => t.text),
+    ['Z2 20 min', 'Z4 10 min', 'Z1 1 min'],
+  );
+  assert.equal(z.parts.length, 4);
+  assert.deepEqual(liveZones(null).top, []);
+});

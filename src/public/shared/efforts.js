@@ -5,7 +5,16 @@
 // Best mean power over windows fully covered by valid samples; a gap > maxGap seconds splits the data.
 // 1 Hz recordings (sample_interval_ms=1000) allow 5 s; legacy ~5 s recordings never get a 5 s value.
 export const EFFORT_SECONDS = [5, 60, 300, 1200];
-export function bestEfforts(points, {dense = true} = {}) {
+/** Dauern der Leistungskurve (Bestwert je Dauer, logarithmisch verteilt). */
+export const CURVE_SECONDS = [
+  1, 2, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900, 1200, 1800, 2700, 3600, 5400, 7200,
+  10800,
+];
+/**
+ * @param {any[]} points
+ * @param {{dense?: boolean, seconds?: number[]}} [opts] seconds: Dauern (Standard: EFFORT_SECONDS)
+ */
+export function bestEfforts(points, {dense = true, seconds: durations = EFFORT_SECONDS} = {}) {
   const maxGap = dense ? 3 : 12,
     runs = [];
   let run = [];
@@ -23,7 +32,7 @@ export function bestEfforts(points, {dense = true} = {}) {
     run.push(p);
   }
   flush();
-  return EFFORT_SECONDS.map(seconds => {
+  return durations.map(seconds => {
     if (!dense && seconds < 60)
       return {seconds, watts: null, startAt: null, endAt: null, reason: 'sparse-sampling'};
     let best = null;

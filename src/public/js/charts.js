@@ -71,6 +71,35 @@ export function nearest(points, t, key) {
 
 /** @typedef {[number, number]} Range Zeitbereich [von, bis] in ms */
 
+/**
+ * Gleitender Mittelwert über ±half (gleiche Einheit wie pos) – für ruhige Zonenfarben.
+ * @param {number[]} pos aufsteigend
+ * @param {number[]} sum Summe je Eintrag
+ * @param {number[]} cnt Anzahl je Eintrag
+ * @param {number} half halbe Fensterbreite
+ * @returns {number[]}
+ */
+export function windowMeans(pos, sum, cnt, half) {
+  const n = pos.length,
+    S = [0],
+    C = [0];
+  for (let i = 0; i < n; i++) {
+    S.push(S[i] + sum[i]);
+    C.push(C[i] + cnt[i]);
+  }
+  const out = [];
+  let lo = 0,
+    hi = 0;
+  for (let i = 0; i < n; i++) {
+    while (pos[lo] < pos[i] - half) lo++;
+    while (hi < n && pos[hi] <= pos[i] + half) hi++;
+    out.push((S[hi] - S[lo]) / Math.max(1, C[hi] - C[lo]));
+  }
+  return out;
+}
+/** Halbe Fensterbreite der Zonenglättung (30-s-Mittel wie auf Leistungsanzeigen). */
+const ZONE_SMOOTH_MS = 15000;
+
 export class ChartGroup {
   /**
    * @param {{onCursor?: ((t: number | null) => void) | null, onZoom?: ((view: Range | null) => void) | null,
@@ -400,9 +429,12 @@ export class TimeChart extends BaseChart {
    * @param {HTMLElement} host
    * @param {BaseChartOptions & {key: string, color: string, unit?: string, decimals?: number, gapMs?: number,
    *   floor?: number, minRange?: number, ceilAtLeast?: number | null, sticky?: boolean,
-   *   readout?: HTMLElement | null, live?: boolean, label?: string, area?: boolean, zoneBand?: boolean}} opts
+   *   readout?: HTMLElement | null, live?: boolean, label?: string, area?: boolean, zoneBand?: boolean,
+   *   zoneFill?: boolean, dash?: boolean}} opts
    *   area: Fläche unter der Kurve mit Verlauf (Kanalfarbe → transparent);
-   *   zoneBand: schmales Band in Zonenfarben am Boden statt der Zonen-Hintergrundstreifen (braucht setFtp).
+   *   zoneBand: schmales Band in Zonenfarben am Boden statt der Zonen-Hintergrundstreifen (braucht setFtp);
+   *   zoneFill: Fläche abschnittsweise in Zonenfarbe, Linie darüber neutral (braucht setFtp; ersetzt area/zoneBand);
+   *   dash: gestrichelte Linie (Raumtemperatur – unterscheidbar auch ohne Farbe).
    */
   constructor(host, opts) {
     super(host, opts);
@@ -428,6 +460,8 @@ export class TimeChart extends BaseChart {
     this.label = opts.label ?? '';
     this.area = opts.area ?? false;
     this.zoneBand = opts.zoneBand ?? false;
+    this.zoneFill = opts.zoneFill ?? false;
+    this.dash = opts.dash ?? false;
   }
   setData(points, {laps = null, highlights = null} = {}) {
     this.points = points;
@@ -487,7 +521,7 @@ export class TimeChart extends BaseChart {
     ctx.rect(r.x, r.y - 1, r.w, r.h + 2);
     ctx.clip();
     // Zone backdrop: quiet bands, FTP as the one labeled reference line.
-    if (this.ftp && !this.zoneBand) {
+    if (this.ftp && !this.zoneBand && !this.zoneFill) {
       const edges = [0, ...BOUNDS.map(x => x * this.ftp), Infinity];
       for (let z = 0; z < 7; z++) {
         const y0 = yOf(Math.min(ys.max, edges[z + 1])),
@@ -603,7 +637,25 @@ export class TimeChart extends BaseChart {
       }
       flushCol();
       if (seg.length) segments.push(seg);
-      if (this.area) {
+      const zf = this.zoneFill && this.ftp ? this.zoneFills(ctx, r) : null;
+      if (zf) {
+        // Jede Pixelspalte bis zur Kurve, Farbe aus dem 30-s-Mittel (kein Flackern an Zonengrenzen)
+        const bottom = r.y + r.h,
+          half = ZONE_SMOOTH_MS / Math.max(1e-9, (b - a) / r.w);
+        for (const s of segments) {
+          const m = windowMeans(
+            s.map(c => c.x),
+            s.map(c => c.sum),
+            s.map(c => c.n),
+            half,
+          );
+          s.forEach((c, j) => {
+            const y = yOf(c.sum / c.n);
+            ctx.fillStyle = zf[this.zoneIndex(m[j])];
+            ctx.fillRect(c.x, y, 1, bottom - y);
+          });
+        }
+      } else if (this.area) {
         ctx.fillStyle = this.areaFill(ctx, r, color);
         for (const s of segments) {
           ctx.beginPath();
@@ -614,15 +666,18 @@ export class TimeChart extends BaseChart {
           ctx.fill();
         }
       }
-      ctx.fillStyle = alpha(color, this.area ? 0.18 : 0.28);
-      for (const s of segments)
-        for (const c of s) {
-          const y0 = yOf(c.max),
-            y1 = yOf(c.min);
-          ctx.fillRect(c.x, y0, 1, Math.max(1, y1 - y0));
-        }
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.5;
+      if (!zf) {
+        ctx.fillStyle = alpha(color, this.area ? 0.18 : 0.28);
+        for (const s of segments)
+          for (const c of s) {
+            const y0 = yOf(c.max),
+              y1 = yOf(c.min);
+            ctx.fillRect(c.x, y0, 1, Math.max(1, y1 - y0));
+          }
+      }
+      ctx.strokeStyle = zf ? alpha(tok('--text'), 0.8) : color;
+      ctx.lineWidth = zf ? 1.25 : 1.5;
+      if (this.dash) ctx.setLineDash([6, 4]);
       ctx.lineJoin = 'round';
       for (const s of segments) {
         ctx.beginPath();
@@ -642,21 +697,48 @@ export class TimeChart extends BaseChart {
           seg = [];
           if (!Number.isFinite(v)) continue;
         }
-        seg.push([this.xOf(p.at, r), yOf(v)]);
+        seg.push([this.xOf(p.at, r), yOf(v), v, p.at]);
       }
       if (seg.length) segments.push(seg);
-      ctx.fillStyle = this.area ? this.areaFill(ctx, r, color) : alpha(color, 0.1);
-      for (const s of segments) {
-        if (s.length < 2) continue;
-        ctx.beginPath();
-        ctx.moveTo(s[0][0], r.y + r.h);
-        for (const [x, y] of s) ctx.lineTo(x, y);
-        ctx.lineTo(s.at(-1)[0], r.y + r.h);
-        ctx.closePath();
-        ctx.fill();
+      const zf = this.zoneFill && this.ftp ? this.zoneFills(ctx, r) : null;
+      if (zf) {
+        // Abschnitt zwischen zwei Punkten in der Zone des 30-s-Mittels am linken Punkt
+        const bottom = r.y + r.h;
+        for (const s of segments) {
+          const m = windowMeans(
+            s.map(q => q[3]),
+            s.map(q => q[2]),
+            s.map(() => 1),
+            ZONE_SMOOTH_MS,
+          );
+          for (let j = 1; j < s.length; j++) {
+            const [x0, y0] = s[j - 1],
+              [x1, y1] = s[j];
+            ctx.fillStyle = zf[this.zoneIndex(m[j - 1])];
+            ctx.beginPath();
+            ctx.moveTo(x0, bottom);
+            ctx.lineTo(x0, y0);
+            ctx.lineTo(x1, y1);
+            ctx.lineTo(x1, bottom);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+      } else {
+        ctx.fillStyle = this.area ? this.areaFill(ctx, r, color) : alpha(color, 0.1);
+        for (const s of segments) {
+          if (s.length < 2) continue;
+          ctx.beginPath();
+          ctx.moveTo(s[0][0], r.y + r.h);
+          for (const [x, y] of s) ctx.lineTo(x, y);
+          ctx.lineTo(s.at(-1)[0], r.y + r.h);
+          ctx.closePath();
+          ctx.fill();
+        }
       }
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = zf ? alpha(tok('--text'), 0.8) : color;
+      ctx.lineWidth = zf ? 1.5 : 2;
+      if (this.dash) ctx.setLineDash([6, 4]);
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
       for (const s of segments) {
@@ -671,7 +753,8 @@ export class TimeChart extends BaseChart {
         }
       }
     }
-    if (this.zoneBand && this.ftp) this.drawZoneBand(ctx, r, i0, i1);
+    ctx.setLineDash([]);
+    if (this.zoneBand && !this.zoneFill && this.ftp) this.drawZoneBand(ctx, r, i0, i1);
     ctx.restore();
     this.drawSelection(ctx, r);
     // Cursor with snapped value marker
@@ -694,6 +777,29 @@ export class TimeChart extends BaseChart {
     }
     this.drawXAxis(ctx, r);
     this.updateReadout(atCursor, last, lo, hi);
+  }
+  /** Zone (0–6) eines Leistungswerts zur gesetzten FTP. @param {number} v */
+  zoneIndex(v) {
+    const ftp = /** @type {number} */ (this.ftp);
+    let z = 0;
+    while (z < BOUNDS.length && v >= BOUNDS[z] * ftp) z++;
+    return z;
+  }
+  /** Senkrechte Verläufe je Zone (kräftig oben, blass unten); neu nur bei anderer Höhe. */
+  zoneFills(ctx, r) {
+    const key = `${r.y}|${r.h}`;
+    if (this.zoneFillCache?.key !== key)
+      this.zoneFillCache = {
+        key,
+        fills: Array.from({length: 7}, (_, z) => {
+          const c = tok(`--z${z + 1}`),
+            g = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
+          g.addColorStop(0, alpha(c, 0.85));
+          g.addColorStop(1, alpha(c, 0.22));
+          return g;
+        }),
+      };
+    return this.zoneFillCache.fills;
   }
   /** Senkrechter Verlauf für die Fläche unter der Kurve (Farbe aus dem CSS-Token). */
   areaFill(ctx, r, color) {
@@ -826,6 +932,188 @@ export class LaneChart extends BaseChart {
             : this.emptyText,
       );
     setAttr(this.canvas, 'aria-label', this.label);
+  }
+}
+
+/**
+ * Leistungskurve: Bestwert je Dauer auf logarithmischer Zeitachse, Fläche im Akzent, FTP gestrichelt.
+ * Zeigen mit Maus/Finger blendet Dauer und Watt ein (readout).
+ */
+export class PowerCurve extends BaseChart {
+  /**
+   * @param {HTMLElement} host
+   * @param {{height?: number, readout?: HTMLElement | null, ariaLabel?: string}} [opts]
+   */
+  constructor(host, {height = 170, readout = null, ariaLabel = 'Leistungskurve'} = {}) {
+    super(host, {height, pad: {l: 40, r: 12, t: 12, b: 24}, interactive: false, ariaLabel});
+    this.canvas.setAttribute('aria-label', ariaLabel);
+    this.canvas.classList.add('curve-canvas');
+    this.readout = readout;
+    /** @type {{seconds: number, watts: number, label: string}[]} */
+    this.curve = [];
+    /** @type {number | null} */
+    this.ftp = null;
+    /** @type {number | null} Index des gezeigten Punkts */
+    this.hover = null;
+    const pick = (/** @type {PointerEvent} */ e) => {
+      const f = this.geometry();
+      if (!f) return;
+      const x = e.clientX - this.canvas.getBoundingClientRect().left;
+      let best = null,
+        dist = Infinity;
+      this.curve.forEach((c, i) => {
+        const d = Math.abs(f.xOf(c.seconds) - x);
+        if (d < dist) {
+          dist = d;
+          best = i;
+        }
+      });
+      if (best !== this.hover) {
+        this.hover = best;
+        this.draw();
+      }
+    };
+    this.canvas.addEventListener('pointermove', pick);
+    this.canvas.addEventListener('pointerdown', pick);
+    this.canvas.addEventListener('pointerleave', () => {
+      this.hover = null;
+      this.draw();
+    });
+  }
+  /**
+   * @param {{seconds: number, watts: number, label: string}[]} curve
+   * @param {number | null} [ftp]
+   */
+  setData(curve, ftp = null) {
+    this.curve = curve;
+    this.ftp = Number.isFinite(ftp) && /** @type {number} */ (ftp) > 0 ? ftp : null;
+    this.hover = null;
+    this.draw();
+  }
+  /** Maßstab aus Daten und Fläche (ohne zu zeichnen). */
+  geometry() {
+    const c = this.curve,
+      w = this.cssW;
+    if (c.length < 2 || !w) return null;
+    const r = {
+      x: this.pad.l,
+      y: this.pad.t,
+      w: Math.max(10, w - this.pad.l - this.pad.r),
+      h: Math.max(10, this.cssH - this.pad.t - this.pad.b),
+    };
+    const l0 = Math.log(c[0].seconds),
+      l1 = Math.log(c.at(-1).seconds);
+    const top = c.reduce((m, p) => Math.max(m, p.watts), this.ftp ?? 0);
+    const ys = niceScale(0, top * 1.08, 4);
+    return {
+      r,
+      ys,
+      xOf: (/** @type {number} */ s) => r.x + ((Math.log(s) - l0) / Math.max(1e-9, l1 - l0)) * r.w,
+      yOf: (/** @type {number} */ v) => r.y + r.h - ((v - ys.min) / (ys.max - ys.min)) * r.h,
+    };
+  }
+  draw() {
+    const f = this.frame();
+    if (!f) return;
+    const g = this.geometry();
+    const {ctx} = f;
+    if (!g) {
+      setText(this.readout, '');
+      return;
+    }
+    const {r, ys, xOf, yOf} = g,
+      c = this.curve,
+      accent = tok('--ch-power');
+    ctx.font = this.font;
+    ctx.textBaseline = 'middle';
+    for (const v of ys.ticks) {
+      const y = Math.round(yOf(v)) + 0.5;
+      ctx.strokeStyle = tok('--chart-grid');
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(r.x, y);
+      ctx.lineTo(r.x + r.w, y);
+      ctx.stroke();
+      ctx.fillStyle = tok('--text-3');
+      const label = num(v);
+      ctx.fillText(label, r.x - 8 - ctx.measureText(label).width, y);
+    }
+    // x-Achse: wenige feste Marken
+    ctx.textBaseline = 'alphabetic';
+    let lastEnd = -Infinity;
+    for (const [s, label] of /** @type {[number, string][]} */ ([
+      [1, '1 s'],
+      [5, '5 s'],
+      [15, '15 s'],
+      [60, '1 min'],
+      [300, '5 min'],
+      [1200, '20 min'],
+      [3600, '1 h'],
+      [10800, '3 h'],
+    ])) {
+      if (s < c[0].seconds || s > c.at(-1).seconds) continue;
+      const x = xOf(s),
+        tw = ctx.measureText(label).width,
+        lx = Math.max(r.x, Math.min(r.x + r.w - tw, x - tw / 2));
+      if (lx < lastEnd + 8) continue;
+      ctx.fillStyle = tok('--text-3');
+      ctx.fillText(label, lx, f.h - 6);
+      lastEnd = lx + tw;
+    }
+    if (this.ftp && this.ftp < ys.max) {
+      const y = Math.round(yOf(this.ftp)) + 0.5;
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = tok('--text-3');
+      ctx.beginPath();
+      ctx.moveTo(r.x, y);
+      ctx.lineTo(r.x + r.w, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = tok('--text-2');
+      ctx.textBaseline = 'bottom';
+      const t = `FTP ${this.ftp}`;
+      ctx.fillText(t, r.x + r.w - ctx.measureText(t).width - 4, y - 3);
+    }
+    // Fläche und Linie
+    const grad = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
+    grad.addColorStop(0, alpha(accent, 0.35));
+    grad.addColorStop(1, alpha(accent, 0.02));
+    ctx.beginPath();
+    ctx.moveTo(xOf(c[0].seconds), r.y + r.h);
+    for (const p of c) ctx.lineTo(xOf(p.seconds), yOf(p.watts));
+    ctx.lineTo(xOf(c.at(-1).seconds), r.y + r.h);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.beginPath();
+    c.forEach((p, i) =>
+      i ? ctx.lineTo(xOf(p.seconds), yOf(p.watts)) : ctx.moveTo(xOf(p.seconds), yOf(p.watts)),
+    );
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    // gezeigter Punkt
+    const i = this.hover;
+    if (i !== null && c[i]) {
+      const x = xOf(c[i].seconds),
+        y = yOf(c[i].watts);
+      ctx.strokeStyle = alpha(tok('--text-2'), 0.6);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(Math.round(x) + 0.5, r.y);
+      ctx.lineTo(Math.round(x) + 0.5, r.y + r.h);
+      ctx.stroke();
+      ctx.fillStyle = tok('--bg');
+      ctx.beginPath();
+      ctx.arc(x, y, 6, 0, 7);
+      ctx.fill();
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.arc(x, y, 4, 0, 7);
+      ctx.fill();
+    }
+    setText(this.readout, i !== null && c[i] ? `${c[i].label} · ${num(c[i].watts)} W` : '');
   }
 }
 

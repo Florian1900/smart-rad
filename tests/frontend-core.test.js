@@ -411,6 +411,13 @@ test('3.4: coolbarView – angefordert vs. gesendet, Aufwärmen, Empfehlung, Tas
   assert.deepEqual([manual.stage, manual.show, manual.tone], ['—', [], 'idle']);
   assert.equal(coolbarView(null), null);
   assert.equal(coolbarView({mode: 'Manuell'}, false), null, 'ohne Lüfter keine Leiste');
+  // Grund nennt Kühlbedarf und nächste Stufe schon: Meta wiederholt sie nicht
+  const said = coolbarView({
+    mode: 'Automatik',
+    algorithm: 'smart',
+    smart: {...smart, reason: 'Kühlbedarf 47 % → Stufe II in 12 s'},
+  });
+  assert.equal(said.meta, 'Smart Auto');
 });
 
 test('3.4: Manifest ist gültiges JSON mit Start auf der Fahrt und lokalem Symbol', async () => {

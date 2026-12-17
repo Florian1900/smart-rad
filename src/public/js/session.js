@@ -197,9 +197,10 @@ export function createSession(store, {go, toast, api: http = api, confirm = conf
     const riding = area === 'ride' || area === 'full';
     if (due('workouts', st.active || riding ? 5000 : 20000)) refreshWorkouts();
     if (st.active && due('analysis', riding ? 5000 : 15000)) refreshAnalysis();
-    // Nur die Liste braucht die Übersicht im Takt; die Detailseite einer Einheit lädt ihre Daten selbst.
-    if (area === 'history' && !st.route?.param && due('overview', st.overviewError ? 10000 : 60000))
-      refreshOverview();
+    // Die Liste braucht die Übersicht im Takt; die Detailseite einer Einheit lädt ihre Daten selbst.
+    // Fahren (ohne laufende Aufnahme) zeigt „Diese Woche“ aus derselben Übersicht.
+    const wantsOverview = (area === 'history' && !st.route?.param) || (area === 'ride' && !st.active);
+    if (wantsOverview && due('overview', st.overviewError ? 10000 : 60000)) refreshOverview();
     if (area === 'settings' && due('activity', 10000)) refreshActivity();
   }
 

@@ -1342,6 +1342,74 @@
     display: flex;
     justify-content: center;
   }
+  /* Diese Woche: vier Zahlen, sieben Tagesbalken (heute im Akzent, kommende Tage blass) */
+  .week {
+    display: grid;
+    gap: var(--s3);
+    padding: var(--s4);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+  }
+  .week > h2 {
+    margin: 0;
+  }
+  .week-tiles {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--s3);
+    margin: 0;
+  }
+  .week-tiles dt {
+    color: var(--text-3);
+    font-size: 0.75rem;
+  }
+  .week-tiles dd {
+    margin: 0;
+    font-family: var(--font-num);
+    font-variant-numeric: tabular-nums;
+    font-size: 1.5rem;
+    font-weight: 600;
+    line-height: 1.15;
+  }
+  .week-bars {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: var(--s2);
+  }
+  .week-day {
+    display: grid;
+    gap: var(--s1);
+    justify-items: center;
+  }
+  .week-bar {
+    display: flex;
+    align-items: flex-end;
+    width: 100%;
+    height: 3rem;
+    border-radius: var(--r-sm);
+    background: var(--surface-2);
+    overflow: hidden;
+  }
+  .week-bar > span {
+    width: 100%;
+    height: var(--h, 0%);
+    background: var(--text-3);
+  }
+  .week-day[data-today='true'] .week-bar > span {
+    background: var(--accent);
+  }
+  .week-label {
+    color: var(--text-3);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+  .week-day[data-today='true'] .week-label {
+    color: var(--text);
+  }
+  .week-day[data-future='true'] .week-bar {
+    background: var(--surface-2);
+    opacity: 0.5;
+  }
 
   /* ---------- Fahren: Unterwegs ---------- */
   .ride-head {
@@ -1356,6 +1424,12 @@
   .ride-lap {
     color: var(--text-2);
     font-weight: 600;
+  }
+  .power-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s3);
   }
   .power-line {
     display: flex;
@@ -1398,6 +1472,34 @@
   .ride-fields .metric-line {
     font-size: 1.5rem;
   }
+  /* Zeit in Zonen während der Fahrt: Streifen in Zonenfarben, die größten Anteile mit Zonennummer */
+  .ride-zones {
+    display: grid;
+    gap: var(--s2);
+  }
+  .zone-strip {
+    display: flex;
+    height: 0.625rem;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--surface-2);
+  }
+  .zone-strip > span {
+    flex: 0 0 calc(var(--w, 0) * 1%);
+    background: var(--zc);
+  }
+  .zone-top {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s1) var(--s4);
+    font-family: var(--font-num);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+  .zone-top > span {
+    color: var(--zc);
+  }
   .ride-actions {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
@@ -1411,7 +1513,7 @@
       grid-template-areas:
         'head head'
         'power cool'
-        'vitals cool'
+        'vitals zones'
         'fields actions'
         'charts charts';
       column-gap: var(--s6);
@@ -1432,6 +1534,10 @@
       grid-area: cool;
       align-self: start;
     }
+    .ride[data-state='riding'] > .ride-zones {
+      grid-area: zones;
+      align-self: end;
+    }
     .ride[data-state='riding'] > .ride-actions {
       grid-area: actions;
       align-self: end;
@@ -1447,7 +1553,8 @@
       grid-template-areas:
         'room fan'
         'room start'
-        'devices last'
+        'week last'
+        'week devices'
         'links links';
       column-gap: var(--s6);
     }
@@ -1465,6 +1572,9 @@
     }
     .ride[data-state='ready'] > .ready-last {
       grid-area: last;
+    }
+    .ride[data-state='ready'] > .week {
+      grid-area: week;
     }
     .ride[data-state='ready'] > .ready-links {
       grid-area: links;
@@ -1818,49 +1928,59 @@
     }
   }
 
-  /* Bestwerte einer Einheit als Leistungskurve: Säulen in Leistungsfarbe, Werte immer sichtbar */
-  .wo-curve {
-    --vbar-c: var(--ch-power);
-    padding-top: var(--s5);
-  }
-  .wo-curve .vbars {
-    height: 8rem;
-    gap: var(--s3);
-  }
-  .wo-curve .vbar {
-    width: 100%;
-    min-height: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-  }
-  .wo-curve .vbar-col .vbar-tip {
-    opacity: 1;
-    left: 50%;
-    right: auto;
-    transform: translateX(-50%);
-    background: none;
-    font-family: var(--font-num);
-    font-size: 1rem;
-  }
-  .wo-curve .vbar-label {
-    font-size: 0.8125rem;
-    font-weight: 600;
-  }
-  .wo-wkg {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--s3);
-    text-align: center;
-  }
-  .wo-wkg dt {
-    color: var(--text-3);
-    font-size: 0.75rem;
-  }
-  .wo-wkg dd {
+  /* Leistungskurve einer Einheit (Canvas, log. Zeitachse) und die vier Eckwerte als Knöpfe */
+  .wo-curve-head {
+    min-height: 1.25rem;
+    margin: 0 0 var(--s1);
     color: var(--text-2);
     font-size: 0.875rem;
+    text-align: right;
+  }
+  .wo-curve {
+    margin-bottom: var(--s4);
+  }
+  .wo-best-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--s2);
+  }
+  .wo-best {
+    display: grid;
+    gap: 0.125rem;
+    justify-items: start;
+    min-height: var(--tap);
+    padding: var(--s2) var(--s3);
+    border: 0;
+    border-radius: var(--r-sm);
+    background: var(--surface-2);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+  }
+  .wo-best:hover:not(:disabled) {
+    background: var(--raised);
+  }
+  .wo-best:disabled {
+    cursor: default;
+    opacity: 0.55;
+  }
+  .wo-best-label {
+    color: var(--text-3);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+  .wo-best-value {
+    font-size: 1.375rem;
+    line-height: 1.1;
+  }
+  .wo-best-wkg {
+    min-height: 1em;
+    color: var(--text-2);
+    font-size: 0.75rem;
+  }
+  /* Rundenbalken in der Zone des Rundenmittels */
+  .wo-l-bar[data-z] > span {
+    background: var(--zc);
   }
 
   /* Zeit in Zonen */

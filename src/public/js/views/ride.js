@@ -1,7 +1,8 @@
 // @ts-check
 // 4.0: Ansicht „Fahren“ (#/). Passt sich dem Zustand an:
-//   Bereit    – Raumklima, ein Satz zur Kühlung, Geräte-Ampel, großer Startknopf, letzte Einheit
-//   Unterwegs – Watt riesig mit Zone, Puls, Kadenz, Zeit und Runde, Kühlleiste, Runde/Stopp, Verlaufskurven
+//   Bereit    – Raumklima, Kühlung, Geräte-Ampel, großer Startknopf, diese Woche, letzte Einheit
+//   Unterwegs – Watt riesig mit Zone, Puls, Kadenz, Zeit und Runde, Zonen live, Kühlleiste, Runde/Stopp,
+//               Verlaufskurven (auf Tablet und PC offen)
 import {FIELDS, fieldValue, isLive, num} from '../core.js';
 import {ChartGroup, TimeChart} from '../charts.js';
 import {icon, prefs} from '../ui.js';
@@ -17,6 +18,7 @@ import {
   lastRide,
   rideFields,
 } from '../model.js';
+import {weekView, liveZones} from '../history-model.js';
 import {metric, coolbar, deviceRow, openCoolSheet} from './parts.js';
 
 /** @typedef {import('../../app.js').Ctx} Ctx */
@@ -27,10 +29,11 @@ const CHANNELS = [
     label: 'Leistung',
     unit: 'W',
     color: '--ch-power',
-    height: 150,
+    height: 170,
     minRange: 100,
     floor: 0,
     ceilAtLeast: 150,
+    zoneFill: true,
   },
   {key: 'heartRate', label: 'Puls', unit: 'bpm', color: '--ch-hr', height: 110, minRange: 30},
   {
@@ -43,7 +46,16 @@ const CHANNELS = [
     floor: 0,
     ceilAtLeast: 100,
   },
-  {key: 'temperature', label: 'Raum', unit: '°C', color: '--ch-temp', height: 90, minRange: 2, decimals: 1},
+  {
+    key: 'temperature',
+    label: 'Raum',
+    unit: '°C',
+    color: '--ch-temp',
+    height: 80,
+    minRange: 2,
+    decimals: 1,
+    dash: true,
+  },
 ];
 const WINDOWS = [1, 5, 15];
 const CHART_MS = 2000;
@@ -80,7 +92,7 @@ export function mount(main, ctx, _route) {
     part?.render(topics);
   }
   const off = ctx.store.on(
-    ['live', 'state', 'tick', 'workouts', 'analysis', 'athlete', 'busy', 'buffer'],
+    ['live', 'state', 'tick', 'workouts', 'analysis', 'athlete', 'busy', 'buffer', 'overview'],
     render,
   );
   render(new Set(['all']));
@@ -156,6 +168,17 @@ function ready(root, ctx) {
     ),
   );
   const titleShown = /** @type {HTMLElement} */ (form.querySelector('[data-title]'));
+  // Diese Woche: vier Zahlen und sieben Tagesbalken (heute im Akzent)
+  const weekTiles = h('dl.week-tiles');
+  const weekBars = h('div.week-bars', {attrs: {role: 'img'}});
+  const week = h(
+    'section.week',
+    {attrs: {'aria-label': 'Diese Woche'}},
+    h('h2.metric-label', null, 'Diese Woche'),
+    weekTiles,
+    weekBars,
+  );
+  let weekKey = '';
   const last = h('div.ready-last');
   const full = h(
     'a.btn.ghost',
@@ -163,7 +186,7 @@ function ready(root, ctx) {
     icon('race'),
     h('span', null, 'Vollbild'),
   );
-  root.append(room, fan, devices.node, form, last, h('div.ready-links', null, full));
+  root.append(room, fan, devices.node, form, week, last, h('div.ready-links', null, full));
 
   return {
     render(/** @type {Set<string>} */ topics) {
@@ -179,6 +202,40 @@ function ready(root, ctx) {
       devices.render();
       text(titleShown, title.value.trim() || 'Indoor Cycling');
       /** @type {HTMLButtonElement} */ (startBtn).disabled = ctx.session.busy;
+      if (topics.has('all') || topics.has('overview') || topics.has('workouts')) {
+        const wv = weekView(st.overview?.items ?? null, ctx.now());
+        show(week, Boolean(st.overview));
+        const key = JSON.stringify([wv.tiles, wv.days]);
+        if (key !== weekKey) {
+          weekKey = key;
+          swap(
+            weekTiles,
+            wv.tiles.map(t =>
+              h(
+                'div',
+                {data: {k: t.key}},
+                h('dt', null, t.label),
+                h('dd.num', null, t.value, t.unit ? h('small.unit', null, t.unit) : null),
+              ),
+            ),
+          );
+          weekBars.setAttribute('aria-label', wv.days.map(d => d.title).join(', '));
+          swap(
+            weekBars,
+            wv.days.map(d =>
+              h(
+                'span.week-day',
+                {
+                  data: {today: d.today ? 'true' : null, future: d.future ? 'true' : null},
+                  attrs: {title: d.title},
+                },
+                h('span.week-bar', null, h('span', {style: {'--h': `${d.h}%`}})),
+                h('span.week-label', null, d.label),
+              ),
+            ),
+          );
+        }
+      }
       if (topics.has('all') || topics.has('workouts')) {
         const l = lastRide(st.latest, ctx.now());
         swap(
@@ -221,7 +278,8 @@ function riding(root, ctx) {
     {href: '#/full', data: {k: 'full'}, attrs: {'aria-label': 'Vollbild', title: 'Vollbild (F)'}},
     icon('race'),
   );
-  const head = h('header.ride-head', null, recPill, lapBox, h('span.spacer'), fullBtn);
+  // Kopf nur während der Aufnahme; der Vollbild-Knopf steht neben „Leistung“ (keine Leerzeile ohne Aufnahme)
+  const head = h('header.ride-head', null, recPill, lapBox);
   // Leistung
   const watts = h('span.power-value.num', null, '—');
   const zone = h('span.zone-chip');
@@ -231,7 +289,7 @@ function riding(root, ctx) {
   const power = h(
     'section.ride-power',
     {attrs: {'aria-label': 'Leistung'}},
-    h('span.metric-label', null, 'Leistung'),
+    h('div.power-head', null, h('span.metric-label', null, 'Leistung'), fullBtn),
     h('p.power-line', null, watts, h('small.unit', null, 'W')),
     h('p.power-sub', null, zone, pct),
     ruler,
@@ -249,6 +307,17 @@ function riding(root, ctx) {
     {attrs: {'aria-label': 'Einheit'}},
     fields.map(f => f.m.node),
   );
+  // Zeit in Zonen (während der Aufnahme, aus der Analyse alle 5 s)
+  const zoneStripEl = h('span.zone-strip', {attrs: {role: 'img'}});
+  const zoneTop = h('span.zone-top');
+  const zones = h(
+    'section.ride-zones',
+    {attrs: {'aria-label': 'Zeit in Zonen'}},
+    h('span.metric-label', null, 'Zonen'),
+    zoneStripEl,
+    zoneTop,
+  );
+  let zonesKey = '';
   // Kühlleiste
   const cool = coolbar(ctx);
   // Aktionen
@@ -282,13 +351,14 @@ function riding(root, ctx) {
   const details = /** @type {HTMLDetailsElement} */ (
     h(
       'details.more.ride-charts',
-      {open: prefs.get('srad.chartsOpen', false)},
+      // Tablet und PC: offen (Platz genug); Handy und Fernseher: zu, bis der Nutzer sie öffnet
+      {open: prefs.get('srad.chartsOpen', ctx.device === 'desktop' || ctx.device === 'tablet')},
       h('summary', {data: {k: 'charts'}}, icon('chevron'), h('span', null, 'Verlauf')),
       winSeg,
       chartHost,
     )
   );
-  root.append(head, power, vitals, fieldRow, cool.node, actions, details);
+  root.append(head, power, vitals, fieldRow, zones, cool.node, actions, details);
 
   /** @type {ChartGroup | null} */
   let group = null;
@@ -350,6 +420,8 @@ function riding(root, ctx) {
             floor: ch.floor,
             ceilAtLeast: ch.ceilAtLeast,
             decimals: ch.decimals ?? 0,
+            zoneFill: ch.zoneFill ?? false,
+            dash: ch.dash ?? false,
             gapMs: 5000,
             readout,
             live: true,
@@ -391,8 +463,7 @@ function riding(root, ctx) {
       const m = ctx.measurements();
       const lc = ctx.liveCtx();
       const s = sessionView({active: st.active, analysis: st.analysis, now: ctx.now()});
-      show(recPill, s.recording);
-      show(lapBox, s.recording);
+      show(head, s.recording);
       text(/** @type {Element} */ (recPill.lastChild), s.time);
       text(lapNum, String(s.lap));
       text(lapTime, s.lapTime);
@@ -411,6 +482,21 @@ function riding(root, ctx) {
       cad.set(valueView(m, 'cadence'));
       speed.set(valueView(m, 'speed', 1));
       for (const f of fields) f.m.set(fieldValue(f.key, lc));
+      const zv = liveZones(s.recording ? st.analysis?.stats?.zoneSeconds : null);
+      show(zones, zv.parts.length > 0);
+      const zk = JSON.stringify(zv.parts) + zv.top.map(t => t.text).join();
+      if (zk !== zonesKey) {
+        zonesKey = zk;
+        zoneStripEl.setAttribute('aria-label', zv.label);
+        swap(
+          zoneStripEl,
+          zv.parts.map(p => h('span', {data: {z: String(p.z)}, style: {'--w': String(p.w)}})),
+        );
+        swap(
+          zoneTop,
+          zv.top.map(t => h('span', {data: {z: String(t.z)}}, t.text)),
+        );
+      }
       cool.render();
       const busy = ctx.session.busy;
       show(lapBtn, s.recording);

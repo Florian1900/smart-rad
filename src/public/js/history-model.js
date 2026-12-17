@@ -19,6 +19,8 @@ import {
   rideDuration,
   bestOf,
   effortLabel,
+  CURVE_SECONDS,
+  bestEfforts,
   lapRows,
   extent,
   fanSegments,
@@ -600,6 +602,8 @@ export function lapView(laps, end) {
       duration: duration(r.durationMs),
       power: val(m.avgPower),
       bar: maxLap && fin(m.avgPower) ? Math.round((m.avgPower / maxLap) * 1000) / 10 : 0,
+      // Zone des Rundenmittels (Farbe des Balkens), aus % FTP
+      zone: fin(m.avgPctFtp) ? zoneOf(m.avgPctFtp, 100) : null,
       delta: d === null ? '—' : `${d > 0 ? '+' : d < 0 ? '−' : '±'}${num(Math.abs(d))}`,
       np: fin(m.normalizedPower) ? `${num(m.normalizedPower)}${shaky ? ' *' : ''}` : '—',
       pctFtp: val(m.avgPctFtp),
@@ -911,4 +915,98 @@ export function deleteDialog(w, pointCount) {
       'Das lässt sich nicht rückgängig machen. Exportiere vorher bei Bedarf die CSV-Datei.',
     ],
   };
+}
+
+/**
+ * Beschriftung einer Dauer auf der Leistungskurve: „5 s“, „1 min“, „1:30 min“, „1 h“, „1,5 h“.
+ * @param {number} s Sekunden
+ */
+export function curveLabel(s) {
+  if (s < 60) return `${s} s`;
+  if (s < 3600)
+    return s % 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} min` : `${s / 60} min`;
+  return `${num(s / 3600, s % 3600 ? 1 : 0)} h`;
+}
+
+/**
+ * Leistungskurve einer Einheit: Bestwert je Dauer (CURVE_SECONDS) bis zur Länge der Fahrt.
+ * Bei alten ~5-s-Aufzeichnungen erst ab 1 min (wie die Bestwerte).
+ * @param {any[]} points nach Zeit sortiert
+ * @param {{dense?: boolean}} [opts]
+ * @returns {{seconds: number, watts: number, startAt: number, endAt: number, label: string}[]}
+ */
+export function powerCurve(points, {dense = true} = {}) {
+  const valid = (points ?? []).filter(p => Number.isFinite(p?.at));
+  if (valid.length < 2) return [];
+  const span = (valid.at(-1).at - valid[0].at) / 1000;
+  const seconds = CURVE_SECONDS.filter(s => s <= span && (dense || s >= 60));
+  return bestEfforts(valid, {dense, seconds})
+    .filter(e => e.watts !== null)
+    .map(e => ({
+      seconds: e.seconds,
+      watts: /** @type {number} */ (e.watts),
+      startAt: /** @type {number} */ (e.startAt),
+      endAt: /** @type {number} */ (e.endAt),
+      label: curveLabel(e.seconds),
+    }));
+}
+
+// ---------- Fahren: diese Woche, Zonen live ----------
+const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+
+/**
+ * „Diese Woche“ (Montag bis Sonntag, Ortszeit) für die Seite Fahren: Summen und Minuten je Tag.
+ * @param {any[] | null | undefined} items Übersicht (/api/training/overview)
+ * @param {number} now
+ */
+export function weekView(items, now) {
+  const d = new Date(now);
+  const dow = (d.getDay() + 6) % 7;
+  const dayStart = (/** @type {number} */ i) =>
+    new Date(d.getFullYear(), d.getMonth(), d.getDate() - dow + i).getTime();
+  const start = dayStart(0);
+  const list = (items ?? []).filter(w => fin(w?.started_at) && w.started_at >= start && w.started_at <= now);
+  const minutes = WEEKDAYS.map((_, i) => {
+    const a = dayStart(i),
+      b = dayStart(i + 1);
+    const ms = list
+      .filter(w => w.started_at >= a && w.started_at < b)
+      .reduce((s, w) => s + rideDuration(w, now), 0);
+    return Math.round(ms / 60000);
+  });
+  const top = Math.max(60, ...minutes);
+  const t = periodTotals(list, now);
+  const time = timeParts(t.durationMs);
+  return {
+    count: t.count,
+    tiles: [
+      {key: 'time', label: 'Zeit', value: t.count ? time.value : '0', unit: t.count ? time.unit : 'h'},
+      {key: 'count', label: 'Einheiten', value: String(t.count), unit: ''},
+      {key: 'kj', label: 'Arbeit', value: num(t.kj), unit: 'kJ'},
+      {key: 'tss', label: 'TSS', value: t.tss === null ? '—' : num(t.tss), unit: ''},
+    ],
+    days: WEEKDAYS.map((label, i) => ({
+      label,
+      minutes: minutes[i],
+      h: Math.round((minutes[i] / top) * 1000) / 10,
+      today: i === dow,
+      future: i > dow,
+      title: `${label}: ${minutes[i] ? `${minutes[i]} min` : 'kein Training'}`,
+    })),
+  };
+}
+
+/**
+ * Zeit in Leistungszonen während der Fahrt: Streifen und die zwei größten Anteile in Worten.
+ * @param {unknown} seconds analysis.stats.zoneSeconds
+ */
+export function liveZones(seconds) {
+  const strip = zoneStrip(seconds);
+  const s = Array.isArray(seconds) ? seconds : [];
+  const top = strip.parts
+    .slice()
+    .sort((a, b) => b.w - a.w)
+    .slice(0, 3)
+    .map(p => ({z: p.z, text: `Z${p.z} ${minutesLabel(s[p.z - 1])}`}));
+  return {...strip, top};
 }

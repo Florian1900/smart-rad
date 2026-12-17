@@ -338,3 +338,19 @@ test('Verlauf: Ladefehler der Übersicht wird sichtbar, Detailseite lädt die Ü
   session.schedule();
   assert.equal(api.open('/api/training/overview?days=365'), 0);
 });
+
+test('Fahren: „Diese Woche“ lädt die Übersicht nur ohne laufende Aufnahme', async t => {
+  const {st, api, session} = await booted(t);
+  st.route = {area: 'ride', param: null};
+  st.active = null;
+  session.schedule();
+  assert.equal(api.open('/api/training/overview?days=365'), 1);
+  api.answer('/api/training/overview?days=365', {items: []});
+  await flush();
+  assert.deepEqual(st.overview.items, []);
+  // Während der Aufnahme: keine Übersicht im Takt (Leistung zählt)
+  st.active = {id: 7, started_at: Date.now(), laps: []};
+  t.mock.timers.setTime(Date.now() + 120_000);
+  session.schedule();
+  assert.equal(api.open('/api/training/overview?days=365'), 0);
+});

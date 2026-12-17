@@ -2,7 +2,7 @@
 // SMART RAD UI core: formatting, zones, live field model, aggregation.
 // DOM-free on purpose: imported by the browser and by the Node test suite.
 import {BOUNDS, HR_BOUNDS, powerZone, hrZone} from '../shared/zones.js';
-import {EFFORT_SECONDS, bestEfforts} from '../shared/efforts.js';
+import {EFFORT_SECONDS, CURVE_SECONDS, bestEfforts} from '../shared/efforts.js';
 import {buildSettings, defaultLevelLabels, roman} from '../shared/settings.js';
 
 const DEFAULT_RULE = buildSettings(defaultLevelLabels(3));
@@ -408,7 +408,7 @@ export const worstLevel = issues =>
         : 'ok';
 
 // ---------- Best efforts (gemeinsam mit dem Server: ../shared/efforts.js) ----------
-export {EFFORT_SECONDS, bestEfforts};
+export {EFFORT_SECONDS, CURVE_SECONDS, bestEfforts};
 export const effortLabel = s => (s < 60 ? `${s} s` : `${s / 60} min`);
 
 // ---------- Timelines for categorical lanes ----------
@@ -778,8 +778,11 @@ export function coolbarView(c, fanPresent = true) {
   const pct = smart && typeof s.demand === 'number' ? Math.max(0, Math.min(100, Math.round(s.demand))) : null;
   const meta = [];
   if (running) meta.push(smart ? 'Smart Auto' : 'Automatik (Klassisch)');
-  if (smart && pct !== null) meta.push(`Kühlbedarf ${pct} %`);
-  if (smart && s.next) meta.push(`→ ${shortLevel(s.next.level) || s.next.level} in ${s.next.inSeconds} s`);
+  // Der Grund vom Server nennt Kühlbedarf und nächste Stufe meist schon – dann nicht wiederholen.
+  const said = String(s?.reason ?? '');
+  if (smart && pct !== null && !said.includes('Kühlbedarf')) meta.push(`Kühlbedarf ${pct} %`);
+  if (smart && s.next && !said.includes('→'))
+    meta.push(`→ ${shortLevel(s.next.level) || s.next.level} in ${s.next.inSeconds} s`);
   if (s?.comfort) meta.push(`Komfort: ${s.comfort.label}`);
   if (boostLeft > 0) meta.push(`Boost ${boostLeft} s`);
   const warming = Boolean(smart && running && s.warmupLeftSeconds > 0);

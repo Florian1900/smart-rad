@@ -6,8 +6,8 @@
 // Gerechnet wird in ../history-model.js; hier wird nur gezeichnet und gesendet. Geladen wird einmal beim
 // Öffnen (AbortController), danach nur gezielt: Aktualisieren-Knopf, Ende der laufenden Einheit, nach dem Speichern.
 // Außerdem: Bausteine, die auch die Liste (views/history.js) nutzt (Abschnitt, Zonen- und Bestwert-Liste).
-import {bestEfforts, levelName, fanSegments, fanEvalView, num} from '../core.js';
-import {ChartGroup, TimeChart, LaneChart, renderBars, tok, nearest} from '../charts.js';
+import {bestEfforts, levelName, fanSegments, fanEvalView} from '../core.js';
+import {ChartGroup, TimeChart, LaneChart, PowerCurve, tok, nearest} from '../charts.js';
 import {api, confirmDialog, feedback, icon} from '../ui.js';
 import {h, swap, text, data, show} from '../dom.js';
 import {
@@ -30,6 +30,7 @@ import {
   timeToScrub,
   rangeText,
   effortZoom,
+  powerCurve,
   NOTES_MAX,
   TITLE_MAX,
   notesCount,
@@ -159,7 +160,7 @@ const CHANNELS = [
     height: 240,
     minRange: 100,
     floor: 0,
-    area: true,
+    zoneFill: true,
   },
   {key: 'heartRate', label: 'Puls', unit: 'bpm', color: '--ch-hr', height: 150, minRange: 30},
   {key: 'cadence', label: 'Kadenz', unit: 'rpm', color: '--ch-cad', height: 110, minRange: 40, floor: 0},
@@ -171,6 +172,7 @@ const CHANNELS = [
     height: 72,
     minRange: 2,
     decimals: 1,
+    dash: true,
   },
 ];
 const LANE_H = 22;
@@ -223,6 +225,8 @@ export function mount(main, ctx, id, {onDeleted} = {}) {
   let group = null;
   /** @type {TimeChart | null} */
   let powerChart = null;
+  /** @type {PowerCurve | null} */
+  let curveChart = null;
   /** @type {ReturnType<typeof replayLanes>} */
   let lanes = [];
   /** Elemente, die beim Cursor/Zoom aktualisiert werden. */
@@ -314,6 +318,8 @@ export function mount(main, ctx, id, {onDeleted} = {}) {
   function destroyCharts() {
     group?.destroy();
     group = null;
+    curveChart?.destroy();
+    curveChart = null;
     powerChart = null;
     lanes = [];
     swap(ui.stack);
@@ -496,14 +502,14 @@ export function mount(main, ctx, id, {onDeleted} = {}) {
             floor: ch.floor,
             decimals: ch.decimals ?? 0,
             readout: b.readout,
-            area: ch.area ?? false,
-            zoneBand: ch.key === 'power',
+            zoneFill: ch.zoneFill ?? false,
+            dash: ch.dash ?? false,
           }),
         )
       );
       c.setData(points, {laps: ch.key === 'temperature' ? [] : laps});
       if (ch.key === 'power') {
-        // Zonen als Band am Boden der Fläche (Farben --z1..--z7), FTP als Bezugslinie
+        // Fläche in Zonenfarben (--z1..--z7), FTP als Bezugslinie
         c.setFtp(a.ftp);
         powerChart = c;
       }
@@ -693,7 +699,11 @@ export function mount(main, ctx, id, {onDeleted} = {}) {
         h('span.wo-l-lab', null, r.label),
         h('span.wo-l-dur.num', null, r.duration),
         h('span.wo-l-pow.num', null, r.power, r.power === '—' ? null : h('small.unit', null, 'W')),
-        h('span.wo-l-bar.bar', {attrs: {'aria-hidden': 'true'}}, h('span', {style: {'--w': `${r.bar}%`}})),
+        h(
+          'span.wo-l-bar.bar',
+          {attrs: {'aria-hidden': 'true'}, data: {z: r.zone ? String(r.zone) : null}},
+          h('span', {style: {'--w': `${r.bar}%`}}),
+        ),
         h('span.wo-l-dlt.num', null, r.delta),
         h('span.wo-l-np.num', null, r.np),
         h('span.wo-l-ftp.num', null, r.pctFtp),
@@ -727,37 +737,49 @@ export function mount(main, ctx, id, {onDeleted} = {}) {
 
   /** @param {any[]} points @param {ReturnType<typeof detailHead>} hd @param {any} a */
   function bestSection(points, hd, a) {
-    const sec = section('Bestwerte', {meta: 'Leistungskurve', cls: '.wo-bests'});
+    const readout = h('span.wo-curve-readout.num');
+    const sec = section('Leistungskurve', {cls: '.wo-bests'});
     const rows = bestRows(bestEfforts(points, {dense: hd.dense}), {
       empty: 'zu wenig Daten',
       weightKg: a.weightKg ?? null,
     });
-    const chart = h('div.wo-curve');
-    sec.body.append(chart);
-    renderBars(chart, rows, {
-      value: b => b.watts,
-      format: v => (v ? `${num(v)} W` : '—'),
-      label: b => b.label,
-      title: b =>
-        b.has ? [`Bestwert ${b.label}`, b.wkg].filter(Boolean).join(' · ') : `${b.label}: ${b.meta}`,
-      key: b => b.key,
-      onPick: b => {
-        if (!group || b.startAt === null || b.endAt === null) return;
-        if (powerChart) powerChart.highlights = [{from: b.startAt, to: b.endAt}];
-        const z = effortZoom({seconds: b.seconds, startAt: b.startAt, endAt: b.endAt});
-        group.zoom(z.from, z.to);
-        showCurves();
-      },
-    });
-    // W/kg je Dauer, unter den Säulen ausgerichtet
-    if (rows.some(b => b.has && b.wkg))
-      sec.body.append(
-        h(
-          'dl.wo-wkg',
-          {attrs: {'aria-label': 'Bestwerte in W/kg'}},
-          rows.map(b => h('div', null, h('dt', null, b.label), h('dd.num', null, b.wkg || '—'))),
+    const curve = powerCurve(points, {dense: hd.dense});
+    const pickBest = (/** @type {any} */ b) => {
+      if (!group || b.startAt === null || b.endAt === null) return;
+      if (powerChart) powerChart.highlights = [{from: b.startAt, to: b.endAt}];
+      const z = effortZoom({seconds: b.seconds, startAt: b.startAt, endAt: b.endAt});
+      group.zoom(z.from, z.to);
+      showCurves();
+    };
+    if (curve.length >= 2) {
+      const host = h('div.wo-curve');
+      sec.body.append(h('p.wo-curve-head', null, readout), host);
+      curveChart?.destroy();
+      curveChart = new PowerCurve(host, {readout, ariaLabel: 'Leistungskurve: Bestwert je Dauer'});
+      curveChart.setData(curve, a.ftp ?? null);
+    }
+    // Die vier Eckwerte als Knöpfe: wählen zoomt auf die Stelle in den Kurven
+    sec.body.append(
+      h(
+        'div.wo-best-row',
+        {attrs: {role: 'group', 'aria-label': 'Bestwerte, wählen zeigt die Stelle'}},
+        rows.map(b =>
+          h(
+            'button.wo-best',
+            {
+              type: 'button',
+              data: {k: b.key},
+              disabled: !b.has || b.startAt === null,
+              attrs: {'aria-label': b.aria},
+              onclick: () => pickBest(b),
+            },
+            h('span.wo-best-label', null, b.label),
+            h('span.wo-best-value.num', null, b.value, b.has ? h('small.unit', null, 'W') : null),
+            h('span.wo-best-wkg', null, b.wkg || (b.has ? '' : b.meta)),
+          ),
         ),
-      );
+      ),
+    );
     return sec.node;
   }
 
