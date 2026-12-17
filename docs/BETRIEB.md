@@ -80,8 +80,9 @@ wach.
 
 ## Zugriff und Anmeldung
 
-Die Werte stehen in `.env` neben `compose.yaml` (oder in `data/config.json` unter `server`); danach
-`docker compose up -d backend`.
+Die Werte stehen in `.env` neben `compose.yaml`, in `data/config.json` unter `server` oder in einer eigenen
+`compose.override.yaml` daneben (unter `services: backend: environment:`; `docker compose` und `update.sh` lesen sie
+automatisch mit); danach `docker compose up -d backend`.
 
 - **Erlaubte Adressen (Schutz gegen DNS-Rebinding):** SMART RAD antwortet nur, wenn der Browser einen bekannten
   Namen im Host-Header schickt. Immer erlaubt: jede IP-Adresse (z. B. `http://192.168.1.201:3000`), `localhost`,
@@ -90,9 +91,13 @@ Die Werte stehen in `.env` neben `compose.yaml` (oder in `data/config.json` unte
   `ALLOWED_HOSTS=rad.fritz.box,*.example.org` (`*.` erlaubt alle Unternamen, `*` schaltet die Prüfung ab).
   Ein unbekannter Name bekommt HTTP 421 „Unbekannter Host-Name …“ und steht einmal im Log. `/health` ist
   ausgenommen (Docker-Healthcheck, `update.sh`).
-- **Tailscale (`tailscale serve`):** den HTTPS-Namen als `PUBLIC_ORIGIN` eintragen, z. B.
-  `PUBLIC_ORIGIN=https://debian.tail1234.ts.net` (dazu `COOKIE_SECURE=1`). Andere `*.ts.net`-Namen werden nicht
-  pauschal erlaubt. `PUBLIC_ORIGIN` wird vereinheitlicht (Kleinschreibung, ohne Standardport und `/`).
+- **Tailscale (`tailscale serve`):** HTTPS im Tailnet, der Zugang im Heimnetz bleibt:
+  `sudo tailscale serve --bg --https=443 http://192.168.1.10:3000` – Ziel ist die LAN-Adresse aus `SMART_RAD_BIND`
+  (ist 443 schon belegt, gehen auch 8443 oder 10000). Dann den HTTPS-Namen als `PUBLIC_ORIGIN` eintragen, z. B.
+  `PUBLIC_ORIGIN=https://debian.tail1234.ts.net` (mit Port, wenn nicht 443). `COOKIE_SECURE=1` nur, wenn SMART RAD
+  ausschließlich per HTTPS benutzt wird – sonst schickt der Browser das Anmelde-Cookie über `http://…` im Heimnetz
+  nicht mehr mit. Andere `*.ts.net`-Namen werden nicht pauschal erlaubt. `PUBLIC_ORIGIN` wird vereinheitlicht
+  (Kleinschreibung, ohne Standardport und `/`).
 - **Hinter einem Reverse-Proxy:** `TRUST_PROXY=1` – dann zählt für die PIN-Sperre der letzte Eintrag aus
   `X-Forwarded-For` statt der Proxy-Adresse. Nur setzen, wenn SMART RAD ausschließlich über den Proxy erreichbar
   ist (sonst kann ein Browser die Adresse fälschen); bei `tailscale serve` nicht nötig.
@@ -110,7 +115,8 @@ Die Werte stehen in `.env` neben `compose.yaml` (oder in `data/config.json` unte
   `config.json`). Läuft gerade ein Training, wird danach gesichert.
 - **Vor jedem Update:** `data/backups/vor-update-…sqlite`.
 - **Wichtig:** Diese Kopien liegen auf demselben Server. Für echte Sicherheit `data/backups/` regelmäßig auf
-  einen anderen Rechner oder ein NAS kopieren (z. B. per `rsync` im Cron).
+  einen anderen Rechner oder ein NAS kopieren (z. B. per `rsync` im Cron, oder von einem Windows-PC aus mit einer
+  geplanten Aufgabe und `scp`, die nur neue Dateien holt).
 
 Was gesichert werden sollte: `data/` (Trainings, Einstellungen, Sitzungen), `secrets/`, `.env`,
 `esphome/secrets.yaml`.
