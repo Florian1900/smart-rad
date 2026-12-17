@@ -924,11 +924,13 @@
         "devices": [],
         "heartRate": {
           "selected": null,
-          "auto": true
+          "auto": false,
+          "unknown": true
         },
         "trainer": {
           "selected": null,
-          "auto": true
+          "auto": false,
+          "unknown": true
         }
       },
       "readiness": {
