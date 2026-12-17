@@ -1129,6 +1129,33 @@ export class FanController {
     return {code: 202, accepted: true};
   }
 
+  /**
+   * 3.6: Einstellungen als Ganzes übernehmen (Import). Erst alles prüfen, dann einmal speichern.
+   * @param {unknown} values
+   * @returns {{code: number, error?: string, accepted?: boolean, applied?: string[]}}
+   */
+  importSettings(values) {
+    if (!values || typeof values !== 'object' || Array.isArray(values))
+      return {code: 400, error: 'Keine Einstellungen in der Datei'};
+    const next = {...this.settings};
+    const applied = [];
+    for (const [key, value] of Object.entries(values)) {
+      if (!Object.hasOwn(this.rule.specs, key)) continue; // andere Stufen/Eingänge: überspringen
+      if (!validSetting(key, value, this.rule.specs))
+        return {code: 400, error: `${key}: Wert außerhalb des zulässigen Bereichs oder Schritts`};
+      next[key] = value;
+      applied.push(key);
+    }
+    const broken = chainError(next, this.rule.chains, this.rule.labels);
+    if (broken) return {code: 400, error: broken};
+    if (this.mode === 'Automatik') return {code: 409, error: 'Erst die Automatik stoppen'};
+    const err = this.saveFile(next);
+    if (err) return {code: 500, error: `Nicht gespeichert: ${err}`};
+    this.settings = next;
+    this.record('Einstellungen importiert', `${applied.length} Werte`);
+    return {code: 202, accepted: true, applied};
+  }
+
   smartView() {
     const st = this.smartState,
       t = this.mono();

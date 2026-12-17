@@ -1072,6 +1072,20 @@
                 </p>
               </section>
 
+              <section class="panel" aria-labelledby="h-s-io">
+                <header class="panel-head"><h2 id="h-s-io">Einstellungen sichern</h2></header>
+                <p class="hint">
+                  Regelwerte, Smart-Auto-Profil und Athletenprofil als Datei – ohne PIN, Passwörter oder
+                  Schlüssel. Freigaben von Smart Auto und Automatik werden nie übernommen.
+                </p>
+                <div class="btn-row">
+                  <button type="button" class="btn btn-secondary" id="sExport">Exportieren</button>
+                  <label class="btn btn-secondary" for="sImport">Importieren …</label>
+                  <input type="file" id="sImport" accept="application/json,.json" class="sr-only" />
+                </div>
+                <p class="feedback" id="sIoFeedback" role="status" aria-live="polite"></p>
+              </section>
+
               <section class="panel climate" aria-labelledby="h-s-climate" id="sClimate">
                 <header class="panel-head">
                   <h2 id="h-s-climate">Raumklima und Sensor-Kalibrierung</h2>

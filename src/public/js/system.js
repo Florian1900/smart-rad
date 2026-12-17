@@ -12,7 +12,7 @@ import {
   wifiBars,
   WIFI_TEXT,
 } from './core.js';
-import {$, $$, el, api, feedback, prefs, setText} from './ui.js';
+import {$, $$, el, api, feedback, prefs, setText, confirmDialog} from './ui.js';
 import {fieldsSummary} from './ride.js';
 import {wifiNode} from './overview.js';
 import {renderProblems} from './diagnosis.js';
@@ -34,7 +34,56 @@ const CHANNELS = [
   ['fanWifi', 'WLAN Funkstation', 'dBm', 0],
 ];
 
+/** 3.6: Einstellungen als Datei sichern und zurückspielen. */
+function initSettingsIo() {
+  $('#sExport').addEventListener('click', async () => {
+    try {
+      const data = await api.get('/api/settings/export');
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'}));
+      const a = el('a', {
+        attrs: {href: url, download: `smart-rad-einstellungen-${data.exportedAt.slice(0, 10)}.json`},
+      });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      feedback($('#sIoFeedback'), 'Exportiert.', 'ok');
+    } catch (e) {
+      feedback($('#sIoFeedback'), e.message, 'crit');
+    }
+  });
+  const input = /** @type {HTMLInputElement} */ ($('#sImport'));
+  input.addEventListener('change', async () => {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    try {
+      if (file.size > 200_000) throw new Error('Datei zu groß');
+      const data = JSON.parse(await file.text());
+      const ok = await confirmDialog({
+        title: 'Einstellungen importieren?',
+        tone: 'warn',
+        confirmLabel: 'Importieren',
+        body: [
+          `Datei vom ${String(data.exportedAt ?? '?').slice(0, 10)} (SMART RAD ${data.version ?? '?'}).`,
+          'Überschreibt Regelwerte, Profil und Athletenprofil. Smart-Auto-Änderungen lassen sich unter Kühlung rückgängig machen.',
+        ],
+      });
+      if (!ok) return;
+      const r = await api.post('/api/settings/import', {data, confirm: 'IMPORT'});
+      feedback(
+        $('#sIoFeedback'),
+        `Übernommen: ${r.done.join(', ') || 'nichts'}${r.skipped.length ? ` · übersprungen: ${r.skipped.join(', ')}` : ''}`,
+        r.skipped.length ? 'warn' : 'ok',
+      );
+    } catch (e) {
+      feedback($('#sIoFeedback'), e instanceof SyntaxError ? 'Keine gültige JSON-Datei' : e.message, 'crit');
+    }
+  });
+}
+
 export function init(app) {
+  initSettingsIo();
   climate.init(app);
   $('#sProfile').addEventListener('submit', e => {
     e.preventDefault();

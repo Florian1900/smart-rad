@@ -273,6 +273,65 @@ export function diagnose(store, now = store.clock()) {
         fixes: HR_FIXES,
       });
   }
+  climateProblems(store, now, out);
   const order = {crit: 0, warn: 1, info: 2};
   return out.sort((a, b) => order[a.tone] - order[b.tone]);
+}
+
+/**
+ * 3.6: Temperaturkorrektur (Firmware 3.0) und Firmware-Stand beider ESP32.
+ * @param {import('./store.js').TelemetryStore} store
+ * @param {number} now
+ * @param {Problem[]} out
+ */
+function climateProblems(store, now, out) {
+  if (!store.links.sensor.connected) return;
+  const k = store.climate(now);
+  if (k.operation === 'Fehler')
+    out.push({
+      id: 'temp-fault',
+      tone: 'warn',
+      device: 'sensor',
+      title: 'Temperatursensor liefert keine gültigen Werte',
+      detail: 'Die Automatik nutzt die Raumtemperatur dann nicht; Leistung und Puls regeln weiter.',
+      fixes: [
+        'Kabel des Sensors an der Sensorstation prüfen',
+        'Sensorstation kurz stromlos machen',
+        'Unter System → Klima die Rohwerte ansehen',
+      ],
+    });
+  else if (k.operation === 'Restwärme unbekannt')
+    out.push({
+      id: 'temp-residual',
+      tone: 'info',
+      device: 'sensor',
+      title: 'Temperatur nach Stromausfall noch ungenau',
+      detail:
+        'Die Box war ohne Strom; wie warm sie noch ist, weiß die Sensorstation nicht. Nach etwa 10 min ist der Wert wieder verlässlich.',
+      fixes: ['Abwarten', 'Optional: unter System → Klima mit einem Thermometer abgleichen'],
+    });
+  if (k.calibration === 'vorläufig')
+    out.push({
+      id: 'temp-uncalibrated',
+      tone: 'info',
+      device: 'sensor',
+      title: 'Temperaturkorrektur noch vorläufig',
+      detail: 'Die Eigenwärme der Box ist geschätzt. Ein Abgleich macht die Raumtemperatur genauer.',
+      fixes: [
+        'System → Klima: Schnellabgleich mit Thermometer',
+        'Für die genaue Kalibrierung den Assistenten nutzen (kalte Box)',
+      ],
+    });
+  const fan = store.raw('fanFirmware')?.value;
+  const major = (/** @type {unknown} */ v) =>
+    typeof v === 'string' ? v.split('.').slice(0, 2).join('.') : null;
+  if (store.links.fan.connected && k.firmware && typeof fan === 'string' && major(fan) !== major(k.firmware))
+    out.push({
+      id: 'firmware-mismatch',
+      tone: 'info',
+      device: 'fan',
+      title: 'Unterschiedliche Firmware auf den ESP32',
+      detail: `Sensorstation ${k.firmware}, Funkstation ${fan}.`,
+      fixes: ['Beide ESP32 mit derselben SMART-RAD-Firmware flashen (docs/BETRIEB.md)'],
+    });
 }

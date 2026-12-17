@@ -2,6 +2,39 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [3.0.0] – 2026-12
+
+Genaue Raumtemperatur trotz Box, adaptive Kühlung für drei echte Stufen, Fahrbildschirm mit Kühlleiste,
+lernende Vorschläge. „Klassisch“ bleibt; alles Neue wird erst nach Schattenbetrieb und bewusster Freigabe aktiv.
+
+### Neu
+
+- **Firmware 3.0 (beide ESP32):** Eigenwärme-Korrektur der Temperatur mit Restwärme über Neustarts (RTC),
+  Feuchte über Magnus umgerechnet, Rohwerte, Zustände (Kalibrierung, Betriebszustand, Messqualität),
+  `reboot_timeout: 0s` gegen den 15-min-Neustart, Firmware-Version als Entität.
+- **Klima und Kalibrierung:** _System → Klima_ mit Schnellabgleich und Kalibrierungsassistent (Fit von Endwert,
+  Zeitkonstante und Offset, Qualitätsbewertung, Übernahme mit Rücklesen, Rückgängig).
+- **Aufzeichnung 3.2:** je Einheit Algorithmus, Version und Einstellungs-Schnappschuss; je Sekunde gesendete,
+  simulierte und Schatten-Stufe getrennt; Ereignisse (Stufen, Komfort, Boost, Power-Klick, Geräte).
+- **Wiedergabe:** jede gespeicherte Fahrt durch „Klassisch“ und „Smart Auto“ nachrechnen – ohne Funk – mit
+  Wechseln, Zeit je Stufe, sofortigen Rückwechseln und Reaktion auf Intervalle.
+- **Smart Auto:** Belastungsspeicher aus Leistung (relativ zur FTP) und Puls, Raumtemperatur stufenlos,
+  Aufwärmen ohne Wind je nach Raum, eigene Schwellen und Haltezeiten je Stufe, Intervallpausen werden gehalten.
+  Schattenbetrieb und Freigabe, Power nur per Klick auf eine Empfehlung, Boost 2 min, Komfort „zu kalt / passt /
+  zu warm“, persönlicher Regler.
+- **Fahrbildschirm:** Kühlleiste in Fahrt und Race/TV (Stufe, Kühlbedarf, Erklärsatz, Countdown,
+  „Jetzt Kühlung anfordern“, Empfehlung), Schnellstart (Training + Automatik), Web-App-Manifest, Hinweis wenn
+  Wake Lock fehlt (nur über HTTPS).
+- **Profile und Vorschläge:** Smart Auto, Sanft, Intensiv, Intervalle, Individuell; Vorschläge erst nach
+  mehreren gleichgerichteten Rückmeldungen, mit Begründung, Zustimmung, Verlauf und Rückgängig.
+- **Einstellungen exportieren/importieren** (ohne Zugangsdaten), Diagnose für Temperatursensor, Restwärme,
+  vorläufige Kalibrierung und unterschiedliche Firmware.
+
+### Sicherheit
+
+- Die Automatik sendet weiterhin nie die Power-Taste; Simulation und Schattenbetrieb senden nichts.
+- Datenbank-Migrationen sind nur additiv – 2.3 läuft mit der neuen Datenbank weiter (Rückweg).
+
 ## [2.3.0] – 2026-11
 
 Verbindungen zu den ESP32 gehärtet, Neustartgründe sichtbar, Fehler behoben.

@@ -6,7 +6,7 @@ Alles läuft in Docker. Befehle im Projektordner ausführen.
 
 ```bash
 ./update.sh               # neuester Stand
-./update.sh v2.3.0        # bestimmter Stand (Tag oder Commit)
+./update.sh v3.0.0        # bestimmter Stand (Tag oder Commit)
 ./update.sh --rollback    # zurück zum Stand vor dem letzten Update
 ```
 
@@ -42,7 +42,7 @@ Einheit weiter. Die **Lüfterautomatik ist nach jedem Neustart aus** und muss be
 `http://<server>:3000/health` (ohne Anmeldung) liefert z. B.:
 
 ```json
-{"status":"ok","version":"2.3.0","recording":false,"links":{"sensor":{"connected":true,"lastEventAgeSeconds":1},…},"database":{"ok":true,"error":null}}
+{"status":"ok","version":"3.0.0","recording":false,"links":{"sensor":{"connected":true,"lastEventAgeSeconds":1},…},"database":{"ok":true,"error":null}}
 ```
 
 - `ok`: beide ESP32 verbunden, Datenbank schreibt.
@@ -55,6 +55,10 @@ Einheit weiter. Die **Lüfterautomatik ist nach jedem Neustart aus** und muss be
   `config.example.json`), danach `docker compose restart backend`. Ein Tippfehler wird beim Start mit Feldpfad
   gemeldet, z. B. `„fan.levels[1].button“ fehlt`.
 - **Schwellen und Zeiten der Lüfterregel:** in der Oberfläche unter _Kühlung → Regelparameter_. Gilt sofort.
+- **Smart Auto (ab 3.0):** _Kühlung → Smart Auto_ – Profil, persönlicher Regler „weniger ↔ mehr Wind“,
+  Vorschläge aus den Komfort-Rückmeldungen, Verlauf und „Letzte Änderung rückgängig“.
+- **Einstellungen sichern/übertragen:** _System → Einstellungen sichern_ – Export/Import als JSON. Enthält keine
+  PIN, Passwörter oder Schlüssel; Freigaben von Smart Auto und Automatik werden nie importiert.
 - **PIN:** `./install.sh --pin`, dann `docker compose restart backend`. Alle Geräte müssen sich neu anmelden.
 - **ESP-Passwort:** neues Passwort in `esphome/secrets.yaml` (`web_password`), beide ESP32 neu flashen, dann
   `secrets/esp_password` ändern und neu starten.
@@ -83,6 +87,33 @@ rm -f data/workouts.sqlite-wal data/workouts.sqlite-shm
 cp data/backups/workouts-2026-11-04.sqlite data/workouts.sqlite   # jüngste gute Sicherung
 docker compose start backend
 ```
+
+## Smart Auto freigeben
+
+Smart Auto ist die adaptive Lüfterregel für „Aus + drei Stufen“. „Klassisch“ bleibt immer verfügbar.
+
+1. **Schattenbetrieb:** Mit „Klassisch“ Automatik oder Simulation fahren. Smart Auto rechnet mit, sendet nichts;
+   unter _Kühlung → Smart Auto_ steht, was es wollte. Nach 20 min Schattenbetrieb ist die Freigabe möglich.
+2. **Wiedergabe ansehen:** Unter _Training → Einheit → Lüfter: Auswertung und Wiedergabe_ stehen gesendete
+   Stufen neben der Wiedergabe beider Algorithmen (Wechsel, Zeit je Stufe, Reaktion auf Intervalle).
+3. **Freigeben:** Automatik stoppen, _Smart Auto_ wählen und bestätigen. Danach beim Start angeben, ob der Lüfter
+   aus oder an ist („Schnellstart“ auf dem Fahrbildschirm).
+4. **Power:** Smart Auto drückt **nie** die Power-Taste. Ein- und Ausschalten erscheint als Empfehlung, erst der
+   Klick sendet. Nach einem Neustart der Konsole ist der Lüfterzustand „unbekannt“.
+5. **Zurück:** _Klassisch_ wählen (Automatik vorher stoppen). Wirkt sofort und bleibt über Neustarts.
+
+## Temperatur kalibrieren (Firmware 3.0)
+
+Die Sensorstation in der Box misst ihre eigene Abwärme mit. Firmware 3.0 zieht die geschätzte Eigenwärme ab
+(Endwert, Zeitkonstante, Offset) und rechnet die Luftfeuchte passend um.
+
+- **Schnellabgleich:** _System → Klima_ – Thermometerwert neben der Box eingeben. Setzt die aktuelle Eigenwärme,
+  ändert die Parameter nicht.
+- **Genaue Kalibrierung:** Box mindestens 1 h stromlos (kalt), dann den Assistenten starten, alle 10–20 min den
+  Thermometerwert eintragen, nach 2–3 h auswerten. Übernahme schreibt die Werte in die Sensorstation, liest sie
+  zurück; „Rückgängig“ stellt die vorherigen wieder her.
+- **Zustände:** _Restwärme unbekannt_ (nach Strom-aus, ca. 10 min ungenau), _Fehler_ (Sensor liefert nichts – die
+  Regel nutzt dann keine Raumtemperatur).
 
 ## ESP32 aktualisieren
 
