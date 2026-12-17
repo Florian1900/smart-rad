@@ -3,70 +3,166 @@
 // (SMART RAD im LAN über http) über ein winziges, stummes Schleifenvideo – das hält den Fire-TV-
 // Bildschirmschoner und das Handy-Sperren ab. Startet das Video nicht von selbst (Autoplay-Regeln),
 // läuft es ab dem nächsten Tippen oder Tastendruck.
+// Zustandsautomat: höchstens eine Anfrage gleichzeitig; ändert sich der Wunsch, während sie läuft, wird
+// danach neu entschieden (eine inzwischen ungewollte Sperre sofort freigegeben). Gibt das System die
+// Sperre bei sichtbarer Seite frei (Energiesparen), wird sie neu angefordert – kam die letzte Anfrage
+// gerade erst, übernimmt das Video. „video“ meldet mode erst, wenn das Video wirklich läuft.
 
-/** @returns {{want(on: boolean): void, refresh(): void, readonly mode: 'lock' | 'video' | 'off'}} */
-export function createAwake() {
+/** Ohne Leistung und ohne Aufzeichnung gibt das Vollbild den Bildschirm nach 15 min frei. */
+export const IDLE_MS = 15 * 60_000;
+/** Gibt das System eine frische Sperre schneller wieder frei, nicht erneut anfragen, sondern Video. */
+export const RETRY_MS = 10_000;
+
+/**
+ * Soll der Bildschirm wach bleiben? Vollbild: bei Aufzeichnung oder bis 15 min ohne Treten/Bedienung;
+ * Fahren: während einer Aufzeichnung oder wenn die Lüfter-Automatik läuft.
+ * @param {{area: string, recording: boolean, automatic: boolean, idleMs: number}} s
+ */
+export function stayAwake({area, recording, automatic, idleMs}) {
+  if (area === 'full') return recording || idleMs < IDLE_MS;
+  if (area === 'ride') return recording || automatic;
+  return false;
+}
+
+/**
+ * @typedef {{play: () => Promise<void>, pause: () => void, addEventListener: (type: string, fn: () => void) => void}} AwakeVideo
+ * @typedef {{
+ *   visible: () => boolean,
+ *   wakeLock: {request: (type: 'screen') => Promise<any>} | null,
+ *   video: () => AwakeVideo,
+ *   onGesture: (fn: () => void) => void,
+ *   now: () => number,
+ * }} AwakeEnv
+ */
+
+/** @returns {AwakeEnv} */
+function browserEnv() {
+  const nav = /** @type {any} */ (navigator);
+  return {
+    visible: () => document.visibilityState === 'visible',
+    wakeLock: 'wakeLock' in nav && window.isSecureContext ? nav.wakeLock : null,
+    video() {
+      const v = document.createElement('video');
+      v.className = 'awake-video';
+      v.muted = true;
+      v.loop = true;
+      v.playsInline = true;
+      v.setAttribute('playsinline', '');
+      v.setAttribute('aria-hidden', 'true');
+      v.src = '/media/awake.mp4';
+      document.body.append(v);
+      return v;
+    },
+    onGesture(fn) {
+      document.addEventListener('pointerdown', fn, {once: true});
+      document.addEventListener('keydown', fn, {once: true});
+    },
+    now: () => Date.now(),
+  };
+}
+
+/**
+ * @param {AwakeEnv} [env] im Test: Attrappe
+ * @returns {{want(on: boolean): void, refresh(): Promise<void>, readonly mode: 'lock' | 'video' | 'off'}}
+ */
+export function createAwake(env = browserEnv()) {
   let wanted = false;
-  /** @type {any} */
+  /** @type {any} gehaltene Sperre */
   let lock = null;
-  /** @type {HTMLVideoElement | null} */
+  /** Anfrage läuft; again: währenddessen geändert, danach neu entscheiden. */
+  let pending = false,
+    again = false;
+  let lastRequestAt = -Infinity;
+  /** @type {AwakeVideo | null} */
   let video = null;
-  /** @type {'lock' | 'video' | 'off'} */
-  let mode = 'off';
-  let gestureHooked = false;
+  let videoWanted = false,
+    playing = false,
+    gestureHooked = false;
 
-  function startVideo() {
+  const active = () => wanted && env.visible();
+
+  function videoOn() {
     if (!video) {
-      video = document.createElement('video');
-      video.className = 'awake-video';
-      video.muted = true;
-      video.loop = true;
-      video.playsInline = true;
-      video.setAttribute('playsinline', '');
-      video.setAttribute('aria-hidden', 'true');
-      video.src = '/media/awake.mp4';
-      document.body.append(video);
+      const v = (video = env.video());
+      v.addEventListener('playing', () => {
+        playing = true;
+      });
+      v.addEventListener('pause', () => {
+        playing = false;
+      });
     }
-    mode = 'video';
+    videoWanted = true;
     video.play().catch(() => {
       if (gestureHooked) return;
       gestureHooked = true;
-      const retry = () => {
+      env.onGesture(() => {
+        if (!gestureHooked) return; // zweites Ereignis derselben Geste
         gestureHooked = false;
-        if (wanted && video) video.play().catch(() => {});
-      };
-      document.addEventListener('pointerdown', retry, {once: true});
-      document.addEventListener('keydown', retry, {once: true});
+        if (videoWanted && active() && !lock) video?.play().catch(() => {});
+      });
     });
   }
-  function stopVideo() {
-    video?.pause();
+  function videoOff() {
+    videoWanted = false;
+    if (video) {
+      video.pause();
+      playing = false;
+    }
   }
+  function releaseLock() {
+    const l = lock;
+    lock = null;
+    l?.release().catch(() => {});
+  }
+  /** @param {any} l */
+  function onSystemRelease(l) {
+    if (lock !== l) return; // selbst freigegeben
+    lock = null;
+    if (!active()) return; // Seite verdeckt: beim Sichtbarwerden fordert refresh() neu an
+    if (env.now() - lastRequestAt < RETRY_MS) videoOn();
+    else apply();
+  }
+
   async function apply() {
-    const visible = document.visibilityState === 'visible';
-    if (!wanted || !visible) {
-      if (lock) await lock.release().catch(() => {});
-      lock = null;
-      stopVideo();
-      mode = 'off';
+    if (pending) {
+      again = true;
       return;
     }
-    if ('wakeLock' in navigator && window.isSecureContext) {
-      if (lock) return;
+    if (!active()) {
+      releaseLock();
+      videoOff();
+      return;
+    }
+    if (lock) {
+      videoOff();
+      return;
+    }
+    if (env.wakeLock) {
+      pending = true;
+      lastRequestAt = env.now();
+      let l = null;
       try {
-        lock = await /** @type {any} */ (navigator).wakeLock.request('screen');
-        lock.addEventListener('release', () => {
-          lock = null;
-        });
-        stopVideo();
-        mode = 'lock';
-        return;
+        l = await env.wakeLock.request('screen');
       } catch {
         // abgelehnt (z. B. Energiesparen): Video als Rückfall
       }
+      pending = false;
+      if (l) {
+        if (active() && !lock) {
+          lock = l;
+          l.addEventListener('release', () => onSystemRelease(l));
+          videoOff();
+        } else l.release().catch(() => {}); // inzwischen nicht mehr gewollt
+      }
+      if (again) {
+        again = false;
+        return apply();
+      }
+      if (lock || !active()) return;
     }
-    startVideo();
+    videoOn();
   }
+
   return {
     want(on) {
       if (on === wanted) return;
@@ -74,10 +170,10 @@ export function createAwake() {
       apply();
     },
     refresh() {
-      apply();
+      return apply();
     },
     get mode() {
-      return mode;
+      return lock ? 'lock' : videoWanted && playing ? 'video' : 'off';
     },
   };
 }

@@ -3,7 +3,7 @@
 // Entscheidungen trifft der Server; hier wird angezeigt und über ctx.session.fan() gesendet.
 import {coolbarView, hardwareOf} from '../core.js';
 import {coolSheetView, deviceChips} from '../model.js';
-import {icon} from '../ui.js';
+import {icon, api} from '../ui.js';
 import {h, text, data, show, rebuild} from '../dom.js';
 
 /** @typedef {import('../../app.js').Ctx} Ctx */
@@ -15,6 +15,9 @@ const COOL_BUTTONS = /** @type {const} */ ([
   ['comfort_warm', 'Zu warm', 'warm', ''],
   ['boost_start', 'Boost', 'bolt', 'warn'],
   ['boost_stop', 'Boost aus', 'close', ''],
+  // Lüfterzustand unbekannt: kurz angeben, dann schaltet die Automatik wieder selbst.
+  ['fan_state_on', 'Lüfter ist an', 'power', ''],
+  ['fan_state_off', 'Lüfter ist aus', 'power', ''],
 ]);
 
 /**
@@ -153,196 +156,266 @@ export function deviceRow(ctx) {
  */
 export function openCoolSheet(ctx) {
   ctx.sheet.open('Kühlung', body => {
-    const status = h('div.cs-status');
-    const sections = h('div.cs-sections');
-    body.append(status, sections);
-    /** @param {string} k @param {string} label @param {string} action @param {string} [cls] @param {any} [extra] */
-    const btn = (k, label, action, cls = '', extra = null) =>
-      h(
-        `button.btn${cls}`,
-        {type: 'button', data: {k}, onclick: () => ctx.session.fan(action), ...extra},
-        label,
+    const c = coolControls(ctx, {inSheet: true});
+    body.append(c.status, c.sections);
+    return c.off;
+  });
+}
+
+/**
+ * Bedienelemente der Kühlung – im Blatt und auf Einstellungen → Kühlung dieselben.
+ * @param {Ctx} ctx
+ * @param {{inSheet?: boolean}} [opts] inSheet: mit Verweis auf die Einstellungsseite und Kühlbedarf im Kopf
+ *   (auf der Einstellungsseite steht der Kühlbedarf im Abschnitt „Smart Auto“)
+ */
+export function coolControls(ctx, {inSheet = false} = {}) {
+  const status = h('div.cs-status');
+  const sections = h('div.cs-sections');
+  /** @param {string} k @param {string} label @param {string} action @param {string} [cls] @param {any} [extra] */
+  const btn = (k, label, action, cls = '', extra = null) =>
+    h(
+      `button.btn${cls}`,
+      {type: 'button', data: {k}, onclick: () => ctx.session.fan(action), ...extra},
+      label,
+    );
+  function render() {
+    const v = ctx.stale ? null : coolSheetView(ctx.st.snap);
+    if (!v) {
+      rebuild(status, 'none', () =>
+        h('p.note', {data: {tone: 'warn'}}, 'Keine aktuellen Live-Daten – Steuerung gesperrt.'),
       );
-    function render() {
-      const v = ctx.stale ? null : coolSheetView(ctx.st.snap);
-      if (!v) {
-        rebuild(status, 'none', () =>
-          h('p.note', {data: {tone: 'warn'}}, 'Keine aktuellen Live-Daten – Steuerung gesperrt.'),
-        );
-        rebuild(sections, 'none', () => []);
-        return;
-      }
-      const busy = ctx.session.busy;
-      rebuild(status, JSON.stringify([v.status, v.demand, v.bar, v.reason, v.online]), () => [
+      rebuild(sections, 'none', () => []);
+      return;
+    }
+    const busy = ctx.session.busy;
+    rebuild(status, JSON.stringify([v.status, v.demand, v.bar, v.reason, v.online]), () => [
+      h(
+        'p.cs-mode',
+        null,
+        h('strong', null, v.status),
+        inSheet && v.demand && v.demand !== '—' ? h('span.num', null, ` · Kühlbedarf ${v.demand}`) : null,
+      ),
+      inSheet && v.bar !== null && v.demand !== '—'
+        ? h('span.bar', {attrs: {'aria-hidden': 'true'}}, h('span', {style: {'--w': `${v.bar}%`}}))
+        : null,
+      inSheet && v.reason ? h('p.muted', null, v.reason) : null,
+      v.online
+        ? null
+        : h(
+            'p.note',
+            {data: {tone: 'warn'}},
+            'Funkstation nicht erreichbar – Stufen und Power gehen gerade nicht.',
+          ),
+    ]);
+    const key = JSON.stringify({...v, demand: null, bar: null, reason: null, status: null, busy});
+    rebuild(sections, key, () => {
+      const off = busy || !v.online;
+      const out = [];
+      // Stufen von Hand
+      out.push(
         h(
-          'p.cs-mode',
+          'section.cs-sec',
           null,
-          h('strong', null, v.status),
-          v.demand && v.demand !== '—' ? h('span.num', null, ` · Kühlbedarf ${v.demand}`) : null,
-        ),
-        v.bar !== null && v.demand !== '—'
-          ? h('span.bar', {attrs: {'aria-hidden': 'true'}}, h('span', {style: {'--w': `${v.bar}%`}}))
-          : null,
-        v.reason ? h('p.muted', null, v.reason) : null,
-        v.online
-          ? null
-          : h(
-              'p.note',
-              {data: {tone: 'warn'}},
-              'Funkstation nicht erreichbar – Stufen und Power gehen gerade nicht.',
-            ),
-      ]);
-      const key = JSON.stringify({...v, demand: null, bar: null, reason: null, status: null, busy});
-      rebuild(sections, key, () => {
-        const off = busy || !v.online;
-        const out = [];
-        // Stufen von Hand
-        out.push(
+          h('h3', null, 'Stufe von Hand'),
           h(
-            'section.cs-sec',
+            'div.stage-grid',
             null,
-            h('h3', null, 'Stufe von Hand'),
-            h(
-              'div.stage-grid',
-              null,
-              v.levels.map(l =>
-                h(
+            v.levels.map(l =>
+              h(
+                'button.btn.lg.stage',
+                {
+                  type: 'button',
+                  disabled: off,
+                  data: {k: l.action, sent: l.sent ? 'true' : null},
+                  attrs: {'aria-label': `${l.label} senden${l.sent ? ' (zuletzt gesendet)' : ''}`},
+                  onclick: () => ctx.session.fan(l.action),
+                },
+                h('span.num', null, l.short),
+              ),
+            ),
+            v.power
+              ? h(
                   'button.btn.lg.stage',
                   {
                     type: 'button',
                     disabled: off,
-                    data: {k: l.action, sent: l.sent ? 'true' : null},
-                    attrs: {'aria-label': `${l.label} senden${l.sent ? ' (zuletzt gesendet)' : ''}`},
-                    onclick: () => ctx.session.fan(l.action),
+                    data: {k: 'power'},
+                    attrs: {'aria-label': 'Power-Taste senden'},
+                    onclick: () => ctx.session.fan('toggle_power'),
                   },
-                  h('span.num', null, l.short),
-                ),
-              ),
-              v.power
-                ? h(
-                    'button.btn.lg.stage',
-                    {
-                      type: 'button',
-                      disabled: off,
-                      data: {k: 'power'},
-                      attrs: {'aria-label': 'Power-Taste senden'},
-                      onclick: () => ctx.session.fan('toggle_power'),
-                    },
-                    icon('power'),
-                  )
-                : null,
-            ),
-            h(
-              'p.small.faint',
-              null,
-              v.running
-                ? 'Eine Stufe von Hand stoppt die Automatik.'
-                : `Zuletzt gesendet: ${v.lastCommand ?? '—'}. Der Lüfter meldet nichts zurück.`,
-            ),
-            v.power ? h('p.small.faint', null, `Lüfter laut SMART RAD: ${v.power.state}`) : null,
+                  icon('power'),
+                )
+              : null,
           ),
-        );
-        if (v.recommendation)
-          out.push(
-            h(
-              'div.note',
-              {data: {tone: 'info'}},
-              h('span', null, v.recommendation.text),
-              btn('reco', v.recommendation.label, v.recommendation.action, '.primary', {disabled: busy}),
-            ),
-          );
-        // Automatik
-        const auto = [];
-        if (v.running)
-          auto.push(
-            btn(
-              'auto-stop',
-              v.mode === 'Simulation' ? 'Simulation stoppen' : 'Automatik stoppen',
-              'auto_stop',
-              '.lg.danger',
-              {disabled: busy},
-            ),
-          );
-        else {
-          auto.push(
-            h(
-              'div.btn-row',
-              null,
-              btn('start-on', 'Starten – Lüfter ist an', 'auto_start_on', '.lg.primary', {
-                disabled: busy || !v.canStart,
-              }),
-              v.canStartOff
-                ? btn('start-off', 'Starten – Lüfter ist aus', 'auto_start_off', '.lg', {disabled: busy})
-                : null,
-            ),
-          );
-          if (v.startBlocked)
-            auto.push(h('p.small.faint', null, `Start gerade nicht möglich: ${v.startBlocked}`));
-          auto.push(
-            btn('sim', 'Nur simulieren (sendet nichts)', 'simulation_start', '.ghost', {disabled: busy}),
-          );
-        }
-        if (v.autoArm !== null) {
+          h(
+            'p.small.faint',
+            null,
+            v.running
+              ? 'Eine Stufe von Hand stoppt die Automatik.'
+              : `Zuletzt gesendet: ${v.lastCommand ?? '—'}`,
+          ),
+        ),
+      );
+      // Lüfter an/aus: was SMART RAD annimmt, Korrektur und ob Smart Auto selbst schaltet
+      if (v.power) {
+        const sec = [
+          h(
+            'p.cs-fan',
+            null,
+            icon('power'),
+            h('span', null, 'Lüfter: '),
+            h('strong', null, v.power.busy ? 'wird geschaltet …' : v.power.text),
+          ),
+          h(
+            'div.btn-row',
+            null,
+            btn('state-on', 'Lüfter ist an', 'fan_state_on', v.power.state === 'an' ? '.ghost' : '', {
+              disabled: busy || v.power.busy,
+              title: 'Nur eine Angabe – es wird nichts gesendet',
+            }),
+            btn('state-off', 'Lüfter ist aus', 'fan_state_off', v.power.state === 'aus' ? '.ghost' : '', {
+              disabled: busy || v.power.busy,
+              title: 'Nur eine Angabe – es wird nichts gesendet',
+            }),
+          ),
+        ];
+        if (v.autoPower !== null) {
           const sw = /** @type {HTMLInputElement} */ (
-            h('input.switch', {type: 'checkbox', checked: v.autoArm, data: {k: 'autoarm'}})
+            h('input.switch', {type: 'checkbox', checked: v.autoPower, data: {k: 'autopower'}})
           );
           sw.addEventListener('change', async () => {
             sw.disabled = true;
-            if (!(await ctx.session.setAutoArm(sw.checked))) sw.checked = !sw.checked;
+            try {
+              await api.post('/api/control/smart', {autoPower: sw.checked});
+              ctx.toast(
+                sw.checked ? 'Smart Auto schaltet den Lüfter selbst' : 'Ein/Aus nur noch als Empfehlung',
+                'ok',
+              );
+              ctx.session.log(`Lüfter selbst schalten: ${sw.checked ? 'an' : 'aus'}`);
+            } catch (e) {
+              sw.checked = !sw.checked;
+              ctx.toast(/** @type {Error} */ (e).message, 'crit');
+            }
             sw.disabled = false;
           });
-          auto.push(
+          sec.push(
             h(
               'label.row.setting',
               null,
               h(
                 'span.row-main',
                 null,
-                h('span.row-title', null, 'Selbststart'),
-                h('span.row-sub', null, 'Startet beim Losfahren, stoppt nach 5 min Stillstand'),
+                h('span.row-title', null, 'Lüfter selbst ein- und ausschalten'),
+                h('span.row-sub', null, 'höchstens 4× pro Stunde'),
               ),
               sw,
             ),
           );
         }
-        out.push(h('section.cs-sec', null, h('h3', null, 'Automatik'), ...auto));
-        // Algorithmus
-        if (v.algorithm) {
-          out.push(
+        out.push(h('section.cs-sec', null, h('h3', null, 'Ein und aus'), ...sec));
+      }
+      if (v.recommendation)
+        out.push(
+          h(
+            'div.note',
+            {data: {tone: 'info'}},
+            h('span', null, v.recommendation.text),
+            btn('reco', v.recommendation.label, v.recommendation.action, '.primary', {disabled: busy}),
+          ),
+        );
+      // Automatik
+      const auto = [];
+      if (v.running)
+        auto.push(
+          btn(
+            'auto-stop',
+            v.mode === 'Simulation' ? 'Simulation stoppen' : 'Automatik stoppen',
+            'auto_stop',
+            '.lg.danger',
+            {disabled: busy},
+          ),
+        );
+      else {
+        if (v.starts.length)
+          auto.push(
             h(
-              'section.cs-sec',
+              'div.btn-row',
               null,
-              h('h3', null, 'Regelung'),
-              h(
-                'div.seg',
-                {attrs: {role: 'group', 'aria-label': 'Regelung'}},
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    data: {k: 'alg-smart'},
-                    disabled: busy || (!v.algorithm.canChoose && !v.algorithm.smart),
-                    attrs: {'aria-pressed': String(v.algorithm.smart)},
-                    onclick: () => !v.algorithm?.smart && ctx.session.fan('algorithm_smart'),
-                  },
-                  'Smart Auto',
-                ),
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    data: {k: 'alg-classic'},
-                    disabled: busy || (!v.algorithm.canChoose && v.algorithm.smart),
-                    attrs: {'aria-pressed': String(!v.algorithm.smart)},
-                    onclick: () => v.algorithm?.smart && ctx.session.fan('algorithm_classic'),
-                  },
-                  'Klassisch',
-                ),
+              v.starts.map(s =>
+                btn(s.action, s.label, s.action, s.primary ? '.lg.primary' : '.lg', {disabled: busy}),
               ),
-              v.hint ? h('p.small.faint', null, v.hint) : null,
             ),
           );
-        }
+        if (v.startBlocked)
+          auto.push(h('p.small.faint', null, `Start gerade nicht möglich: ${v.startBlocked}`));
+        auto.push(
+          btn('sim', 'Nur simulieren (sendet nichts)', 'simulation_start', '.ghost', {disabled: busy}),
+        );
+      }
+      if (v.suppressed && !v.running)
+        auto.push(h('p.small.faint', null, 'Selbststart pausiert bis Fahrtende'));
+      if (v.autoArm !== null) {
+        const sw = /** @type {HTMLInputElement} */ (
+          h('input.switch', {type: 'checkbox', checked: v.autoArm, data: {k: 'autoarm'}})
+        );
+        sw.addEventListener('change', async () => {
+          sw.disabled = true;
+          if (!(await ctx.session.setAutoArm(sw.checked))) sw.checked = !sw.checked;
+          sw.disabled = false;
+        });
+        auto.push(
+          h(
+            'label.row.setting',
+            null,
+            h(
+              'span.row-main',
+              null,
+              h('span.row-title', null, 'Selbststart'),
+              h('span.row-sub', null, 'beim Losfahren, Stopp nach 5 min Stillstand'),
+            ),
+            sw,
+          ),
+        );
+      }
+      out.push(h('section.cs-sec', null, h('h3', null, 'Automatik'), ...auto));
+      // Algorithmus
+      if (v.algorithm) {
+        out.push(
+          h(
+            'section.cs-sec',
+            null,
+            h('h3', null, 'Regelung'),
+            h(
+              'div.seg',
+              {attrs: {role: 'group', 'aria-label': 'Regelung'}},
+              h(
+                'button',
+                {
+                  type: 'button',
+                  data: {k: 'alg-smart'},
+                  disabled: busy || (!v.algorithm.canChoose && !v.algorithm.smart),
+                  attrs: {'aria-pressed': String(v.algorithm.smart)},
+                  onclick: () => !v.algorithm?.smart && ctx.session.fan('algorithm_smart'),
+                },
+                'Smart Auto',
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  data: {k: 'alg-classic'},
+                  disabled: busy || (!v.algorithm.canChoose && v.algorithm.smart),
+                  attrs: {'aria-pressed': String(!v.algorithm.smart)},
+                  onclick: () => v.algorithm?.smart && ctx.session.fan('algorithm_classic'),
+                },
+                'Klassisch',
+              ),
+            ),
+            v.hint ? h('p.small.faint', null, v.hint) : null,
+          ),
+        );
+      }
+      if (inSheet)
         out.push(
           h(
             'a.row',
@@ -351,16 +424,15 @@ export function openCoolSheet(ctx) {
               'span.row-main',
               null,
               h('span.row-title', null, 'Mehr zur Kühlung'),
-              h('span.row-sub', null, 'Profil, Regler, Vorschläge, Regelparameter'),
+              h('span.row-sub', null, 'Profil, Regler, Vorschläge'),
             ),
             icon('chevron'),
           ),
         );
-        return out;
-      });
-    }
-    render();
-    const off = ctx.store.on(['live', 'state', 'busy'], render);
-    return off;
-  });
+      return out;
+    });
+  }
+  render();
+  const off = ctx.store.on(['live', 'state', 'busy'], render);
+  return {status, sections, off};
 }

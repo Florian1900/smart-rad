@@ -44,6 +44,11 @@ const SMART_LIVE = [
   'comfort',
   'fanPower',
   'autoStarted',
+  // Power-Automatik: der Lüfter kann sich während der Fahrt selbst ein- und ausschalten.
+  'fanPowerSource',
+  'fanPowerAt',
+  'powerBusy',
+  'autoSuppressed',
 ];
 
 /**
@@ -139,6 +144,7 @@ export function fingerprint(snap) {
                 'personalBias',
                 'warmupScale',
                 'canUndo',
+                'autoPower',
               ])
             : null,
         }
@@ -148,6 +154,7 @@ export function fingerprint(snap) {
 
 /**
  * Nur die Felder, die sich seit dem letzten Senden geändert haben (merkt sich den gesendeten Stand).
+ * Verschwundene Felder werden als null gemeldet – sonst behielte die Oberfläche den alten Wert.
  * @param {Record<string, any>} obj
  * @param {Map<string, string>} sent
  */
@@ -161,13 +168,22 @@ function changedOnly(obj, sent) {
       sent.set(k, j);
     }
   }
+  for (const k of [...sent.keys()])
+    if (!(k in obj)) {
+      out[k] = null;
+      sent.delete(k);
+    }
   return out;
 }
 
 /**
  * Entscheidet je Browser, was gesendet wird. Lüfterfelder im „live“ nur, wenn sie sich seit dem letzten
- * Ereignis geändert haben – die Oberfläche führt sie fort (js/stream.js). Nach jedem „state“ beginnt der
- * Vergleich neu, ein Neuverbinden bekommt einen neuen Streamer und zuerst ein volles Bild.
+ * Ereignis geändert haben – die Oberfläche führt sie fort (js/stream.js mergeLive). Der Streamer rechnet
+ * mit dem Stand der Oberfläche: Hat sie keine Lüftersteuerung (bzw. kein smart) im letzten vollen Bild,
+ * kann sie Teile nicht einsetzen – dann wird nichts gesendet und nichts als gesendet gemerkt; das nächste
+ * „state“ bringt alles (der Fingerabdruck ändert sich, wenn control/smart auftaucht). Verschwindet
+ * control oder smart, geht null raus. Nach jedem „state“ beginnt der Vergleich neu, ein Neuverbinden
+ * bekommt einen neuen Streamer und zuerst ein volles Bild.
  * @returns {{next(snap: any, now: number): Array<['live' | 'state', any]>}}
  */
 export function createStreamer() {
@@ -178,19 +194,31 @@ export function createStreamer() {
   /** @type {Map<string, string>} */
   const sentControl = new Map(),
     sentSmart = new Map();
+  /** Was die Oberfläche gerade hat: Lüftersteuerung bzw. smart im fortgeschriebenen Bild. */
+  let hasControl = false,
+    hasSmart = false;
+  /** Die Oberfläche weicht vom letzten vollen Bild ab (control/smart als null gemeldet): bald neues. */
+  let diverged = false;
   return {
     next(snap, now) {
       /** @type {Array<['live' | 'state', any]>} */
       const out = [];
       const print = fingerprint(snap);
       const changed = print !== lastPrint;
-      if (lastPrint === null || now - lastState >= STATE_MS || (changed && now - lastState >= STATE_MIN_MS)) {
+      if (
+        lastPrint === null ||
+        now - lastState >= STATE_MS ||
+        ((changed || diverged) && now - lastState >= STATE_MIN_MS)
+      ) {
         out.push(['state', snap]);
         lastState = lastLive = now;
         lastPrint = print;
+        diverged = false;
         sentControl.clear();
         sentSmart.clear();
         const c = snap.control;
+        hasControl = Boolean(c);
+        hasSmart = Boolean(c?.smart);
         if (c) {
           changedOnly(pick(c, CONTROL_LIVE), sentControl);
           if (c.smart) changedOnly(pick(c.smart, SMART_LIVE), sentSmart);
@@ -201,11 +229,24 @@ export function createStreamer() {
       if (now - lastLive >= LIVE_MS - LIVE_SLACK_MS) {
         /** @type {Record<string, any>} */
         const live = liveOf(snap);
-        if (live.control) {
+        if (!hasControl) delete live.control;
+        else if (!live.control) {
+          // Lüftersteuerung weg: melden, danach wartet die Oberfläche aufs nächste volle Bild.
+          live.control = null;
+          hasControl = hasSmart = false;
+          diverged = true;
+          sentControl.clear();
+          sentSmart.clear();
+        } else {
           const {smart, ...rest} = live.control;
           /** @type {Record<string, any>} */
           const control = changedOnly(rest, sentControl);
-          if (smart) {
+          if (hasSmart && !smart) {
+            control.smart = null;
+            hasSmart = false;
+            diverged = true;
+            sentSmart.clear();
+          } else if (hasSmart) {
             const s = changedOnly(smart, sentSmart);
             if (Object.keys(s).length) control.smart = s;
           }

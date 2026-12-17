@@ -1,16 +1,25 @@
 // @ts-check
 // 4.0: Live-Strom (SSE, ?v=2). „state“ bringt das volle Bild, „live“ 1×/s Messwerte und geänderte Lüfterfelder;
 // beides wird hier zu einem Bild zusammengeführt (state.snap) – die Ansichten sehen keinen Unterschied.
-// Wächter: kommt 10 s nichts, wird neu verbunden (Fire TV im Standby, schwaches WLAN).
+// Wächter: kommt 10 s nichts, wird neu verbunden (Fire TV im Standby, schwaches WLAN). Kommt nach mehr als
+// 20 s Stille wieder etwas, wird der 15-min-Verlauf vom Server nachgeladen und eingefügt (sonst Loch).
 import {api} from './ui.js';
 
 /** Ohne neue Daten gilt ein Bild nach 7 s als veraltet. */
 export const STALE_MS = 7000;
 const RECONNECT_MS = 10000;
-const BUFFER_MS = 15.5 * 60_000;
+export const BUFFER_MS = 15.5 * 60_000;
+/** Nach so langer Stille den Verlauf nachladen. */
+export const HISTORY_GAP_MS = 20_000;
+/** Mindestabstand zweier Punkte im Puffer. */
+const MIN_GAP_MS = 800;
+/** Springt die Server-Uhr weiter zurück, beginnt der Puffer neu. */
+const CLOCK_BACK_MS = 5000;
 
 /**
- * Live-Teil in das letzte volle Bild einsetzen (reine Funktion, getestet).
+ * Live-Teil in das letzte volle Bild einsetzen (reine Funktion, getestet). Lüfterfelder kommen nur bei
+ * Änderung; null heißt „entfernt“ (Feld, smart oder die ganze Lüftersteuerung). Fehlt im Grundbild control
+ * bzw. smart, bleibt es dabei – die Felder kommen mit dem nächsten vollen Bild (der Server rechnet so).
  * @param {any} base letztes volles Bild
  * @param {any} live
  */
@@ -21,12 +30,60 @@ export function mergeLive(base, live) {
   for (const [k, m] of Object.entries(live.measurements ?? {})) measurements[k] = {...measurements[k], ...m};
   const c = base.control;
   const lc = live.control;
+  let control = c;
+  if (lc === null) control = null;
+  else if (c && lc) {
+    const {smart, ...rest} = lc;
+    control = {...c, ...rest};
+    if (smart === null) control.smart = null;
+    else if (smart && c.smart) control.smart = {...c.smart, ...smart};
+  }
   return {
     ...base,
     timestamp: live.timestamp ?? base.timestamp,
     measurements,
-    control: c && lc ? {...c, ...lc, smart: c.smart && lc.smart ? {...c.smart, ...lc.smart} : c.smart} : c,
+    control,
   };
+}
+
+/**
+ * Punkt an den Puffer hängen (ändert ihn): höchstens einer je 800 ms, älter als 15,5 min fällt heraus.
+ * Springt die Server-Uhr zurück (Zeit gestellt), beginnt der Puffer neu – sonst würde jeder weitere
+ * Punkt als „zu früh“ abgelehnt.
+ * @param {any[]} buf
+ * @param {{at: number}} p
+ * @returns {boolean} übernommen
+ */
+export function pushPoint(buf, p) {
+  if (!Number.isFinite(p.at)) return false;
+  const last = buf.at(-1);
+  if (last) {
+    if (p.at < last.at - CLOCK_BACK_MS) buf.length = 0;
+    else if (p.at - last.at < MIN_GAP_MS) return false;
+  }
+  buf.push(p);
+  const cut = p.at - BUFFER_MS;
+  let i = 0;
+  while (i < buf.length && buf[i].at < cut) i++;
+  if (i) buf.splice(0, i);
+  return true;
+}
+
+/**
+ * Verlauf vom Server und Puffer zusammenführen: sortiert, je 800 ms ein Punkt, höchstens 15,5 min.
+ * @param {Array<{at: number}>} history
+ * @param {Array<{at: number}>} buffer
+ */
+export function mergePoints(history, buffer) {
+  const all = [...history, ...buffer].filter(p => Number.isFinite(p.at)).sort((a, b) => a.at - b.at);
+  /** @type {any[]} */
+  const out = [];
+  for (const p of all) {
+    const last = out.at(-1);
+    if (!last || p.at - last.at >= MIN_GAP_MS) out.push(p);
+  }
+  const cut = (out.at(-1)?.at ?? 0) - BUFFER_MS;
+  return out.filter(p => p.at >= cut);
 }
 
 /**
@@ -47,9 +104,10 @@ function toPoint(at, get) {
 
 /**
  * @param {ReturnType<typeof import('./store.js').createStore>} store
- * @param {{log: (text: string, tone?: string) => void}} deps
+ * @param {{log: (text: string, tone?: string) => void, api?: {get: (path: string) => Promise<any>}}} deps
+ *   api: im Test ersetzbar
  */
-export function createStream(store, {log}) {
+export function createStream(store, {log, api: http = api}) {
   const st = /** @type {any} */ (store.state);
   /** @type {EventSource | null} */
   let source = null;
@@ -70,7 +128,10 @@ export function createStream(store, {log}) {
     const listen = (name, fn) =>
       es.addEventListener(name, e => {
         if (es !== source) return;
-        lastAt = Date.now();
+        const now = Date.now();
+        // Wieder Daten nach langer Stille (Standby, Funkloch): Lücke im Verlauf füllen.
+        if (lastAt && now - lastAt > HISTORY_GAP_MS) loadHistory();
+        lastAt = now;
         try {
           fn(JSON.parse(/** @type {MessageEvent} */ (e).data));
         } catch {
@@ -96,7 +157,7 @@ export function createStream(store, {log}) {
     es.onerror = () => {
       if (es !== source) return;
       setStream('error');
-      api.get('/api/me').catch(() => {});
+      http.get('/api/me').catch(() => {});
       if (es.readyState === EventSource.CLOSED && !retry) retry = setTimeout(connect, 5000);
     };
   }
@@ -130,29 +191,27 @@ export function createStream(store, {log}) {
   /** @param {any} s @param {number} at */
   function pushBuffer(s, at) {
     if (!Number.isFinite(at)) return;
-    const last = st.buffer.at(-1);
-    if (last && at - last.at < 800) return;
     const m = s.measurements ?? {};
-    st.buffer.push(
+    pushPoint(
+      st.buffer,
       toPoint(at, k => (m[k]?.status === 'valid' && Number.isFinite(m[k].value) ? m[k].value : null)),
     );
-    const cut = at - BUFFER_MS;
-    let i = 0;
-    while (i < st.buffer.length && st.buffer[i].at < cut) i++;
-    if (i) st.buffer.splice(0, i);
   }
+  let historyBusy = false;
   async function loadHistory() {
+    if (historyBusy) return;
+    historyBusy = true;
     try {
-      const d = await api.get('/api/history?minutes=15');
+      const d = await http.get('/api/history?minutes=15');
       const pts = (d?.points ?? [])
         .map((/** @type {any} */ p) => toPoint(Date.parse(p.at), k => (Number.isFinite(p[k]) ? p[k] : null)))
         .filter((/** @type {any} */ p) => Number.isFinite(p.at));
-      const merged = new Map();
-      for (const p of [...pts, ...st.buffer]) merged.set(p.at, p);
-      st.buffer = [...merged.values()].sort((a, b) => a.at - b.at);
+      st.buffer = mergePoints(pts, st.buffer);
       store.emit('buffer');
     } catch {
       // Verlauf ist Komfort: ohne ihn füllt der Strom den Puffer.
+    } finally {
+      historyBusy = false;
     }
   }
   return {connect, watch, loadHistory};

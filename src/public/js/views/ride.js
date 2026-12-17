@@ -212,7 +212,6 @@ function riding(root, ctx) {
   const st = ctx.st;
   // Kopf: Aufzeichnung und Runde
   const recPill = h('span.pill.rec', null, h('i.rec-dot'), h('span.num'));
-  const notRec = h('span.pill', null, 'Nicht aufgezeichnet');
   const lapNum = h('span.num');
   const lapTime = h('span.num');
   const lapCmp = h('span.faint');
@@ -222,7 +221,7 @@ function riding(root, ctx) {
     {href: '#/full', data: {k: 'full'}, attrs: {'aria-label': 'Vollbild', title: 'Vollbild (F)'}},
     icon('race'),
   );
-  const head = h('header.ride-head', null, recPill, notRec, lapBox, h('span.spacer'), fullBtn);
+  const head = h('header.ride-head', null, recPill, lapBox, h('span.spacer'), fullBtn);
   // Leistung
   const watts = h('span.power-value.num', null, '—');
   const zone = h('span.zone-chip');
@@ -393,7 +392,6 @@ function riding(root, ctx) {
       const lc = ctx.liveCtx();
       const s = sessionView({active: st.active, analysis: st.analysis, now: ctx.now()});
       show(recPill, s.recording);
-      show(notRec, !s.recording);
       show(lapBox, s.recording);
       text(/** @type {Element} */ (recPill.lastChild), s.time);
       text(lapNum, String(s.lap));

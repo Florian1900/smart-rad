@@ -1,5 +1,7 @@
 // @ts-check
 // DOM toolkit: element builder, API client, confirmation dialog, feedback, preferences.
+import {appHash} from './nav.js';
+
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
@@ -72,7 +74,8 @@ async function request(path, {method = 'GET', body, signal} = {}) {
     throw new ApiError('Server nicht erreichbar', 0);
   }
   if (r.status === 401) {
-    location.assign('/login');
+    // Ziel merken (TV-Lesezeichen auf #/full): die Anmeldeseite kehrt nach dem Entsperren dorthin zurück.
+    location.assign(`/login${appHash(location.hash)}`);
     throw new ApiError('PIN-Anmeldung erforderlich', 401);
   }
   let data = null;
@@ -99,6 +102,16 @@ export function feedback(node, msg, tone = '') {
 }
 
 // ---------- Confirmation dialog ----------
+/** @type {((onBack: () => void) => {close: () => void}) | null} */
+let dialogHistory = null;
+/**
+ * Hülle (app.js): eigener Verlaufseintrag für den offenen Dialog – Zurück am TV (history.back) bricht ab,
+ * statt die Seite darunter zu wechseln.
+ * @param {(onBack: () => void) => {close: () => void}} fn
+ */
+export function setDialogHistory(fn) {
+  dialogHistory = fn;
+}
 // Promise<boolean>. Danger/warn dialogs focus "Abbrechen" first; `acknowledge` requires a checkbox.
 export function confirmDialog({
   title,
@@ -165,7 +178,11 @@ export function confirmDialog({
         done(false);
       }
     };
+    /** @type {{close: () => void} | null} */
+    let entry = null;
     function cleanup() {
+      entry?.close();
+      entry = null;
       ok.removeEventListener('click', onOk);
       cancel.removeEventListener('click', onCancel);
       ack.removeEventListener('change', onAck);
@@ -178,6 +195,7 @@ export function confirmDialog({
     d.addEventListener('close', onClose);
     d.addEventListener('keydown', onKey);
     d.showModal();
+    entry = dialogHistory?.(() => d.open && d.close('cancel')) ?? null;
     (tone === 'default' && !acknowledge ? ok : acknowledge ? ack : cancel).focus();
   });
 }

@@ -18,6 +18,7 @@ import {
   shortLevel,
   fanStage,
   smartPanelView,
+  fanStateText,
 } from './core.js';
 
 /** Nach dem letzten Tritt bleibt „Unterwegs“ so lange stehen (kurze Pausen kippen die Ansicht nicht). */
@@ -76,7 +77,7 @@ export function powerView(m, ftp) {
 }
 
 /**
- * Puls mit Zone. Ohne Pulsgurt oder HFmax ein erklärender Hinweis statt Zone.
+ * Puls mit Zone. Ohne Pulsgurt ein kurzer Hinweis; ohne HFmax keine Zone (Hinweis steht im Athletenprofil).
  * @param {any} m
  * @param {number | null} hrMax
  * @param {boolean} [present] Pulsgurt eingerichtet
@@ -88,7 +89,7 @@ export function hrView(m, hrMax, present = true) {
   return {
     ...base,
     zone: z,
-    zoneText: !present ? 'kein Pulsgurt' : z ? `Z${z} ${HR_ZONES[z - 1].name}` : hrMax ? '' : 'HFmax fehlt',
+    zoneText: !present ? 'kein Pulsgurt' : z ? `Z${z} ${HR_ZONES[z - 1].name}` : '',
     pct: h !== null && hrMax ? `${num((h / hrMax) * 100)} % HFmax` : '',
     ruler: z && hrMax && h !== null ? Math.max(0, Math.min(1, (h / hrMax - 0.5) / 0.5)) : null,
   };
@@ -186,16 +187,15 @@ export function deviceChips(snap, stale, m) {
 export function fanLine(snap) {
   const c = snap?.control;
   if (!c || !hardwareOf(snap).fan.present) return null;
-  if (!snap.links?.fan?.connected)
-    return {tone: 'warn', text: 'Funkstation nicht erreichbar – Lüfter nicht steuerbar'};
+  if (!snap.links?.fan?.connected) return {tone: 'warn', text: 'Funkstation offline'};
   const name = c.algorithm === 'smart' && c.smart?.available ? 'Smart Auto' : 'Automatik';
   if (c.mode === 'Automatik') {
     const level = c.algorithm === 'smart' ? c.smart?.level : c.sentLevel;
     return {tone: 'ok', text: `${name} regelt${level ? ` · ${level}` : ''}`};
   }
-  if (c.mode === 'Simulation') return {tone: 'info', text: 'Simulation läuft – es wird nichts gesendet'};
-  if (c.smart?.autoArm) return {tone: 'ok', text: `${name} startet von selbst, sobald du fährst`};
-  return {tone: 'idle', text: 'Automatik aus – Stufen nur von Hand'};
+  if (c.mode === 'Simulation') return {tone: 'info', text: 'Simulation (sendet nichts)'};
+  if (c.smart?.autoArm) return {tone: 'ok', text: `${name} startet beim Losfahren`};
+  return {tone: 'idle', text: 'Automatik aus'};
 }
 
 /**
@@ -224,13 +224,35 @@ export function coolSheetView(snap) {
   const running = c.mode !== 'Manuell';
   const smart = smartPanelView(c);
   const smartOk = Boolean(c.smart?.available);
+  const power = c.smart?.fanPower;
+  const known = power === 'an' || power === 'aus';
+  const autoPower = Boolean(c.powerButton) && c.smart?.autoPower !== false;
+  // Start mit ausgeschaltetem Lüfter: Smart Auto wärmt ohne Wind auf, oder die Automatik schaltet selbst ein.
+  const offOk = (c.algorithm === 'smart' && smartOk) || autoPower;
+  const canStart = !running && Boolean(c.canArm?.ok);
+  /** @type {{action: string, label: string, primary: boolean}[]} */
+  const starts = !canStart
+    ? []
+    : autoPower && known && (power === 'an' || offOk)
+      ? // Zustand bekannt und Smart Auto schaltet selbst: ein Knopf genügt.
+        [
+          {
+            action: power === 'an' ? 'auto_start_on' : 'auto_start_off',
+            label: 'Automatik starten',
+            primary: true,
+          },
+        ]
+      : [
+          {action: 'auto_start_on', label: 'Starten – Lüfter ist an', primary: true},
+          ...(offOk ? [{action: 'auto_start_off', label: 'Starten – Lüfter ist aus', primary: false}] : []),
+        ];
   return {
     online: fanOnline,
     mode: c.mode,
     running,
     status: running
       ? c.mode === 'Simulation'
-        ? 'Simulation läuft – es wird nichts gesendet'
+        ? 'Simulation (sendet nichts)'
         : `${c.algorithm === 'smart' && smartOk ? 'Smart Auto' : 'Automatik'} regelt${c.phase ? ` · ${c.phase}` : ''}`
       : 'Manuell',
     levels: levels.map((label, i) => ({
@@ -240,11 +262,21 @@ export function coolSheetView(snap) {
       sent: sent === i + 1,
     })),
     lastCommand: c.lastCommand ?? null,
-    power: c.powerButton ? {state: c.smart?.fanPower ?? 'unbekannt'} : null,
+    power: c.powerButton
+      ? {
+          state: power ?? 'unbekannt',
+          text: fanStateText(c.smart),
+          known,
+          busy: Boolean(c.smart?.powerBusy),
+        }
+      : null,
+    autoPower: c.powerButton && c.smart ? autoPower : null,
+    starts,
+    suppressed: Boolean(c.smart?.autoSuppressed),
     recommendation: smart?.recommendation ?? null,
-    canStart: !running && Boolean(c.canArm?.ok),
+    canStart,
     startBlocked: !running && !c.canArm?.ok ? (c.canArm?.reason ?? 'Nicht bereit') : null,
-    canStartOff: !running && Boolean(c.canArm?.ok) && c.algorithm === 'smart' && smartOk,
+    canStartOff: canStart && offOk,
     algorithm: smartOk
       ? {
           smart: c.algorithm === 'smart',
@@ -309,11 +341,18 @@ export function fanAsk(action, c) {
               : c?.smart?.fanPower === 'aus'
                 ? 'Der Lüfter ist laut SMART RAD aus – Power schaltet ihn ein.'
                 : 'Ein- oder Ausschalten: der Lüfter meldet seinen Zustand nicht zurück.',
+            'SMART RAD merkt sich danach den neuen Zustand. Stimmt er nicht, im Kühlung-Blatt „Lüfter ist an/aus“ wählen.',
           ],
         },
       };
+    case 'fan_state_on':
+    case 'fan_state_off':
+      // Nur eine Angabe für SMART RAD – es wird nichts gesendet.
+      return {confirm: '', dialog: null};
     case 'boost_start':
-      return c?.smart?.fanPower === 'an'
+      // Lüfter an, oder bekannt aus und Smart Auto schaltet selbst ein: ohne Rückfrage.
+      return c?.smart?.fanPower === 'an' ||
+        (c?.smart?.fanPower === 'aus' && c?.powerButton && c?.smart?.autoPower !== false)
         ? {confirm: '', dialog: null}
         : {
             confirm: 'BOOST',

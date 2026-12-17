@@ -221,6 +221,101 @@ test('Streamer: Lüfterfelder im live nur bei Änderung; die Oberfläche führt 
   assert.equal(base.measurements.power.unit, 'W');
 });
 
+test('FEHLER: verschwundene Felder, smart und Lüftersteuerung kommen als null an', async () => {
+  const {mergeLive} = await import('../src/public/js/stream.js');
+  const s = createStreamer();
+  const a = realistic(0);
+  a.control.reason = 'Kühlbedarf 40 % → I';
+  const [[, state]] = s.next(a, 0);
+  // Feld und smart fallen weg; der Fingerabdruck ändert sich, das volle Bild ist aber noch gedrosselt.
+  const b = realistic(1);
+  b.control.smart = null;
+  const [[name, gone]] = s.next(b, 1000);
+  assert.equal(name, 'live');
+  assert.deepEqual(gone.control, {reason: null, smart: null});
+  let base = mergeLive(state, gone);
+  assert.equal(base.control.reason, null, 'kein alter Grund mehr');
+  assert.equal(base.control.smart, null, 'kein altes smart mehr');
+  assert.equal(base.control.settings.watt2, 185, 'der Rest bleibt');
+  // smart kehrt zurück: die Oberfläche hat keins, kann Teile also nicht einsetzen – nichts senden,
+  // nichts als gesendet merken; das nächste volle Bild bringt alles.
+  const c = realistic(2);
+  c.control.smart.level = 'Stufe II';
+  const [[name2, back]] = s.next(c, 1900);
+  assert.equal(name2, 'live');
+  assert.equal(back.control?.smart, undefined);
+  base = mergeLive(base, back);
+  assert.equal(base.control.smart, null);
+  const [[name3, full]] = s.next(c, 2800);
+  assert.equal(name3, 'state', 'Oberfläche weicht ab: volles Bild, sobald die Drossel es erlaubt');
+  assert.equal(full.control.smart.level, 'Stufe II');
+  // Danach wieder nur Änderungen
+  const d = realistic(3);
+  d.control.smart.level = 'Stufe III';
+  const [[, delta]] = s.next(d, 3800);
+  assert.deepEqual(delta.control.smart, {level: 'Stufe III'});
+});
+
+test('FEHLER: ohne Lüftersteuerung im letzten vollen Bild gehen keine Lüfterfelder raus', async () => {
+  const {mergeLive} = await import('../src/public/js/stream.js');
+  const s = createStreamer();
+  const [[, state]] = s.next(snap({control: null}), 0);
+  const withFan = snap();
+  const [[name, l]] = s.next(withFan, 1000);
+  assert.equal(name, 'live');
+  assert.equal('control' in l, false, 'Oberfläche könnte sie nicht einsetzen');
+  assert.equal(mergeLive(state, l).control, null);
+  assert.deepEqual(
+    s.next(withFan, STATE_MIN_MS).map(([n]) => n),
+    ['state'],
+    'Lüftersteuerung neu: volles Bild',
+  );
+  // Lüftersteuerung fällt weg: null, die Oberfläche übernimmt es
+  const [[, gone]] = s.next(snap({control: null}), STATE_MIN_MS + 1000);
+  assert.equal(gone.control, null);
+  assert.equal(mergeLive(withFan, gone).control, null);
+});
+
+test('live: Power-Automatik sofort im live; Schalter autoPower löst ein volles Bild aus', () => {
+  const a = snap();
+  Object.assign(a.control.smart, {
+    fanPower: 'aus',
+    fanPowerSource: 'Annahme',
+    fanPowerAt: null,
+    powerBusy: false,
+    autoSuppressed: false,
+    autoPower: true,
+  });
+  const s = createStreamer();
+  s.next(a, 0);
+  const b = structuredClone(a);
+  Object.assign(b.control.smart, {
+    fanPower: 'an',
+    fanPowerSource: 'Automatik',
+    fanPowerAt: '2026-12-17T18:00:01.000Z',
+    powerBusy: true,
+  });
+  assert.equal(fingerprint(b), fingerprint(a), 'Power-Stand allein: kein volles Bild nötig');
+  const [[name, l]] = s.next(b, 1000);
+  assert.equal(name, 'live');
+  assert.deepEqual(l.control.smart, {
+    fanPower: 'an',
+    fanPowerSource: 'Automatik',
+    fanPowerAt: '2026-12-17T18:00:01.000Z',
+    powerBusy: true,
+  });
+  const c = structuredClone(b);
+  c.control.smart.autoSuppressed = true;
+  assert.deepEqual(s.next(c, 2000)[0][1].control.smart, {autoSuppressed: true});
+  const off = structuredClone(c);
+  off.control.smart.autoPower = false;
+  assert.notEqual(fingerprint(off), fingerprint(c));
+  assert.deepEqual(
+    s.next(off, 3000).map(([n]) => n),
+    ['state'],
+  );
+});
+
 async function server(opts = {}) {
   const store = new TelemetryStore();
   const auth = {check: () => true, login: () => ({ok: false}), prune() {}};

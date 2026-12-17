@@ -67,7 +67,8 @@ test('live fields: valid 0 W, stale values and idle recording are honest', () =>
   assert.deepEqual([fieldValue('power', ctx).text, fieldValue('power', ctx).ok], ['0', true]);
   assert.equal(fieldValue('zone', ctx).text, 'Z1');
   assert.equal(fieldValue('pctFtp', ctx).text, '0');
-  assert.equal(fieldValue('recordTime', ctx).note, 'keine Aufnahme');
+  assert.equal(fieldValue('recordTime', ctx).note, '');
+  assert.equal(fieldValue('recordTime', ctx).text, '—');
   const stale = {...ctx, m: {power: {value: null, status: 'stale'}}};
   assert.deepEqual(
     [fieldValue('power', stale).text, fieldValue('power', stale).ok, fieldValue('power', stale).note],
@@ -438,4 +439,44 @@ test('Smart-Auto-Panel: freigegeben → Wechsel auch während der Fahrt, Hinweis
   });
   assert.equal(running.canChoose, true);
   assert.match(running.hint, /Von selbst gestartet/);
+});
+
+test('Smart Auto schaltet selbst: Hinweise, Lüfterzustand mit Herkunft, Korrektur in der Kühlleiste', async () => {
+  const {smartPanelView, coolbarView, fanStateText} = await import('../src/public/js/core.js');
+  const base = {available: true, released: true, autoArm: false, shadowMinutes: 0, shadowRequired: 20};
+  const c = (/** @type {any} */ smart, over = {}) => ({
+    mode: 'Automatik',
+    algorithm: 'smart',
+    powerButton: true,
+    smart: {...base, ...smart},
+    ...over,
+  });
+  assert.match(smartPanelView(c({fanPower: 'an'})).hint, /schaltet den Lüfter selbst ein und aus/);
+  assert.match(smartPanelView(c({fanPower: 'unbekannt'})).hint, /Lüfterzustand unbekannt/);
+  assert.match(smartPanelView(c({fanPower: 'an', autoPower: false})).hint, /Empfehlung/);
+  assert.match(smartPanelView(c({fanPower: 'an'}, {powerButton: false})).hint, /ohne Power-Taste/);
+  assert.equal(smartPanelView(c({fanPower: 'unbekannt'})).fanUnknown, true);
+  assert.equal(smartPanelView(c({fanPower: 'an'})).autoPower, true);
+  assert.match(
+    smartPanelView({
+      mode: 'Manuell',
+      algorithm: 'smart',
+      powerButton: true,
+      smart: {...base, autoArm: true, autoSuppressed: true},
+    }).hint,
+    /Selbststart pausiert/,
+  );
+  assert.equal(fanStateText({fanPower: 'aus', fanPowerSource: 'Nutzer'}), 'aus · von dir');
+  assert.equal(fanStateText({fanPower: 'an', fanPowerSource: 'Annahme'}), 'an · angenommen');
+  assert.equal(fanStateText({fanPower: 'unbekannt', fanPowerSource: 'Automatik'}), 'unbekannt');
+  assert.equal(fanStateText(null), '—');
+  const unknown = coolbarView(c({fanPower: 'unbekannt', level: 'Stufe I'}));
+  assert.deepEqual(unknown.show.slice(-2), ['fan_state_on', 'fan_state_off']);
+  assert.ok(!coolbarView(c({fanPower: 'an', level: 'Stufe I'})).show.includes('fan_state_on'));
+  assert.ok(!coolbarView(c({fanPower: 'unbekannt'}, {powerButton: false})).show.includes('fan_state_on'));
+  assert.equal(coolbarView(c({fanPower: 'aus', powerBusy: true})).note, 'Lüfter wird geschaltet');
+  assert.equal(
+    coolbarView({mode: 'Manuell', powerButton: true, smart: {...base, fanPower: 'unbekannt'}}).show.length,
+    0,
+  );
 });

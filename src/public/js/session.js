@@ -2,21 +2,36 @@
 // 4.0: Daten vom Server und Bedienaktionen. Start: ein Abruf /api/app; danach nur, was gebraucht wird
 // (laufende Einheit alle 5 s, Analyse beim Fahren, Übersicht im Verlauf, Protokoll in den Einstellungen).
 // Aktionen: Training starten (mit Automatik), Runde, beenden, Lüfter-Aktionen, Sperren.
+// Schlägt /api/app fehl, wird alle 5 s nachgefasst; bis dahin lädt schedule() nichts anderes (sonst
+// doppelte Abrufe beim Start). Eigene Änderungen (Start, Stopp, Runde) erhöhen einen Generationszähler:
+// ältere Antworten werden verworfen und gleich neu geladen – sonst setzte eine Abfrage, die vor dem Start
+// lief, die Aufzeichnung wieder zurück.
 import {api, confirmDialog} from './ui.js';
 import {duration} from './core.js';
 import {fanAsk, serverAction} from './model.js';
 
+/** Nach einem Fehlschlag von /api/app erneut versuchen nach … */
+export const BOOT_RETRY_MS = 5000;
+
 /**
  * @param {ReturnType<typeof import('./store.js').createStore>} store
- * @param {{go: (hash: string) => void, toast: (text: string, tone?: string) => void}} deps
+ * @param {{
+ *   go: (hash: string) => void,
+ *   toast: (text: string, tone?: string) => void,
+ *   api?: {get: (path: string) => Promise<any>, post: (path: string, body?: any) => Promise<any>},
+ *   confirm?: (opts: any) => Promise<boolean>,
+ * }} deps api/confirm: im Test ersetzbar
  */
-export function createSession(store, {go, toast}) {
+export function createSession(store, {go, toast, api: http = api, confirm = confirmDialog}) {
   const st = /** @type {any} */ (store.state);
-  const lastRun = new Map(),
-    inFlight = new Set();
-  let analysisReq = 0;
+  const lastRun = new Map();
+  /** @type {Map<string, {again: boolean, done: Promise<void>}>} */
+  const running = new Map();
   let busy = false;
   let lastLapAt = 0;
+  let booted = false;
+  /** Zählt eigene Änderungen (Start, Stopp, Runde): Antworten auf ältere Abfragen sind veraltet. */
+  let gen = 0;
 
   /** @param {string} text @param {string} [tone] */
   function log(text, tone = '') {
@@ -24,18 +39,40 @@ export function createSession(store, {go, toast}) {
     st.events.length = Math.min(st.events.length, 80);
     store.emit('events');
   }
-  /** @param {string} key @param {() => Promise<void>} fn */
-  async function once(key, fn) {
-    if (inFlight.has(key)) return;
-    inFlight.add(key);
-    lastRun.set(key, Date.now());
-    try {
-      await fn();
-    } catch (e) {
-      if (/** @type {any} */ (e)?.status !== 401) console.warn(key, /** @type {any} */ (e)?.message);
-    } finally {
-      inFlight.delete(key);
+  /**
+   * Eine Abfrage je Schlüssel. Läuft sie schon, wartet der Aufrufer auf sie; mit force wird danach noch
+   * einmal geladen (die laufende Antwort kann älter sein als die eigene Änderung). Liefert fn false
+   * (Antwort veraltet), wird ebenfalls gleich neu geladen.
+   * @param {string} key
+   * @param {() => Promise<boolean | void>} fn
+   * @param {boolean} [force]
+   * @returns {Promise<void>}
+   */
+  function once(key, fn, force = false) {
+    const job = running.get(key);
+    if (job) {
+      if (force) job.again = true;
+      return job.done;
     }
+    const next = {again: false, done: Promise.resolve()};
+    running.set(key, next);
+    next.done = (async () => {
+      try {
+        // Höchstens viermal hintereinander (gegen eine Schleife, falls sich ständig etwas ändert).
+        for (let n = 0; n < 4 && (n === 0 || next.again); n++) {
+          next.again = false;
+          lastRun.set(key, Date.now());
+          try {
+            if ((await fn()) === false) next.again = true;
+          } catch (e) {
+            if (/** @type {any} */ (e)?.status !== 401) console.warn(key, /** @type {any} */ (e)?.message);
+          }
+        }
+      } finally {
+        running.delete(key);
+      }
+    })();
+    return next.done;
   }
 
   /** @param {any} w Antwort von /api/workouts bzw. /api/app.workouts */
@@ -45,7 +82,7 @@ export function createSession(store, {go, toast}) {
     st.latest = w.items ?? [];
     const err = w.recording?.error ?? null;
     if (err && err !== st.recording.error) log(err, 'crit');
-    st.recording = {error: err};
+    st.recording = {error: err, sampleIntervalMs: w.recording?.sampleIntervalMs ?? 1000};
     const resumed = w.recording?.resumed;
     if (resumed && st.active?.id === resumed.workoutId && st.resumedNoted !== resumed.workoutId) {
       st.resumedNoted = resumed.workoutId;
@@ -64,67 +101,105 @@ export function createSession(store, {go, toast}) {
     store.emit('workouts');
   }
 
-  async function boot() {
-    await once('app', async () => {
-      const d = await api.get('/api/app');
+  /** Start: Athlet, Version, Lüfter-Info und Einheiten in einem Abruf. Fehlschlag: schedule() fasst nach. */
+  function boot() {
+    return once('app', async () => {
+      const g = gen;
+      const d = await http.get('/api/app');
       st.version = d.version;
       st.athlete = d.athlete;
       st.smartInfo = d.smart;
-      lastRun.set('workouts', Date.now());
-      takeWorkouts(d.workouts);
+      booted = true;
       store.emit('athlete', 'smart');
+      // Start/Stopp während des Ladens: die mitgelieferten Einheiten sind veraltet.
+      if (g !== gen) refreshWorkouts(true);
+      else {
+        lastRun.set('workouts', Date.now());
+        takeWorkouts(d.workouts);
+      }
     });
   }
-  const refreshWorkouts = () =>
-    once('workouts', async () => takeWorkouts(await api.get('/api/workouts?limit=5')));
+  /** @param {boolean} [force] nach eigener Änderung: auch eine laufende Abfrage nachladen */
+  const refreshWorkouts = (force = false) =>
+    once(
+      'workouts',
+      async () => {
+        const g = gen;
+        const w = await http.get('/api/workouts?limit=5');
+        if (g !== gen) return false;
+        takeWorkouts(w);
+      },
+      force === true,
+    );
   /** @param {boolean} [force] */
   function refreshAnalysis(force = false) {
-    if (!st.active) return;
-    if (force) inFlight.delete('analysis');
-    return once('analysis', async () => {
-      const id = st.active.id,
-        req = ++analysisReq;
-      const d = await api.get(`/api/workouts/${id}/analysis`);
-      if (req !== analysisReq || st.active?.id !== id) return;
-      st.analysis = d.analysis;
-      st.active = {...st.active, ...d.workout};
-      store.emit('analysis');
-    });
+    if (!st.active) return Promise.resolve();
+    return once(
+      'analysis',
+      async () => {
+        if (!st.active) return;
+        const id = st.active.id,
+          g = gen;
+        const d = await http.get(`/api/workouts/${id}/analysis`);
+        if (g !== gen) return false;
+        if (st.active?.id !== id) return;
+        st.analysis = d.analysis;
+        st.active = {...st.active, ...d.workout};
+        store.emit('analysis');
+      },
+      force === true,
+    );
   }
   /** @param {boolean} [force] */
   function refreshOverview(force = false) {
-    if (force) inFlight.delete('overview');
-    return once('overview', async () => {
-      const d = await api.get('/api/training/overview?days=365');
-      st.overview = {items: d.items ?? [], at: Date.now()};
-      store.emit('overview');
-    });
+    return once(
+      'overview',
+      async () => {
+        // Ein Ladefehler wird sichtbar (st.overviewError), statt dass die Liste ewig „Lädt …“ zeigt.
+        try {
+          const d = await http.get('/api/training/overview?days=365');
+          st.overview = {items: d.items ?? [], at: Date.now()};
+          st.overviewError = null;
+        } catch (e) {
+          if (/** @type {any} */ (e)?.status === 401) throw e;
+          st.overviewError = /** @type {Error} */ (e)?.message || 'Laden fehlgeschlagen';
+        }
+        store.emit('overview');
+      },
+      force === true,
+    );
   }
   const refreshActivity = () =>
     once('activity', async () => {
-      st.activity = (await api.get('/api/activity')).items ?? [];
+      st.activity = (await http.get('/api/activity')).items ?? [];
       store.emit('activity');
     });
   const refreshAthlete = () =>
     once('athlete', async () => {
-      st.athlete = await api.get('/api/athlete');
+      st.athlete = await http.get('/api/athlete');
       store.emit('athlete');
     });
   const refreshSmart = () =>
     once('smart', async () => {
-      st.smartInfo = await api.get('/api/smart');
+      st.smartInfo = await http.get('/api/smart');
       store.emit('smart');
     });
 
   const due = (/** @type {string} */ key, /** @type {number} */ ms) =>
-    Date.now() - (lastRun.get(key) ?? 0) >= ms;
+    Date.now() - (lastRun.get(key) ?? -Infinity) >= ms;
   /** Jede Sekunde: nur nachladen, was die sichtbare Seite braucht. */
   function schedule() {
+    if (!booted) {
+      if (due('app', BOOT_RETRY_MS)) boot();
+      return;
+    }
     const area = st.route?.area;
     const riding = area === 'ride' || area === 'full';
     if (due('workouts', st.active || riding ? 5000 : 20000)) refreshWorkouts();
     if (st.active && due('analysis', riding ? 5000 : 15000)) refreshAnalysis();
-    if (area === 'history' && due('overview', 60000)) refreshOverview();
+    // Nur die Liste braucht die Übersicht im Takt; die Detailseite einer Einheit lädt ihre Daten selbst.
+    if (area === 'history' && !st.route?.param && due('overview', st.overviewError ? 10000 : 60000))
+      refreshOverview();
     if (area === 'settings' && due('activity', 10000)) refreshActivity();
   }
 
@@ -135,11 +210,12 @@ export function createSession(store, {go, toast}) {
     busy = true;
     store.emit('busy');
     try {
-      const r = await api.post('/api/workouts/start', {title: title.trim() || 'Indoor Cycling'});
+      const r = await http.post('/api/workouts/start', {title: title.trim() || 'Indoor Cycling'});
+      gen++;
       st.active = r.workout;
       st.analysis = null;
       toast(`Aufzeichnung läuft: ${r.workout.title}`, 'ok');
-      await refreshWorkouts();
+      await refreshWorkouts(true);
       refreshAnalysis(true);
     } catch (e) {
       toast(/** @type {Error} */ (e).message, 'crit');
@@ -152,7 +228,8 @@ export function createSession(store, {go, toast}) {
     if (!st.active || busy || Date.now() - lastLapAt < 1200) return;
     lastLapAt = Date.now();
     try {
-      const r = await api.post('/api/workouts/lap');
+      const r = await http.post('/api/workouts/lap');
+      gen++;
       toast(`Runde ${r.lap}`, 'ok');
       await refreshAnalysis(true);
     } catch (e) {
@@ -162,7 +239,7 @@ export function createSession(store, {go, toast}) {
   async function stop() {
     const a = st.active;
     if (!a || busy) return;
-    const ok = await confirmDialog({
+    const ok = await confirm({
       title: 'Training beenden?',
       tone: 'warn',
       confirmLabel: 'Beenden und speichern',
@@ -173,11 +250,12 @@ export function createSession(store, {go, toast}) {
     busy = true;
     st.stopping = true;
     try {
-      const r = await api.post('/api/workouts/stop');
+      const r = await http.post('/api/workouts/stop');
+      gen++;
       st.active = null;
       st.analysis = null;
       toast('Training gespeichert', 'ok');
-      await refreshWorkouts();
+      await refreshWorkouts(true);
       refreshOverview(true);
       go(`#/history/${r.workout?.id ?? a.id}`);
     } catch (e) {
@@ -196,11 +274,11 @@ export function createSession(store, {go, toast}) {
   async function fan(action) {
     if (busy || !action) return false;
     const ask = fanAsk(action, st.snap?.control);
-    if (ask.dialog && !(await confirmDialog(ask.dialog))) return false;
+    if (ask.dialog && !(await confirm(ask.dialog))) return false;
     busy = true;
     store.emit('busy');
     try {
-      const r = await api.post('/api/action', {action: serverAction(action), confirm: ask.confirm});
+      const r = await http.post('/api/action', {action: serverAction(action), confirm: ask.confirm});
       if (r?.message) toast(r.message, 'ok');
       log(r?.message ?? action, 'ok');
       return true;
@@ -219,7 +297,7 @@ export function createSession(store, {go, toast}) {
    */
   async function setAutoArm(on) {
     try {
-      await api.post('/api/control/smart', {autoArm: on});
+      await http.post('/api/control/smart', {autoArm: on});
       toast(on ? 'Selbststart an' : 'Selbststart aus', 'ok');
       return true;
     } catch (e) {
@@ -230,7 +308,7 @@ export function createSession(store, {go, toast}) {
 
   async function lock() {
     try {
-      await api.post('/api/logout');
+      await http.post('/api/logout');
     } catch {
       // auch ohne Antwort zur Anmeldung
     }

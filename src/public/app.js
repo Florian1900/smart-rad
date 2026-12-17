@@ -1,22 +1,26 @@
 // @ts-check
 // SMART RAD 4.0 – Hülle: Zustand, Navigation, Statuszeile, Blätter, Meldungen und Start.
 // Ansichten liegen unter js/views/ und melden sich nur für die Themen an, die sie zeichnen.
+// mount(main, ctx, route, scope): scope (js/shell.js) räumt beim Verlassen automatisch ab.
 import {effectiveMeasurements, dataIssues, worstLevel, clockTime, duration} from './js/core.js';
-import {$, $$, icon} from './js/ui.js';
-import {h, swap, text, show} from './js/dom.js';
+import {$, $$, icon, setDialogHistory} from './js/ui.js';
+import {h, swap, text, show, rebuild} from './js/dom.js';
 import {createStore} from './js/store.js';
 import {createNav} from './js/nav.js';
 import {installProfile} from './js/device.js';
 import {installSpatial} from './js/spatial.js';
 import {createStream, STALE_MS} from './js/stream.js';
 import {createSession} from './js/session.js';
-import {createAwake} from './js/awake.js';
+import {createAwake, stayAwake} from './js/awake.js';
+import {createScope, mountView, unmountView, topPill} from './js/shell.js';
+import {moving} from './js/model.js';
 import * as rideView from './js/views/ride.js';
 import * as fullView from './js/views/full.js';
 import * as historyView from './js/views/history.js';
 import * as settingsView from './js/views/settings.js';
 
-/** @typedef {{update?: (route: any) => void, unmount: () => void}} Mounted */
+/** @typedef {import('./js/shell.js').Mounted} Mounted */
+/** @typedef {import('./js/shell.js').Scope} Scope */
 const VIEWS = {ride: rideView, full: fullView, history: historyView, settings: settingsView};
 
 const store = createStore({
@@ -30,9 +34,10 @@ const store = createStore({
   version: '',
   active: /** @type {any} */ (null),
   analysis: /** @type {any} */ (null),
-  recording: {error: null},
+  recording: /** @type {{error: string | null, sampleIntervalMs?: number}} */ ({error: null}),
   latest: /** @type {any[]} */ ([]),
   overview: /** @type {any} */ (null),
+  overviewError: /** @type {string | null} */ (null),
   activity: /** @type {any[]} */ ([]),
   events: /** @type {any[]} */ ([]),
   route: /** @type {import('./js/nav.js').Route} */ ({area: 'ride', param: null}),
@@ -52,19 +57,24 @@ function toast(msg, tone = '') {
 }
 
 // ---------- Blatt (unten ausfahrend; am TV/PC mittig) ----------
+// Eigener Verlaufseintrag: Zurück (Silk/Android: history.back) schließt das Blatt statt die Seite zu
+// wechseln. Solange es offen ist, sind Hülle und Sprunglink inert (Tab und Steuerkreuz bleiben im Blatt).
 const sheet = {
   /** @type {(() => void) | null} */
   onClose: null,
   /** @type {Element | null} */
   returnFocus: null,
+  /** @type {import('./js/nav.js').Overlay | null} */
+  entry: null,
   /**
    * @param {string} title
    * @param {(body: HTMLElement) => (() => void) | void} build Inhalt bauen; Rückgabe: Aufräumen
    */
   open(title, build) {
+    const focus = this.isOpen() ? this.returnFocus : document.activeElement;
     this.close();
     const node = /** @type {HTMLElement} */ ($('#sheet'));
-    this.returnFocus = document.activeElement;
+    this.returnFocus = focus;
     const body = h('div.sheet-body');
     const close = h(
       'button.btn.icon-btn',
@@ -76,10 +86,14 @@ const sheet = {
     node.hidden = false;
     $('[data-sheet-backdrop]').hidden = false;
     node.dataset.open = 'true';
-    document.querySelector('.app')?.setAttribute('inert', '');
+    for (const n of $$('.app, .skip')) n.setAttribute('inert', '');
+    this.entry = nav.overlay(() => this.close());
     const cleanup = build(body);
     this.onClose = typeof cleanup === 'function' ? cleanup : null;
     /** @type {HTMLElement | null} */ (body.querySelector('button,a[href],input,select') ?? close).focus();
+  },
+  isOpen() {
+    return $('#sheet').dataset.open === 'true';
   },
   close() {
     const node = /** @type {HTMLElement} */ ($('#sheet'));
@@ -87,11 +101,19 @@ const sheet = {
     node.dataset.open = 'false';
     node.hidden = true;
     $('[data-sheet-backdrop]').hidden = true;
-    document.querySelector('.app')?.removeAttribute('inert');
-    this.onClose?.();
+    for (const n of $$('.app, .skip')) n.removeAttribute('inert');
+    // Eintrag im Verlauf wieder herausnehmen (Zurück hat ihn schon verlassen: dann nichts).
+    this.entry?.close();
+    this.entry = null;
+    const done = this.onClose;
     this.onClose = null;
+    try {
+      done?.();
+    } catch (e) {
+      console.error(e);
+    }
     swap(node);
-    /** @type {HTMLElement | null} */ (this.returnFocus)?.focus?.();
+    /** @type {HTMLElement | null} */ (this.returnFocus)?.focus?.({preventScroll: true});
     return true;
   },
 };
@@ -102,6 +124,8 @@ const nav = createNav({onRoute});
 const stream = createStream(store, {log: (t, tone) => session.log(t, tone)});
 const session = createSession(store, {go: hash => nav.go(hash), toast});
 const awake = createAwake();
+// Bestätigungsdialog: ebenfalls eigener Verlaufseintrag (Zurück am TV bricht ab).
+setDialogHistory(onBack => nav.overlay(onBack));
 
 const ctx = {
   store,
@@ -150,8 +174,37 @@ const ctx = {
 /** @typedef {typeof ctx} Ctx */
 
 // ---------- Ansichten ----------
-/** @type {{area: string, view: Mounted} | null} */
+/** @type {{area: string, view: Mounted, scope: Scope} | null} */
 let mounted = null;
+/**
+ * Statt einer leeren Seite: Meldung mit „Neu laden“.
+ * @param {HTMLElement} main
+ * @param {unknown} error
+ */
+function viewFailed(main, error) {
+  console.error(error);
+  swap(
+    main,
+    h(
+      'div.note',
+      {data: {tone: 'crit'}, attrs: {role: 'alert'}},
+      h('p', null, 'Diese Ansicht ließ sich nicht öffnen.'),
+      h('p.small.faint', null, String(/** @type {any} */ (error)?.message ?? error)),
+      h('button.btn', {type: 'button', data: {k: 'reload'}, onclick: () => location.reload()}, 'Neu laden'),
+    ),
+  );
+}
+/**
+ * @param {HTMLElement} main
+ * @param {import('./js/nav.js').Route} route
+ */
+function mountArea(main, route) {
+  unmountView(mounted);
+  swap(main);
+  const scope = createScope(store);
+  const view = mountView(VIEWS[route.area], {main, ctx, route, scope, fail: viewFailed});
+  mounted = {area: route.area, view, scope};
+}
 /**
  * @param {import('./js/nav.js').Route} route
  * @param {import('./js/nav.js').Route | null} prev
@@ -165,15 +218,18 @@ function onRoute(route, prev) {
     else t.removeAttribute('aria-current');
   }
   const main = /** @type {HTMLElement} */ ($('#main'));
-  if (mounted?.area === route.area && mounted.view.update) mounted.view.update(route);
-  else {
-    mounted?.view.unmount();
-    swap(main);
-    const mod = VIEWS[route.area];
-    mounted = {area: route.area, view: mod.mount(main, ctx, route)};
-  }
-  if (route.area === 'full') enterFull();
-  else if (prev?.area === 'full' && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  if (mounted?.area === route.area && mounted.view.update) {
+    try {
+      mounted.view.update(route);
+    } catch (e) {
+      console.error(e);
+      mountArea(main, route);
+    }
+  } else mountArea(main, route);
+  if (route.area === 'full') {
+    enterFull();
+    lastMoveAt = Date.now();
+  } else if (prev?.area === 'full' && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   if (prev && (prev.area !== route.area || prev.param !== route.param)) {
     window.scrollTo(0, 0);
     main.focus({preventScroll: true});
@@ -194,52 +250,55 @@ function enterFull() {
   if (!document.fullscreenElement && el.requestFullscreen)
     el.requestFullscreen({navigationUI: 'hide'}).catch(() => {});
 }
-/** Bildschirm wach halten: im Vollbild immer, auf „Fahren“ während einer Fahrt oder Aufzeichnung. */
+/** Letztes Treten oder Bedienen: das Vollbild gibt den Bildschirm nach 15 min ohne beides frei. */
+let lastMoveAt = Date.now();
+/** Bildschirm wach halten: im Vollbild (bis 15 min Leerlauf), auf „Fahren“ während Fahrt oder Aufzeichnung. */
 function wantAwake() {
-  const riding = Boolean(st.active) || st.snap?.control?.mode === 'Automatik';
-  awake.want(st.route.area === 'full' || (st.route.area === 'ride' && riding));
+  if (moving(ctx.measurements())) lastMoveAt = Date.now();
+  awake.want(
+    stayAwake({
+      area: st.route.area,
+      recording: Boolean(st.active),
+      automatic: st.snap?.control?.mode === 'Automatik',
+      idleMs: Date.now() - lastMoveAt,
+    }),
+  );
 }
+for (const type of ['keydown', 'pointerdown'])
+  document.addEventListener(type, () => (lastMoveAt = Date.now()), {capture: true, passive: true});
 
 // ---------- Statuszeile ----------
+// Aufzeichnungs-Pille bleibt stehen, nur ihre Zeit ändert sich (text()). Neu gebaut wird erst, wenn sich
+// der aus den Daten berechnete Schlüssel ändert – so bleibt der Fokus am TV auf dem Problem-Link.
+const recTime = h('span.num');
+const recPill = h(
+  'a.pill.rec',
+  {href: '#/', data: {k: 'rec'}, attrs: {'aria-label': 'Aufzeichnung läuft'}},
+  h('i.rec-dot'),
+  recTime,
+);
 function renderTop() {
   const issues = ctx.issues();
-  const level = worstLevel(issues);
-  const top = issues.find(i => i.level === level && i.level !== 'info');
+  const pill = topPill({snap: st.snap, stale: ctx.stale, issues, level: worstLevel(issues)});
+  const rec = Boolean(st.active);
   const host = /** @type {HTMLElement} */ ($('[data-top-status]'));
-  /** @type {HTMLElement[]} */
-  const parts = [];
-  if (st.active)
-    parts.push(
-      h(
-        'a.pill.rec',
-        {href: '#/', attrs: {'aria-label': 'Aufzeichnung läuft'}},
-        h('i.rec-dot'),
-        h('span.num', null, duration(ctx.now() - st.active.started_at, {hours: true})),
-      ),
-    );
-  if (top)
-    parts.push(
-      h(
-        'a.pill',
-        {href: '#/settings/problems', data: {tone: level}, attrs: {title: top.text}},
-        icon('alert'),
-        h('span', null, issues.length > 1 ? `${top.text} (+${issues.length - 1})` : top.text),
-      ),
-    );
-  else if (st.snap && !ctx.stale)
-    parts.push(h('span.pill', {data: {tone: 'ok'}}, h('i.dot'), h('span', null, 'Live')));
-  else parts.push(h('span.pill', {data: {tone: 'idle'}}, h('i.dot'), h('span', null, 'Verbinde …')));
-  // Nur neu bauen, wenn sich etwas ändert (jede DOM-Schreibung kostet am Fire TV).
-  const key = parts.map(p => (p.textContent ?? '') + (p.dataset.tone ?? '')).join('|');
-  if (host.dataset.key !== key) {
-    host.dataset.key = key;
-    swap(host, parts);
-  }
+  if (rec) text(recTime, duration(ctx.now() - st.active.started_at, {hours: true}));
+  rebuild(host, JSON.stringify([rec, pill]), () => [
+    rec ? recPill : null,
+    pill.kind === 'issue'
+      ? h(
+          'a.pill',
+          {href: '#/settings/problems', data: {tone: pill.tone, k: 'issue'}, attrs: {title: pill.title}},
+          icon('alert'),
+          h('span', null, pill.text),
+        )
+      : h('span.pill', {data: {tone: pill.tone}}, h('i.dot'), h('span', null, pill.text)),
+  ]);
   text($('[data-clock]'), clockTime(ctx.now()));
-  for (const d of $$('[data-rec-dot]')) show(d, Boolean(st.active));
+  for (const d of $$('[data-rec-dot]')) show(d, rec);
 }
 store.on(['live', 'workouts', 'tick', 'route'], renderTop);
-store.on(['workouts', 'state'], wantAwake);
+store.on(['workouts', 'state', 'tick'], wantAwake);
 
 // ---------- Tasten ----------
 installSpatial({
@@ -252,7 +311,7 @@ installSpatial({
       return true;
     }
     if (st.route.param) {
-      nav.go(st.route.area === 'history' ? '#/history' : '#/settings');
+      nav.up(st.route.area === 'history' ? '#/history' : '#/settings');
       return true;
     }
     return false;
@@ -273,6 +332,13 @@ document.addEventListener('keydown', e => {
   } else if (document.documentElement.dataset.device === 'desktop' && /^[1-3]$/.test(e.key))
     nav.go(['#/', '#/history', '#/settings'][Number(e.key) - 1]);
 });
+// Sprunglink: Fokus in den Inhalt, ohne „#main“ als Adresse (der Router hielte es sonst für eine Seite).
+$('.skip')?.addEventListener('click', (/** @type {Event} */ e) => {
+  e.preventDefault();
+  const main = /** @type {HTMLElement} */ ($('#main'));
+  main.focus();
+  main.scrollIntoView({block: 'start'});
+});
 
 // ---------- Start ----------
 document.addEventListener('visibilitychange', () => {
@@ -284,10 +350,11 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('online', () => stream.watch(true));
 
 installProfile();
+// Erst /api/app anstoßen, dann die Route: schedule() aus onRoute lädt bis zum ersten Erfolg nichts doppelt.
+session.boot();
 nav.install();
 stream.connect();
 stream.loadHistory();
-session.boot();
 setInterval(() => {
   stream.watch();
   session.schedule();

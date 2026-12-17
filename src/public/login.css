@@ -1,55 +1,56 @@
+/* 4.0: Anmeldung – großer Ziffernblock, gleiche Farben wie die App (style.css, Ebene tokens). */
 :root {
   color-scheme: dark;
-  --bg: #0c1116;
-  --surface: #131a20;
-  --line: #242f38;
-  --line-2: #33414c;
-  --text: #f1f4f3;
-  --text-2: #a2afb6;
-  --text-3: #7e8b93;
-  --accent: #c9f66f;
-  --accent-hover: #d8fa90;
-  --ink: #0e1405;
-  --crit: #ff8a83;
+  --bg: #0e1013;
+  --surface: #161a1f;
+  --surface-2: #1f242a;
+  --raised: #2a3038;
+  --line: #2e353e;
+  --text: #f2f4f7;
+  --text-2: #afb7c3;
+  --text-3: #959fad;
+  --accent: #c8f03c;
+  --text-inv: #0e1013;
+  --crit: #ff6b6b;
+  --focus: #c8f03c;
+  --tap: 3rem;
   font-family:
-    'Inter var', 'Inter', 'Geist', 'Segoe UI Variable Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
-    system-ui, sans-serif;
+    'Inter var', 'Inter', 'Segoe UI Variable Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, system-ui,
+    sans-serif;
 }
 * {
   box-sizing: border-box;
 }
+html {
+  /* Fire TV und große Bildschirme: alles mitwachsen lassen */
+  font-size: clamp(16px, 1.6vmin + 9px, 26px);
+}
 body {
   margin: 0;
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: 20px;
-  background: var(--bg);
+  padding: max(1.25rem, env(safe-area-inset-top)) 1.25rem max(1.25rem, env(safe-area-inset-bottom));
+  background: radial-gradient(120% 80% at 50% 0%, #161a1f 0%, var(--bg) 60%);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
 }
-.loginbox {
+.lock {
   width: 100%;
-  max-width: 400px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 36px 32px 28px;
+  max-width: 21rem;
+  display: grid;
+  justify-items: center;
+  gap: 1.25rem;
 }
 .brand {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 36px;
-}
-.brand > span {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.25;
+  gap: 0.6rem;
 }
 .brand-mark {
-  width: 34px;
-  height: 34px;
+  width: 2rem;
+  height: 2rem;
 }
 .brand-ring {
   fill: none;
@@ -60,111 +61,164 @@ body {
 .brand-arc {
   fill: none;
   stroke: var(--accent);
-  stroke-width: 3.4;
+  stroke-width: 3.2;
   stroke-linecap: round;
 }
 .brand-needle {
+  fill: none;
   stroke: var(--text);
-  stroke-width: 2.3;
+  stroke-width: 2.4;
   stroke-linecap: round;
 }
 .brand-hub {
   fill: var(--text);
 }
 .brand-name {
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  font-size: 14px;
-}
-.brand-sub {
-  font-size: 12px;
-  color: var(--text-3);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  font-size: 0.875rem;
 }
 h1 {
-  font-size: 26px;
-  font-weight: 620;
-  letter-spacing: -0.015em;
-  margin: 0 0 6px;
-}
-p {
-  margin: 0;
-}
-.loginbox > p {
-  color: var(--text-2);
-  font-size: 14px;
-  line-height: 1.5;
-  margin-bottom: 28px;
-}
-label {
-  display: block;
-  font-size: 13px;
-  color: var(--text-2);
-  margin-bottom: 6px;
-}
-input {
-  width: 100%;
-  background: var(--bg);
-  border: 1px solid var(--line-2);
-  border-radius: 9px;
-  padding: 14px 16px;
-  font-family: inherit;
-  font-size: 24px;
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: 0.3em;
-  color: var(--text);
-  margin-bottom: 14px;
-  font-variant-numeric: tabular-nums;
-}
-input::placeholder {
-  letter-spacing: 0;
-  font-size: 15px;
+  margin: 0.5rem 0 0;
   color: var(--text-3);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
 }
-input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-  border-color: transparent;
-}
-button {
+.pin-form {
   width: 100%;
-  min-height: 52px;
+  display: grid;
+  justify-items: center;
+  gap: 1.5rem;
+}
+/* Echtes Eingabefeld unsichtbar, aber fokussierbar (Tastatur, Passwortmanager, Screenreader) */
+.pin-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
   border: 0;
-  border-radius: 9px;
-  background: var(--accent);
-  color: var(--ink);
-  font-family: inherit;
-  font-size: 16px;
-  font-weight: 600;
-  cursor: pointer;
+  opacity: 0;
 }
-button:hover {
-  background: var(--accent-hover);
+.pin-dots {
+  display: flex;
+  gap: 0.75rem;
+  min-height: 1.5rem;
+  align-items: center;
+  padding: 0.5rem 0.75rem;
+  border-radius: 999px;
 }
-button:disabled {
-  opacity: 0.5;
-  cursor: wait;
-}
-button:focus-visible {
-  outline: 2px solid var(--text);
+.pin-form:has(.pin-input:focus-visible) .pin-dots {
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
-.loginbox > .message {
-  min-height: 22px;
-  margin: 14px 0 0;
-  font-size: 14px;
-  color: var(--crit);
+.pin-dots > i {
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 50%;
+  border: 2px solid var(--text-3);
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    transform 120ms ease;
 }
-.loginbox > .footer {
-  margin: 22px 0 0;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-  font-size: 12px;
+.pin-dots > i.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  transform: scale(1.1);
+}
+.pin-dots.shake {
+  animation: shake 360ms ease;
+}
+.pin-dots.shake > i {
+  border-color: var(--crit);
+}
+@keyframes shake {
+  20%,
+  60% {
+    transform: translateX(-8px);
+  }
+  40%,
+  80% {
+    transform: translateX(8px);
+  }
+}
+.keypad {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.75rem;
+}
+.keypad button {
+  aspect-ratio: 1.35;
+  min-height: var(--tap);
+  border: 0;
+  border-radius: 1rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 1.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  /* schnelles Tippen soll nicht zoomen */
+  touch-action: manipulation;
+  transition:
+    background 100ms ease,
+    transform 80ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.keypad button:hover {
+  background: var(--surface-2);
+}
+.keypad button:active {
+  background: var(--raised);
+  transform: scale(0.96);
+}
+.keypad button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.keypad svg {
+  width: 1.75rem;
+  height: 1.75rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: middle;
+}
+.keypad .key-fn {
+  background: transparent;
+  color: var(--text-2);
+}
+.keypad .key-ok {
+  background: var(--accent);
+  color: var(--text-inv);
+}
+.keypad .key-ok:hover {
+  background: #d6f56a;
+}
+.keypad .key-ok:disabled {
+  background: var(--surface);
   color: var(--text-3);
+  cursor: default;
+}
+.pin-form.busy .key-ok {
+  opacity: 0.6;
+}
+.message {
+  min-height: 1.4em;
+  margin: 0;
+  color: var(--crit);
+  font-weight: 600;
   text-align: center;
 }
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+    animation: none !important;
   }
 }

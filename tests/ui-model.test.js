@@ -94,7 +94,7 @@ test('Puls: Zone aus HFmax, sonst ein Hinweis', () => {
   assert.equal(h.pct, '86 % HFmax');
   assert.ok(Math.abs(h.ruler - 0.71) < 1e-9);
   assert.equal(hrView({heartRate: v(180)}, 200, true).zone, 5, '90 % HFmax ist schon Zone 5');
-  assert.equal(hrView({heartRate: v(150)}, null, true).zoneText, 'HFmax fehlt');
+  assert.equal(hrView({heartRate: v(150)}, null, true).zoneText, '');
   assert.equal(hrView({}, 190, false).zoneText, 'kein Pulsgurt');
 });
 
@@ -150,7 +150,7 @@ test('Geräte-Ampel: nur eingerichtete Geräte, Ton nach Zustand', () => {
 });
 
 test('Bereit: ein Satz zur Kühlung', () => {
-  assert.deepEqual(fanLine(snap()), {tone: 'ok', text: 'Smart Auto startet von selbst, sobald du fährst'});
+  assert.deepEqual(fanLine(snap()), {tone: 'ok', text: 'Smart Auto startet beim Losfahren'});
   const auto = snap({control: control({mode: 'Automatik', smart: {...control().smart, level: 'Stufe II'}})});
   assert.deepEqual(fanLine(auto), {tone: 'ok', text: 'Smart Auto regelt · Stufe II'});
   const off = snap({control: control({smart: {...control().smart, autoArm: false}})});
@@ -180,7 +180,7 @@ test('Letzte Einheit: nur abgeschlossene, mit Dauer und Ø Leistung', () => {
   assert.equal(lastRide([], now), null);
 });
 
-test('Kühlung-Blatt: Stufen, Start nur mit Freigabe, Start bei ausgeschaltetem Lüfter nur mit Smart Auto', () => {
+test('Kühlung-Blatt: Stufen, Start nur mit Freigabe, Start bei ausgeschaltetem Lüfter mit Smart Auto oder Selbst-Schalten', () => {
   const s = coolSheetView(snap());
   assert.deepEqual(
     s?.levels.map(l => [l.action, l.short, l.sent]),
@@ -195,8 +195,11 @@ test('Kühlung-Blatt: Stufen, Start nur mit Freigabe, Start bei ausgeschaltetem 
   assert.equal(s?.power?.state, 'unbekannt');
   assert.equal(s?.autoArm, true);
   assert.equal(s?.algorithm?.smart, true);
-  const classic = coolSheetView(snap({control: control({algorithm: 'klassisch'})}));
-  assert.equal(classic?.canStartOff, false);
+  const classic = coolSheetView(
+    snap({control: control({algorithm: 'klassisch', smart: {...control().smart, autoPower: false}})}),
+  );
+  assert.equal(classic?.canStartOff, false, 'Klassisch ohne Selbst-Schalten braucht den Lüfter an');
+  assert.equal(coolSheetView(snap({control: control({algorithm: 'klassisch'})}))?.canStartOff, true);
   const blocked = coolSheetView(snap({control: control({canArm: {ok: false, reason: 'Kein Pulssignal'}})}));
   assert.equal(blocked?.canStart, false);
   assert.equal(blocked?.startBlocked, 'Kein Pulssignal');
@@ -206,6 +209,53 @@ test('Kühlung-Blatt: Stufen, Start nur mit Freigabe, Start bei ausgeschaltetem 
   assert.equal(running?.startBlocked, null);
   assert.equal(coolSheetView(snap({control: null})), null);
   assert.equal(coolSheetView(snap({control: control({powerButton: false})}))?.power, null);
+});
+
+test('Kühlung-Blatt: Lüfter an/aus mit Herkunft, ein Startknopf bei bekanntem Zustand', () => {
+  const unknown = coolSheetView(snap());
+  assert.equal(unknown?.autoPower, true, 'Standard: Smart Auto schaltet selbst');
+  assert.deepEqual(
+    unknown?.starts.map(s => s.action),
+    ['auto_start_on', 'auto_start_off'],
+    'unbekannt: zwei Knöpfe, der Nutzer sagt den Zustand',
+  );
+  assert.equal(unknown?.power?.known, false);
+  const on = coolSheetView(
+    snap({
+      control: control({
+        smart: {
+          ...control().smart,
+          fanPower: 'an',
+          fanPowerSource: 'Automatik',
+          fanPowerAt: '2026-12-17T17:05:00Z',
+        },
+      }),
+    }),
+  );
+  assert.deepEqual(on?.starts, [{action: 'auto_start_on', label: 'Automatik starten', primary: true}]);
+  assert.match(on?.power?.text ?? '', /^an · von Smart Auto, \d\d:\d\d$/);
+  const off = coolSheetView(
+    snap({control: control({smart: {...control().smart, fanPower: 'aus', fanPowerSource: 'Nutzer'}})}),
+  );
+  assert.deepEqual(
+    off?.starts.map(s => s.action),
+    ['auto_start_off'],
+  );
+  assert.equal(off?.power?.text, 'aus · von dir');
+  const manualOnly = coolSheetView(
+    snap({control: control({smart: {...control().smart, fanPower: 'aus', autoPower: false}})}),
+  );
+  assert.equal(manualOnly?.autoPower, false);
+  assert.equal(manualOnly?.starts.length, 2, 'ohne Selbst-Schalten wieder zwei Knöpfe');
+  const busy = coolSheetView(
+    snap({control: control({smart: {...control().smart, fanPower: 'an', powerBusy: true}})}),
+  );
+  assert.equal(busy?.power?.busy, true);
+  assert.equal(
+    coolSheetView(snap({control: control({smart: {...control().smart, autoSuppressed: true}})}))?.suppressed,
+    true,
+  );
+  assert.equal(coolSheetView(snap({control: control({powerButton: false})}))?.autoPower, null);
 });
 
 test('Lüfter-Rückfragen: eine Stelle für alle Ansichten', () => {
@@ -223,6 +273,17 @@ test('Lüfter-Rückfragen: eine Stelle für alle Ansichten', () => {
     confirm: '',
     dialog: null,
   });
+  assert.equal(
+    fanAsk('boost_start', control({smart: {...control().smart, fanPower: 'aus'}})).confirm,
+    '',
+    'bekannt aus: Smart Auto schaltet für den Boost selbst ein',
+  );
+  assert.equal(
+    fanAsk('boost_start', control({smart: {...control().smart, fanPower: 'aus', autoPower: false}})).confirm,
+    'BOOST',
+  );
+  assert.deepEqual(fanAsk('fan_state_on', control()), {confirm: '', dialog: null});
+  assert.deepEqual(fanAsk('fan_state_off', control()), {confirm: '', dialog: null});
   assert.equal(fanAsk('algorithm_smart', control()).dialog, null, 'schon freigegeben');
   assert.equal(
     fanAsk('algorithm_smart', control({smart: {...control().smart, released: false}})).confirm,

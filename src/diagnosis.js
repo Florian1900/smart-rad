@@ -297,7 +297,7 @@ function climateProblems(store, now, out) {
       fixes: [
         'Kabel des Sensors an der Sensorstation prüfen',
         'Sensorstation kurz stromlos machen',
-        'Unter System → Klima die Rohwerte ansehen',
+        'Unter Einstellungen → Raumklima die Rohwerte ansehen',
       ],
     });
   else if (k.operation === 'Restwärme unbekannt')
@@ -308,7 +308,7 @@ function climateProblems(store, now, out) {
       title: 'Temperatur nach Stromausfall noch ungenau',
       detail:
         'Die Box war ohne Strom; wie warm sie noch ist, weiß die Sensorstation nicht. Nach etwa 10 min ist der Wert wieder verlässlich.',
-      fixes: ['Abwarten', 'Optional: unter System → Klima mit einem Thermometer abgleichen'],
+      fixes: ['Abwarten', 'Optional: unter Einstellungen → Raumklima mit einem Thermometer abgleichen'],
     });
   if (k.calibration === 'vorläufig')
     out.push({
@@ -318,7 +318,7 @@ function climateProblems(store, now, out) {
       title: 'Temperaturkorrektur noch vorläufig',
       detail: 'Die Eigenwärme der Box ist geschätzt. Ein Abgleich macht die Raumtemperatur genauer.',
       fixes: [
-        'System → Klima: Schnellabgleich mit Thermometer',
+        'Einstellungen → Raumklima: Schnellabgleich mit Thermometer',
         'Für die genaue Kalibrierung den Assistenten nutzen (kalte Box)',
       ],
     });

@@ -15,15 +15,38 @@ export function alpha(color, a) {
   const n = parseInt(m[1], 16);
   return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
 }
-const FONT =
-  '500 11px ' +
-  (() => {
-    try {
-      return getComputedStyle(document.documentElement).getPropertyValue('--font-ui').trim() || 'system-ui';
-    } catch {
-      return 'system-ui';
-    }
-  })();
+const FONT_FAMILY = (() => {
+  try {
+    return getComputedStyle(document.documentElement).getPropertyValue('--font-ui').trim() || 'system-ui';
+  } catch {
+    return 'system-ui';
+  }
+})();
+/** Grundschrift der Seite in px (das Geräteprofil setzt sie: Handy 16, Tablet 17, Fernseher aus der Bildbreite). */
+function remPx() {
+  try {
+    return parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  } catch {
+    return 16;
+  }
+}
+/**
+ * Text nur schreiben, wenn er sich ändert (Fire TV: jede DOM-Schreibung kostet).
+ * @param {Element | null} node
+ * @param {string} value
+ */
+function setText(node, value) {
+  if (node && node.textContent !== value) node.textContent = value;
+}
+/**
+ * Attribut nur bei Änderung setzen.
+ * @param {Element} node
+ * @param {string} name
+ * @param {string} value
+ */
+function setAttr(node, name, value) {
+  if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+}
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // Lower bound on a time-sorted array.
@@ -125,8 +148,8 @@ export class ChartGroup {
 
 /**
  * @typedef {object} BaseChartOptions
- * @property {number} [height]
- * @property {{l: number, r: number, t: number, b: number}} [pad]
+ * @property {number} [height] Höhe in px bei 16 px Grundschrift; skaliert mit dem Geräteprofil (rem)
+ * @property {{l: number, r: number, t: number, b: number}} [pad] Ränder in px bei 16 px Grundschrift
  * @property {'relative' | 'elapsed' | 'clock'} [xMode]
  * @property {number | null} [origin]
  * @property {boolean} [interactive]
@@ -151,6 +174,8 @@ class BaseChart {
   ) {
     this.host = host;
     this.height = height;
+    /** Ränder bei 16 px Grundschrift; this.pad sind die wirksamen (skalierten) Ränder. */
+    this.basePad = pad;
     this.pad = pad;
     this.xMode = xMode;
     this.origin = origin;
@@ -162,15 +187,40 @@ class BaseChart {
     this.points = [];
     /** @type {[number, number] | null} Auswahl beim Ziehen, in Pixeln */
     this.sel = null;
+    // Maße kommen aus dem ResizeObserver (kein Layout-Lesen beim Zeichnen).
+    this.cssW = 0;
+    this.cssH = height;
+    this.font = `500 12px ${FONT_FAMILY}`;
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'chart-canvas';
     this.canvas.setAttribute('role', 'img');
-    this.canvas.style.height = height + 'px';
+    // Höhe über eine CSS-Variable (CSP/Projektregel: keine Inline-Stile außer Custom Properties).
+    this.canvas.style.setProperty('--chart-h', `${height / 16}rem`);
     if (interactive) this.canvas.tabIndex = 0;
     host.append(this.canvas);
-    this.ro = new ResizeObserver(() => this.draw());
+    this.ro = new ResizeObserver(() => {
+      this.measure();
+      this.draw();
+    });
+    // Host: Breite; Leinwand: Höhe (ändert sich mit der Grundschrift des Geräteprofils).
     this.ro.observe(host);
+    this.ro.observe(this.canvas);
     if (interactive) this.bind();
+  }
+  /** Breite, Höhe, Schrift und Ränder neu bestimmen (nur bei Größenänderung). */
+  measure() {
+    const rem = remPx(),
+      k = rem / 16;
+    this.cssW = this.host.clientWidth;
+    this.cssH = Math.round(this.height * k);
+    this.font = `500 ${Math.max(10, Math.round(rem * 0.75))}px ${FONT_FAMILY}`;
+    const p = this.basePad;
+    this.pad = {
+      l: Math.round(p.l * k),
+      r: Math.round(p.r * k),
+      t: Math.round(p.t * k),
+      b: Math.round(p.b * k),
+    };
   }
   /** Zeichnet das Diagramm neu; wird von TimeChart und LaneChart überschrieben. */
   draw() {}
@@ -179,10 +229,10 @@ class BaseChart {
     this.canvas.remove();
   }
   frame() {
-    const w = this.host.clientWidth;
+    const w = this.cssW;
     if (!w) return null;
     const dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1)),
-      h = this.height;
+      h = this.cssH;
     if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(h * dpr)) {
       this.canvas.width = Math.round(w * dpr);
       this.canvas.height = Math.round(h * dpr);
@@ -207,12 +257,11 @@ class BaseChart {
     return a + ((x - r.x) / r.w) * (b - a);
   }
   plotRect() {
-    const w = this.host.clientWidth;
     return {
       x: this.pad.l,
       y: this.pad.t,
-      w: Math.max(10, w - this.pad.l - this.pad.r),
-      h: Math.max(10, this.height - this.pad.t - this.pad.b),
+      w: Math.max(10, this.cssW - this.pad.l - this.pad.r),
+      h: Math.max(10, this.cssH - this.pad.t - this.pad.b),
     };
   }
   bind() {
@@ -276,7 +325,8 @@ class BaseChart {
       } else if (this.zoomable && (e.key === '-' || e.key === '_')) {
         g.zoomBy(2);
         e.preventDefault();
-      } else if (e.key === 'Escape' && g.view) {
+      } else if ((e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') && g.view) {
+        // Zurück (auch die Fernbedienung) zeigt erst wieder alles, erst danach verlässt es die Seite.
         g.resetZoom();
         e.preventDefault();
       }
@@ -308,7 +358,7 @@ class BaseChart {
     return out;
   }
   drawXAxis(ctx, r) {
-    ctx.font = FONT;
+    ctx.font = this.font;
     ctx.fillStyle = tok('--text-3');
     ctx.textBaseline = 'top';
     const ticks = this.xTicks(r);
@@ -350,7 +400,9 @@ export class TimeChart extends BaseChart {
    * @param {HTMLElement} host
    * @param {BaseChartOptions & {key: string, color: string, unit?: string, decimals?: number, gapMs?: number,
    *   floor?: number, minRange?: number, ceilAtLeast?: number | null, sticky?: boolean,
-   *   readout?: HTMLElement | null, live?: boolean, label?: string}} opts
+   *   readout?: HTMLElement | null, live?: boolean, label?: string, area?: boolean, zoneBand?: boolean}} opts
+   *   area: Fläche unter der Kurve mit Verlauf (Kanalfarbe → transparent);
+   *   zoneBand: schmales Band in Zonenfarben am Boden statt der Zonen-Hintergrundstreifen (braucht setFtp).
    */
   constructor(host, opts) {
     super(host, opts);
@@ -374,6 +426,8 @@ export class TimeChart extends BaseChart {
     /** @type {{min: number, max: number, step: number, ticks: number[]} | null} */
     this.stick = null;
     this.label = opts.label ?? '';
+    this.area = opts.area ?? false;
+    this.zoneBand = opts.zoneBand ?? false;
   }
   setData(points, {laps = null, highlights = null} = {}) {
     this.points = points;
@@ -433,7 +487,7 @@ export class TimeChart extends BaseChart {
     ctx.rect(r.x, r.y - 1, r.w, r.h + 2);
     ctx.clip();
     // Zone backdrop: quiet bands, FTP as the one labeled reference line.
-    if (this.ftp) {
+    if (this.ftp && !this.zoneBand) {
       const edges = [0, ...BOUNDS.map(x => x * this.ftp), Infinity];
       for (let z = 0; z < 7; z++) {
         const y0 = yOf(Math.min(ys.max, edges[z + 1])),
@@ -469,7 +523,7 @@ export class TimeChart extends BaseChart {
     }
     ctx.restore();
     // Grid + y labels
-    ctx.font = FONT;
+    ctx.font = this.font;
     ctx.textBaseline = 'middle';
     for (const v of ys.ticks) {
       const y = Math.round(yOf(v)) + 0.5;
@@ -549,7 +603,18 @@ export class TimeChart extends BaseChart {
       }
       flushCol();
       if (seg.length) segments.push(seg);
-      ctx.fillStyle = alpha(color, 0.28);
+      if (this.area) {
+        ctx.fillStyle = this.areaFill(ctx, r, color);
+        for (const s of segments) {
+          ctx.beginPath();
+          ctx.moveTo(s[0].x, r.y + r.h);
+          for (const c of s) ctx.lineTo(c.x + 0.5, yOf(c.sum / c.n));
+          ctx.lineTo(s.at(-1).x + 1, r.y + r.h);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+      ctx.fillStyle = alpha(color, this.area ? 0.18 : 0.28);
       for (const s of segments)
         for (const c of s) {
           const y0 = yOf(c.max),
@@ -580,7 +645,7 @@ export class TimeChart extends BaseChart {
         seg.push([this.xOf(p.at, r), yOf(v)]);
       }
       if (seg.length) segments.push(seg);
-      ctx.fillStyle = alpha(color, 0.1);
+      ctx.fillStyle = this.area ? this.areaFill(ctx, r, color) : alpha(color, 0.1);
       for (const s of segments) {
         if (s.length < 2) continue;
         ctx.beginPath();
@@ -606,6 +671,7 @@ export class TimeChart extends BaseChart {
         }
       }
     }
+    if (this.zoneBand && this.ftp) this.drawZoneBand(ctx, r, i0, i1);
     ctx.restore();
     this.drawSelection(ctx, r);
     // Cursor with snapped value marker
@@ -629,22 +695,75 @@ export class TimeChart extends BaseChart {
     this.drawXAxis(ctx, r);
     this.updateReadout(atCursor, last, lo, hi);
   }
+  /** Senkrechter Verlauf für die Fläche unter der Kurve (Farbe aus dem CSS-Token). */
+  areaFill(ctx, r, color) {
+    const g = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
+    g.addColorStop(0, alpha(color, 0.42));
+    g.addColorStop(1, alpha(color, 0.04));
+    return g;
+  }
+  /** Zonenband am Boden der Fläche: gleiche Zonen am Stück, Lücken bleiben leer. */
+  drawZoneBand(ctx, r, i0, i1) {
+    const pts = this.points,
+      key = this.key,
+      edges = BOUNDS.map(x => x * /** @type {number} */ (this.ftp)),
+      bh = Math.max(3, Math.round(remPx() * 0.3125)),
+      y = r.y + r.h - bh;
+    const zoneOf = v => {
+      let z = 0;
+      while (z < edges.length && v >= edges[z]) z++;
+      return z;
+    };
+    let runZ = -1,
+      runX = 0,
+      prev = null;
+    const flush = x => {
+      if (runZ >= 0 && x > runX) {
+        ctx.fillStyle = tok(`--z${runZ + 1}`);
+        ctx.fillRect(runX, y, x - runX, bh);
+      }
+      runZ = -1;
+    };
+    for (let i = i0; i < i1; i++) {
+      const p = pts[i],
+        v = p[key];
+      if (!Number.isFinite(v)) {
+        if (prev) flush(this.xOf(prev.at, r) + 1);
+        prev = null;
+        continue;
+      }
+      const x = this.xOf(p.at, r);
+      if (prev && p.at - prev.at > this.gapMs) flush(this.xOf(prev.at, r) + 1);
+      const z = zoneOf(v);
+      if (z !== runZ) {
+        flush(x);
+        runZ = z;
+        runX = x;
+      }
+      prev = p;
+    }
+    if (prev) flush(this.xOf(prev.at, r) + 1);
+  }
   updateReadout(atCursor, last, lo, hi) {
     const fmt = v => (Number.isFinite(v) ? `${num(v, this.decimals)} ${this.unit}`.trim() : '—');
     const cursorOn = Number.isFinite(this.group?.cursor);
     if (this.readout) {
       const v = cursorOn ? atCursor?.[this.key] : this.live ? last?.[this.key] : null;
-      this.readout.textContent = cursorOn
-        ? atCursor
-          ? fmt(v)
-          : 'keine Daten'
-        : this.live
-          ? last && this.group.domain[1] - last.at <= this.gapMs
+      setText(
+        this.readout,
+        cursorOn
+          ? atCursor
             ? fmt(v)
-            : '—'
-          : '';
+            : 'keine Daten'
+          : this.live
+            ? last && this.group.domain[1] - last.at <= this.gapMs
+              ? fmt(v)
+              : '—'
+            : '',
+      );
     }
-    this.canvas.setAttribute(
+    setAttr(
+      this.canvas,
       'aria-label',
       `${this.label}: ${lo === null ? 'keine Daten im Zeitraum' : `Minimum ${fmt(lo)}, Maximum ${fmt(hi)}`}${this.live && last ? `, zuletzt ${fmt(last[this.key])}` : ''}`,
     );
@@ -656,7 +775,8 @@ export class LaneChart extends BaseChart {
   /**
    * @param {HTMLElement} host
    * @param {BaseChartOptions & {colorFor: (value: number) => string, labelFor: (value: number) => string,
-   *   label?: string, readout?: HTMLElement | null, gutter?: string}} opts
+   *   label?: string, readout?: HTMLElement | null, gutter?: string, emptyText?: string}} opts
+   *   emptyText: steht ohne Cursor in der Anzeige, wenn die Spur gar keine Abschnitte hat
    */
   constructor(host, opts) {
     super(host, {height: opts.height ?? 30, pad: {l: 46, r: 14, t: 4, b: 6}, ...opts});
@@ -667,6 +787,7 @@ export class LaneChart extends BaseChart {
     this.label = opts.label ?? '';
     this.readout = opts.readout ?? null;
     this.gutter = opts.gutter ?? '';
+    this.emptyText = opts.emptyText ?? '';
   }
   setData(segments) {
     this.segments = segments;
@@ -685,7 +806,7 @@ export class LaneChart extends BaseChart {
       ctx.fillStyle = this.colorFor(s.value);
       ctx.fillRect(x0, r.y, Math.max(1, x1 - x0), r.h);
     }
-    ctx.font = FONT;
+    ctx.font = this.font;
     ctx.fillStyle = tok('--text-3');
     ctx.textBaseline = 'middle';
     if (this.gutter) ctx.fillText(this.gutter, r.x - 8 - ctx.measureText(this.gutter).width, r.y + r.h / 2);
@@ -694,40 +815,72 @@ export class LaneChart extends BaseChart {
     const t = this.group.cursor,
       hit = cx !== null ? this.segments.find(s => t >= s.from && t <= s.to) : null;
     if (this.readout)
-      this.readout.textContent = cx !== null ? (hit ? this.labelFor(hit.value) : 'keine Daten') : '';
-    this.canvas.setAttribute('aria-label', this.label);
+      setText(
+        this.readout,
+        cx !== null
+          ? hit
+            ? this.labelFor(hit.value)
+            : 'keine Daten'
+          : this.segments.length
+            ? ''
+            : this.emptyText,
+      );
+    setAttr(this.canvas, 'aria-label', this.label);
   }
 }
 
-// Accessible DOM bar chart (weekly/monthly volume). Values carry text; color is never the only channel.
-export function renderBars(host, items, {value, format, label, title}) {
+/**
+ * Zugängliches Säulendiagramm aus DOM-Elementen (Trainingsvolumen je Woche/Monat). Jede Säule ist
+ * fokussierbar und trägt ihren Wert als Text; Farbe ist nie der einzige Träger.
+ * Klassen .vbars/.vbar-col/.vbar/.vbar-tip/.vbar-label (.bar ist der Fortschrittsbalken der 4.0-Oberfläche).
+ * @template T
+ * @param {HTMLElement} host
+ * @param {T[]} items
+ * @param {{value: (it: T) => number, format: (v: number) => string, label: (it: T) => string,
+ *   title: (it: T) => string, key?: (it: T) => string, onPick?: ((it: T) => void) | null}} opts
+ *   key: data-k je Säule (Fokus bleibt beim Neuzeichnen); onPick: Säule wird ein Knopf (Klick, Enter, OK-Taste)
+ */
+export function renderBars(host, items, {value, format, label, title, key, onPick = null}) {
+  const focused = document.activeElement;
+  const keep = focused instanceof HTMLElement && host.contains(focused) ? focused.dataset.k : undefined;
   host.replaceChildren();
   let max = 0;
   for (const it of items) max = Math.max(max, value(it) || 0);
   const wrap = document.createElement('div');
-  wrap.className = 'bars';
+  wrap.className = 'vbars';
   for (const it of items) {
     const v = value(it) || 0,
       col = document.createElement('div');
-    col.className = 'bar-col';
-    const bar = document.createElement('div');
-    bar.className = 'bar';
-    bar.tabIndex = 0;
+    col.className = 'vbar-col';
+    const bar = document.createElement(onPick && v ? 'button' : 'div');
+    bar.className = 'vbar';
+    if (bar instanceof HTMLButtonElement) {
+      bar.type = 'button';
+      bar.addEventListener('click', () => onPick?.(it));
+    } else {
+      bar.tabIndex = 0;
+      bar.setAttribute('role', 'img');
+    }
+    if (key) bar.dataset.k = key(it);
     bar.style.setProperty('--h', max ? String(Math.max(v > 0 ? 2 : 0, (v / max) * 100)) : '0');
-    bar.setAttribute('role', 'img');
+    bar.title = title(it);
     bar.setAttribute('aria-label', `${title(it)}: ${format(v)}`);
     if (!v) bar.classList.add('is-empty');
     const tip = document.createElement('span');
-    tip.className = 'bar-tip';
+    tip.className = 'vbar-tip';
     tip.textContent = format(v);
     bar.append(tip);
     const cap = document.createElement('span');
-    cap.className = 'bar-label';
+    cap.className = 'vbar-label';
     cap.textContent = label(it);
     col.append(bar, cap);
     wrap.append(col);
   }
   host.append(wrap);
+  if (keep !== undefined)
+    /** @type {HTMLElement | null} */ (wrap.querySelector(`[data-k="${CSS.escape(keep)}"]`))?.focus({
+      preventScroll: true,
+    });
 }
 
 export const motionOk = () => !reduceMotion();

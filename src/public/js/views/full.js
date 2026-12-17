@@ -262,14 +262,7 @@ export function mount(main, ctx, _route) {
     text(lapNum, s.recording ? String(s.lap) : '');
     text(lapTime, s.recording ? s.lapTime : '—');
     for (const x of lapStats) x.m.set(fieldValue(x.key, lc));
-    text(
-      lapCmp,
-      s.recording
-        ? s.compare
-        : ctx.device === 'tv'
-          ? 'OK, dann „Start“: Aufzeichnung beginnt'
-          : 'Start drücken, um Runden zu messen',
-    );
+    text(lapCmp, s.recording ? s.compare : '');
     for (const x of strip) x.m.set(fieldValue(x.key, lc));
     cool.render();
     const busy = ctx.session.busy;

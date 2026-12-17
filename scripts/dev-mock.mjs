@@ -8,6 +8,7 @@
 //   kickr=refused: Trainer lehnt Bluetooth ab (schon mit Zwift verbunden); wifi: WLAN-Signal der Sensorstation in dBm
 //   Sensorstation mit Firmware 3.0 (Eigenwärme-Korrektur); MOCK_FIRMWARE=2 simuliert die alte Firmware.
 //   &box=cold startet die Box-Erwärmung neu (für den Kalibrierungsassistenten)
+//   MOCK_HISTORY=12 legt vorher 12 vergangene Beispiel-Einheiten an (Verlauf, Wochenvolumen, Bestwerte).
 import http from 'node:http';
 import {mkdtempSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -205,6 +206,20 @@ Object.assign(process.env, {
   SESSION_FILE: join(dir, 'sessions.json'),
   CONFIG_FILE: join(dir, 'config.json'), // nie die echte data/config.json des Repos lesen
 });
+// MOCK_HISTORY=12 oder --history=12: vergangene Beispiel-Einheiten für Verlauf und Statistik
+// (scripts/mock-history.mjs).
+const historyArg = process.argv.find(a => a.startsWith('--history='))?.slice(10);
+const historyRides = Math.min(60, Math.max(0, Number(historyArg ?? process.env.MOCK_HISTORY) || 0));
+if (historyRides) {
+  const {WorkoutStore} = await import('../src/workouts.js');
+  const {seedHistory} = await import('./mock-history.mjs');
+  const clock = {now: Date.now()};
+  const store = new WorkoutStore(join(dir, 'workouts.sqlite'), {clock: () => clock.now});
+  store.setAthlete({ftp: 200, weightKg: 75, hrMax: 188});
+  const ids = seedHistory(store, {now: Date.now(), rides: historyRides, clock});
+  store.close();
+  console.log(`DEV-MOCK: ${ids.length} Beispiel-Einheiten angelegt`);
+}
 console.log(
   `DEV-MOCK: http://127.0.0.1:${PORT}  PIN ${PIN}  ·  Szenarien: http://127.0.0.1:${PORT + 1}/mock?kickr=off`,
 );

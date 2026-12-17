@@ -261,7 +261,8 @@ export function fieldValue(key, ctx) {
   });
   const lap = analysis?.laps?.at(-1) ?? null,
     stats = analysis?.stats ?? null;
-  const idle = out('—', 0, 'keine Aufnahme');
+  // Ohne Aufnahme nur „—“: kein Erklärtext unter jedem Feld.
+  const idle = out('—');
   switch (key) {
     case 'pctFtp':
       return p === null || !(ftp > 0) ? out(null) : out((p / ftp) * 100);
@@ -309,13 +310,11 @@ export function fieldValue(key, ctx) {
       return workout ? out(stats?.distanceKm ?? null, 1) : idle;
     case 'pctHrMax': {
       const h = liveValue(m?.heartRate);
-      return h === null || !(hrMax > 0)
-        ? out(null, 0, hrMax > 0 ? '' : 'HFmax fehlt')
-        : out((h / hrMax) * 100);
+      return h === null || !(hrMax > 0) ? out(null) : out((h / hrMax) * 100);
     }
     case 'hrZone': {
       const z = hrZoneOf(liveValue(m?.heartRate), hrMax);
-      return z ? {...out(`Z${z}`), note: HR_ZONES[z - 1].name} : out(null, 0, hrMax > 0 ? '' : 'HFmax fehlt');
+      return z ? {...out(`Z${z}`), note: HR_ZONES[z - 1].name} : out(null);
     }
     default: {
       const v = m?.[key];
@@ -669,12 +668,13 @@ export function smartPanelView(c) {
   const active = c.algorithm === 'smart';
   const running = c.mode !== 'Manuell';
   const pct = typeof s.demand === 'number' ? Math.round(s.demand) : null;
-  const fanText = {an: 'an', aus: 'aus', unbekannt: 'unbekannt'}[s.fanPower] ?? '—';
+  const fanText = fanStateText(s);
   const badge = !s.available
     ? {tone: 'idle', text: 'nur mit drei Stufen'}
     : active
       ? {tone: running ? 'ok' : 'info', text: running ? `regelt · ${s.phase ?? '—'}` : 'gewählt'}
       : {tone: 'idle', text: running ? 'rechnet im Schatten mit' : 'Schatten'};
+  /** @type {[string, string][]} */
   const facts = [
     ['Belastung', typeof s.load === 'number' ? `${Math.round(s.load)} %` : '—'],
     ['Smart Auto will', s.level ?? '—'],
@@ -688,11 +688,20 @@ export function smartPanelView(c) {
   if (s.comfort)
     facts.push(['Komfort', `${s.comfort.label} (${s.comfort.bias > 0 ? '+' : ''}${s.comfort.bias})`]);
   const missing = Math.max(0, s.shadowRequired - s.shadowMinutes);
-  const selfStart = 'Startet von selbst, sobald du 30 s fährst; stoppt nach 5 min Stillstand.';
+  const selfStart = s.autoSuppressed
+    ? 'Selbststart pausiert bis Fahrtende.'
+    : 'Startet von selbst, sobald du 30 s fährst; stoppt nach 5 min Stillstand.';
+  const powerText = !c.powerButton
+    ? 'Ein/Aus von Hand (ohne Power-Taste).'
+    : s.autoPower === false
+      ? 'Ein/Aus nur als Empfehlung.'
+      : s.fanPower === 'an' || s.fanPower === 'aus'
+        ? 'Smart Auto schaltet den Lüfter selbst ein und aus.'
+        : 'Lüfterzustand unbekannt – bitte „an“ oder „aus“ angeben.';
   const hint = !s.available
     ? 'Smart Auto ist für „Aus + drei Stufen“ gebaut; mit anderer Stufenzahl bleibt „Klassisch“.'
     : active
-      ? `${s.autoStarted ? 'Von selbst gestartet, stoppt nach 5 min Stillstand. ' : !running && s.autoArm ? `${selfStart} ` : ''}Smart Auto sendet nur Stufen. Ein- und Ausschalten ist immer eine Empfehlung, erst dein Klick sendet Power.`
+      ? `${s.autoStarted ? 'Von selbst gestartet, stoppt nach 5 min Stillstand. ' : !running && s.autoArm ? `${selfStart} ` : ''}${powerText}`
       : s.released
         ? s.autoArm
           ? `${selfStart} Wechsel zwischen Smart Auto und Klassisch geht jederzeit.`
@@ -720,7 +729,25 @@ export function smartPanelView(c) {
     // Freigegeben: Wechsel auch während der Fahrt (Stufe und Aufwärmen bleiben); sonst erst nach der Fahrt.
     canChoose: s.available && (s.released || !running),
     canStartOff: active && !running,
+    autoPower: Boolean(c.powerButton) && s.autoPower !== false,
+    fanPower: s.fanPower ?? 'unbekannt',
+    fanUnknown: Boolean(c.powerButton) && s.fanPower !== 'an' && s.fanPower !== 'aus',
+    suppressed: Boolean(s.autoSuppressed),
   };
+}
+
+/**
+ * Lüfterzustand mit Herkunft: „an · von Smart Auto, 18:05“, „aus · von dir“, „unbekannt“.
+ * @param {any} s control.smart
+ */
+export function fanStateText(s) {
+  const state = {an: 'an', aus: 'aus', unbekannt: 'unbekannt'}[s?.fanPower] ?? '—';
+  if (state !== 'an' && state !== 'aus') return state;
+  const who = {Automatik: 'von Smart Auto', Nutzer: 'von dir', Annahme: 'angenommen'}[s.fanPowerSource] ?? '';
+  const at =
+    s.fanPowerAt && Number.isFinite(Date.parse(s.fanPowerAt)) ? clockTime(Date.parse(s.fanPowerAt)) : '';
+  const tail = [who, at].filter(Boolean).join(', ');
+  return tail ? `${state} · ${tail}` : state;
 }
 
 /**
@@ -741,15 +768,16 @@ export function coolbarView(c, fanPresent = true) {
     ? 'manuell'
     : sim
       ? 'simuliert'
-      : smart && s.fanPower === 'aus'
-        ? 'angefordert · Lüfter aus'
-        : smart
-          ? 'angefordert'
-          : 'gesendet';
+      : s?.powerBusy
+        ? 'Lüfter wird geschaltet'
+        : smart && s.fanPower === 'aus'
+          ? 'angefordert · Lüfter aus'
+          : smart
+            ? 'angefordert'
+            : 'gesendet';
   const pct = smart && typeof s.demand === 'number' ? Math.max(0, Math.min(100, Math.round(s.demand))) : null;
   const meta = [];
   if (running) meta.push(smart ? 'Smart Auto' : 'Automatik (Klassisch)');
-  else meta.push('Automatik aus');
   if (smart && pct !== null) meta.push(`Kühlbedarf ${pct} %`);
   if (smart && s.next) meta.push(`→ ${shortLevel(s.next.level) || s.next.level} in ${s.next.inSeconds} s`);
   if (s?.comfort) meta.push(`Komfort: ${s.comfort.label}`);
@@ -760,15 +788,16 @@ export function coolbarView(c, fanPresent = true) {
     if (warming) show.push('cooling_now');
     show.push('comfort_cold', 'comfort_ok', 'comfort_warm');
     show.push(boostLeft > 0 ? 'boost_stop' : 'boost_start');
+    // Zustand unbekannt (Fernbedienung, Fehlschlag): kurze Angabe, dann schaltet die Automatik wieder selbst.
+    if (c.powerButton && s && s.fanPower !== 'an' && s.fanPower !== 'aus' && !s.powerBusy)
+      show.push('fan_state_on', 'fan_state_off');
   }
   return {
     tone: !running ? 'idle' : warming ? 'info' : boostLeft > 0 ? 'warn' : 'ok',
     stage,
     note,
     bar: pct,
-    reason: running
-      ? ((smart ? s.reason : c.reason) ?? '')
-      : 'Automatik nicht freigegeben – Stufen nur manuell.',
+    reason: running ? ((smart ? s.reason : c.reason) ?? '') : 'Automatik aus',
     meta: meta.join(' · '),
     recommendation:
       smart && running && s.recommendation
