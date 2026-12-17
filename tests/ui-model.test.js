@@ -17,7 +17,13 @@ import {
   serverAction,
   rideFields,
   RIDE_FIELDS,
+  RIDE_BIG,
+  presetRideFields,
+  ridePreset,
+  migrateRideFields,
+  radioBlocked,
 } from '../src/public/js/model.js';
+import {PRESETS} from '../src/public/js/core.js';
 
 const v = (value, status = 'valid') => ({value, status});
 const control = (over = {}) => ({
@@ -301,4 +307,64 @@ test('Zusatzfelder: unbekannte fallen weg, keine doppelten, aufgefüllt auf vier
   assert.deepEqual(rideFields(['tss', 'tss', 'gibtsnicht', 'wkg']), ['tss', 'wkg', 'avg3', 'avgPower']);
   assert.deepEqual(rideFields(['a', 'b', 'c', 'd', 'e']), RIDE_FIELDS);
   assert.equal(rideFields(['tss', 'wkg', 'avg3', 'avg15', 'avg30']).length, 4);
+});
+
+test('Zusatzfelder: Voreinstellungen setzen vier Felder, ohne die großen Werte', () => {
+  for (const key of Object.keys(PRESETS)) {
+    const f = presetRideFields(key);
+    assert.equal(f.length, 4, key);
+    assert.ok(!f.some(k => RIDE_BIG.includes(k)), `${key}: nichts doppelt`);
+    assert.equal(ridePreset(f), key, `${key} wird wiedererkannt`);
+  }
+  assert.deepEqual(presetRideFields('race'), PRESETS.race.fields.slice(0, 4), 'die ersten vier');
+  assert.deepEqual(presetRideFields('intervals'), ['lapNumber', 'lapTime', 'lapPower', 'lapHr']);
+  assert.deepEqual(
+    presetRideFields('recovery'),
+    ['recordTime', 'avgHr', 'pctFtp', 'temperature'],
+    'Kadenz steht schon groß',
+  );
+  assert.equal(ridePreset(RIDE_FIELDS), '', 'Standard ist keine Voreinstellung');
+  assert.deepEqual(presetRideFields('gibtsnicht'), RIDE_FIELDS);
+});
+
+test('Zusatzfelder: alte Auswahl einmal übernehmen, „Standard“ (null) bleibt', () => {
+  const fake = init => {
+    const m = new Map(Object.entries(init));
+    return {
+      m,
+      get: (k, fallback = null) => (m.has(k) ? m.get(k) : fallback),
+      set: (k, v) => m.set(k, v),
+    };
+  };
+  // 3.x: sechs Felder; große Werte fallen weg
+  const p3 = fake({'srad.fields': ['power', 'avg3', 'wkg', 'heartRate', 'lapTime', 'lapPower', 'avg30']});
+  assert.deepEqual(migrateRideFields(p3), ['avg3', 'wkg', 'lapTime', 'lapPower']);
+  assert.deepEqual(p3.m.get('srad.fields4'), ['avg3', 'wkg', 'lapTime', 'lapPower']);
+  assert.equal(migrateRideFields(p3), null, 'nur einmal');
+  // 1.2: srad_widgets, aufgefüllt
+  const p1 = fake({srad_widgets: ['tss', 'kaputt']});
+  assert.deepEqual(migrateRideFields(p1), ['tss', 'avg3', 'avgPower', 'recordKj']);
+  // 3.x hat Vorrang vor 1.2
+  assert.deepEqual(migrateRideFields(fake({'srad.fields': ['tss'], srad_widgets: ['wkg']}))?.[0], 'tss');
+  // Schon gewählt oder auf Standard zurückgesetzt (null): nichts übernehmen
+  const chosen = fake({'srad.fields4': ['wkg'], 'srad.fields': ['tss']});
+  assert.equal(migrateRideFields(chosen), null);
+  assert.equal(migrateRideFields(fake({'srad.fields4': null, 'srad.fields': ['tss']})), null);
+  // Nichts Altes: nichts schreiben
+  const none = fake({});
+  assert.equal(migrateRideFields(none), null);
+  assert.equal(none.m.has('srad.fields4'), false);
+});
+
+test('Funkstation getrennt: Boost, Power und Stufen gesperrt, Komfort und Boost-Abbruch nicht', () => {
+  const online = snap();
+  const offline = snap({links: {sensor: {connected: true}, fan: {connected: false, error: 'Timeout'}}});
+  for (const a of ['boost_start', 'toggle_power', 'fan_power_on', 'fan_power_off', 'manual_2']) {
+    assert.equal(radioBlocked(a, online), false, a);
+    assert.equal(radioBlocked(a, offline), true, a);
+  }
+  for (const a of ['boost_stop', 'comfort_warm', 'fan_state_on', 'cooling_now', undefined])
+    assert.equal(radioBlocked(a, offline), false, String(a));
+  assert.equal(radioBlocked('boost_start', null), true, 'ohne Bild: gesperrt');
+  assert.equal(coolSheetView(offline)?.online, false);
 });

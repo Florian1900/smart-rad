@@ -3,13 +3,29 @@
 // Wachhalten, Tastenkürzel. Alles gilt nur für diesen Browser (localStorage).
 import {h, text} from '../../dom.js';
 import {prefs, icon} from '../../ui.js';
-import {FIELDS} from '../../core.js';
-import {rideFields, RIDE_FIELD_COUNT} from '../../model.js';
+import {FIELDS, PRESETS} from '../../core.js';
+import {rideFields, presetRideFields, ridePreset, migrateRideFields, RIDE_FIELD_COUNT} from '../../model.js';
 import {PROFILE_LABELS, profilePref, setProfilePref, currentProfile} from '../../device.js';
+import {WAKE_PREF, wakeMode} from '../../awake.js';
 import {placeField, SHORTCUTS} from '../../settings-model.js';
 import {section, segmented, kv, button} from './kit.js';
 
 const WINDOWS = [1, 5, 15];
+
+/** Wachhalten: kurze Beschriftung, Erklärung im title. */
+const WAKE_OPTIONS = [
+  {
+    value: 'auto',
+    label: 'Automatisch',
+    title: 'Fahren: bei Aufzeichnung oder Automatik · Vollbild: bis 15 min ohne Treten',
+  },
+  {value: 'ride', label: 'Immer auf Fahren', title: 'Auf Fahren und im Vollbild immer wach'},
+  {value: 'never', label: 'Nie', title: 'Bildschirm geht nach Gerätevorgabe aus'},
+];
+
+// Alte Feldauswahl (3.x/1.2) einmalig übernehmen. Läuft beim Laden der App (app.js → views/settings.js →
+// hier), also bevor „Fahren“ die Felder liest.
+migrateRideFields(prefs);
 
 /**
  * @param {HTMLElement} host
@@ -19,9 +35,29 @@ export function mount(host, ctx) {
   // ---------- Zusatzfelder ----------
   const fieldsSec = section('Zusatzfelder', {meta: `${RIDE_FIELD_COUNT} unter den großen Werten`});
   const list = h('div.list');
-  fieldsSec.body.append(list);
+  // Schnellwahl: Voreinstellungen (core.js PRESETS) setzen alle vier Felder; welche, steht im title.
+  const names = (/** @type {string[]} */ keys) => keys.map(k => FIELDS[k].label).join(' · ');
+  const presets = segmented(
+    'Voreinstellung',
+    Object.entries(PRESETS).map(([value, p]) => ({
+      value,
+      label: p.label,
+      title: names(presetRideFields(value)),
+    })),
+    {
+      value: ridePreset(rideFields(prefs.get('srad.fields4', null))),
+      k: 'preset',
+      onChange: v => {
+        prefs.set('srad.fields4', presetRideFields(v));
+        renderFields();
+        ctx.session.log(`Zusatzfelder: ${PRESETS[v]?.label ?? v}`);
+      },
+    },
+  );
+  fieldsSec.body.append(presets.node, list);
   function renderFields() {
     const keys = rideFields(prefs.get('srad.fields4', null));
+    presets.set(ridePreset(keys));
     list.replaceChildren(
       ...keys.map((k, i) =>
         h(
@@ -126,10 +162,21 @@ export function mount(host, ctx) {
   renderDevice();
 
   // ---------- Bildschirm ----------
-  const wakeSec = section('Bildschirm');
-  const wakeMode = h('span');
+  // Wahl gilt ab der nächsten Sekunde (app.js fragt stayAwake() im Takt, awake.js liest die Wahl).
+  const wakeSec = section('Bildschirm wach halten');
+  const wake = segmented('Bildschirm wach halten', WAKE_OPTIONS, {
+    value: wakeMode(prefs.get(WAKE_PREF, null)),
+    k: 'wake',
+    onChange: v => {
+      prefs.set(WAKE_PREF, v);
+      wake.set(v);
+      ctx.session.log(`Wach halten: ${WAKE_OPTIONS.find(o => o.value === v)?.label ?? v}`);
+    },
+  });
+  const wakeNow = h('span');
   wakeSec.body.append(
-    kv([['Wach halten', wakeMode]]),
+    wake.node,
+    kv([['Jetzt', wakeNow]]),
     h(
       'div.btn-row',
       null,
@@ -138,12 +185,12 @@ export function mount(host, ctx) {
   );
   const renderWake = () =>
     text(
-      wakeMode,
+      wakeNow,
       ctx.awake.mode === 'lock'
-        ? 'aktiv (Wake Lock)'
+        ? 'wach (Wake Lock)'
         : ctx.awake.mode === 'video'
-          ? 'aktiv (Video)'
-          : 'beim Fahren',
+          ? 'wach (Video)'
+          : 'nicht gehalten',
     );
   renderWake();
 
@@ -160,11 +207,18 @@ export function mount(host, ctx) {
   renderKeys();
   keysSec.body.append(keyList);
 
-  const off = ctx.store.on(['route', 'state'], () => {
-    renderWake();
-    renderDevice();
-    renderKeys();
-  });
+  const offs = [
+    ctx.store.on(['route', 'state'], () => {
+      renderDevice();
+      renderKeys();
+    }),
+    // Sperre bzw. Video kommen nach der Wahl verzögert (nächster Takt, Anfrage beim System).
+    ctx.store.on(['route', 'state', 'tick'], renderWake),
+  ];
   host.append(fieldsSec.node, winSec.node, devSec.node, wakeSec.node, keysSec.node);
-  return {unmount: off};
+  return {
+    unmount() {
+      for (const off of offs) off();
+    },
+  };
 }

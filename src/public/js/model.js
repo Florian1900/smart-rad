@@ -3,6 +3,7 @@
 // prüfen kann (tests/ui-model.test.js). Die Ansichten unter js/views/ zeichnen nur, was hier berechnet wird.
 import {
   FIELDS,
+  PRESETS,
   ZONES,
   HR_ZONES,
   STATUS_TEXT,
@@ -315,6 +316,57 @@ export function rideFields(saved) {
   for (const k of RIDE_FIELDS) if (out.length < RIDE_FIELD_COUNT && !out.includes(k)) out.push(k);
   return out;
 }
+
+/** Stehen auf „Fahren“ schon groß – als Zusatzfeld nur doppelt. */
+export const RIDE_BIG = ['power', 'heartRate', 'cadence', 'speed'];
+
+/**
+ * Zusatzfelder einer Voreinstellung (core.js PRESETS): die ersten vier, ohne die großen Werte.
+ * @param {string} key race, endurance, intervals, recovery
+ */
+export function presetRideFields(key) {
+  const p = Object.hasOwn(PRESETS, key) ? PRESETS[/** @type {keyof typeof PRESETS} */ (key)] : null;
+  return rideFields(p ? p.fields.filter(k => !RIDE_BIG.includes(k)) : null);
+}
+
+/**
+ * Welche Voreinstellung entspricht den Feldern? '' = eigene Auswahl.
+ * @param {string[]} keys
+ */
+export const ridePreset = keys =>
+  Object.keys(PRESETS).find(k => presetRideFields(k).join() === keys.join()) ?? '';
+
+/**
+ * Alte Auswahl einmalig übernehmen, solange 'srad.fields4' fehlt: 3.x 'srad.fields' (sechs Felder),
+ * 1.2 'srad_widgets'. Große Werte fallen weg, aufgefüllt wie rideFields. „Standard“ speichert null –
+ * das zählt als gewählt, danach wird nichts mehr übernommen.
+ * @param {{get: (key: string, fallback?: any) => any, set: (key: string, value: any) => void}} p prefs
+ * @returns {string[] | null} übernommene Felder
+ */
+export function migrateRideFields(p) {
+  const missing = {};
+  if (p.get('srad.fields4', missing) !== missing) return null;
+  const old = [p.get('srad.fields', null), p.get('srad_widgets', null)].find(Array.isArray);
+  if (!old) return null;
+  const keys = rideFields(old.filter(k => !RIDE_BIG.includes(k)));
+  p.set('srad.fields4', keys);
+  return keys;
+}
+
+/** Senden sofort über die Funkstation (Stufen, Power, Boost) – ohne Verbindung gesperrt. */
+const RADIO_ACTIONS = new Set(['boost_start', 'toggle_power', 'fan_power_on', 'fan_power_off']);
+
+/**
+ * Geht die Lüfter-Aktion gerade nicht, weil die Funkstation getrennt ist?
+ * @param {string | undefined} action
+ * @param {any} snap
+ */
+export function radioBlocked(action, snap) {
+  const a = String(action ?? '');
+  return (RADIO_ACTIONS.has(a) || /^manual_\d+$/.test(a)) && !snap?.links?.fan?.connected;
+}
+/** Hinweis an gesperrten Knöpfen. */
+export const RADIO_OFF = 'Funkstation nicht erreichbar';
 
 /**
  * Rückfrage vor einer Lüfter-Aktion (für alle Ansichten gleich). null = ohne Rückfrage senden.

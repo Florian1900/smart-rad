@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const {createAwake, stayAwake, IDLE_MS, RETRY_MS} = await import('../src/public/js/awake.js');
+const {createAwake, stayAwake, wakeMode, IDLE_MS, RETRY_MS} = await import('../src/public/js/awake.js');
 const {createScope, mountView, unmountView, topPill} = await import('../src/public/js/shell.js');
 const {createStore} = await import('../src/public/js/store.js');
 
@@ -160,6 +160,50 @@ test('FEHLER N6: Vollbild gibt den Bildschirm nach 15 min ohne Leistung und ohne
   assert.equal(stayAwake({...base, area: 'ride', idleMs: 0}), false, 'Fahren ohne Fahrt');
   assert.equal(stayAwake({...base, area: 'ride', automatic: true, idleMs: 10 * IDLE_MS}), true);
   assert.equal(stayAwake({...base, area: 'settings', recording: true, idleMs: 0}), false);
+});
+
+test('Wach halten: Wahl Automatisch / Immer auf Fahren / Nie, alte Einstellung übernommen', () => {
+  const idle = {recording: false, automatic: false, idleMs: 10 * IDLE_MS};
+  // Immer: auf Fahren und im Vollbild auch ohne Fahrt, anderswo wie automatisch
+  assert.equal(stayAwake({...idle, area: 'ride', mode: 'ride'}), true);
+  assert.equal(stayAwake({...idle, area: 'full', mode: 'ride'}), true, 'auch nach 15 min Leerlauf');
+  assert.equal(stayAwake({...idle, area: 'history', mode: 'ride'}), false);
+  // Nie: auch nicht bei Aufzeichnung oder im Vollbild
+  for (const area of ['ride', 'full'])
+    assert.equal(stayAwake({area, recording: true, automatic: true, idleMs: 0, mode: 'never'}), false);
+  // Automatisch: wie bisher
+  assert.equal(stayAwake({...idle, area: 'ride', mode: 'auto'}), false);
+  assert.equal(stayAwake({...idle, area: 'ride', recording: true, mode: 'auto'}), true);
+  // Gespeicherte Werte: 3.x true/false, Unbekanntes → automatisch
+  assert.deepEqual([true, false, 'ride', 'never', 'auto', null, 'quatsch', 1].map(wakeMode), [
+    'ride',
+    'auto',
+    'ride',
+    'never',
+    'auto',
+    'auto',
+    'auto',
+    'auto',
+  ]);
+  // Ohne Angabe gilt die gespeicherte Wahl (prefs 'srad.wake' im localStorage)
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  let stored = null;
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {getItem: k => (k === 'srad.wake' ? stored : null)},
+  });
+  try {
+    assert.equal(stayAwake({...idle, area: 'ride'}), false, 'nichts gespeichert: automatisch');
+    stored = '"ride"';
+    assert.equal(stayAwake({...idle, area: 'ride'}), true);
+    stored = '"never"';
+    assert.equal(stayAwake({...idle, area: 'full', recording: true}), false);
+    stored = 'true';
+    assert.equal(stayAwake({...idle, area: 'ride'}), true, '3.x: an');
+  } finally {
+    if (saved) Object.defineProperty(globalThis, 'localStorage', saved);
+    else delete globalThis.localStorage;
+  }
 });
 
 test('Aufräum-Bereich: Themen, Ereignisse, Zeitgeber und Beobachter enden mit dem Verlassen', async () => {

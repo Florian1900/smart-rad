@@ -12,12 +12,14 @@ import {fanAsk, serverAction} from './model.js';
 
 /** Nach einem Fehlschlag von /api/app erneut versuchen nach … */
 export const BOOT_RETRY_MS = 5000;
+/** Woanders beendete Aufzeichnung (Stillstand, anderes Gerät, Server): Hinweis bleibt so lange stehen. */
+export const ENDED_NOTICE_MS = 60_000;
 
 /**
  * @param {ReturnType<typeof import('./store.js').createStore>} store
  * @param {{
  *   go: (hash: string) => void,
- *   toast: (text: string, tone?: string) => void,
+ *   toast: (text: string, tone?: string, opts?: {ms?: number}) => void,
  *   api?: {get: (path: string) => Promise<any>, post: (path: string, body?: any) => Promise<any>},
  *   confirm?: (opts: any) => Promise<boolean>,
  * }} deps api/confirm: im Test ersetzbar
@@ -30,6 +32,10 @@ export function createSession(store, {go, toast, api: http = api, confirm = conf
   let busy = false;
   let lastLapAt = 0;
   let booted = false;
+  /** Einheiten schon einmal geladen: erst danach ist eine neue Aufzeichnung „gestartet“ (nicht beim Laden). */
+  let seenWorkouts = false;
+  /** Eigener Start läuft: er meldet sich selbst (keine zweite Zeile, falls eine Abfrage ihn zuerst sieht). */
+  let starting = false;
   /** Zählt eigene Änderungen (Start, Stopp, Runde): Antworten auf ältere Abfragen sind veraltet. */
   let gen = 0;
 
@@ -86,18 +92,28 @@ export function createSession(store, {go, toast, api: http = api, confirm = conf
     const resumed = w.recording?.resumed;
     if (resumed && st.active?.id === resumed.workoutId && st.resumedNoted !== resumed.workoutId) {
       st.resumedNoted = resumed.workoutId;
-      toast(`Aufzeichnung nach Neustart fortgesetzt (Lücke ${resumed.gapSeconds} s)`, 'warn');
+      const text = `Aufzeichnung nach Neustart fortgesetzt (Lücke ${resumed.gapSeconds} s)`;
+      toast(text, 'warn');
+      log(text, 'warn');
     }
     if (before && !st.active) {
       const ended = st.latest.find((/** @type {any} */ x) => x.id === before.id);
-      if (!st.stopping && ended) toast(`Aufzeichnung beendet: ${ended.stop_reason ?? 'unbekannt'}`, 'warn');
+      // Woanders beendet (Stillstand, anderes Gerät, Server): länger sichtbar und im Protokoll.
+      if (!st.stopping && ended) {
+        const text = `Aufzeichnung beendet: ${ended.stop_reason ?? 'unbekannt'}`;
+        toast(text, 'warn', {ms: ENDED_NOTICE_MS});
+        log(text, 'warn');
+      }
       st.analysis = null;
       refreshOverview(true);
     }
     if (st.active && st.active.id !== before?.id) {
+      // Woanders gestartet (eigener Start setzt st.active vorher); beim ersten Laden nicht melden.
+      if (seenWorkouts && !starting) log(`Aufzeichnung gestartet: ${st.active.title ?? 'Einheit'}`, 'ok');
       st.analysis = null;
       refreshAnalysis(true);
     }
+    seenWorkouts = true;
     store.emit('workouts');
   }
 
@@ -209,6 +225,7 @@ export function createSession(store, {go, toast, api: http = api, confirm = conf
   async function start(title = 'Indoor Cycling') {
     if (busy) return;
     busy = true;
+    starting = true;
     store.emit('busy');
     try {
       const r = await http.post('/api/workouts/start', {title: title.trim() || 'Indoor Cycling'});
@@ -216,12 +233,14 @@ export function createSession(store, {go, toast, api: http = api, confirm = conf
       st.active = r.workout;
       st.analysis = null;
       toast(`Aufzeichnung läuft: ${r.workout.title}`, 'ok');
+      log(`Aufzeichnung gestartet: ${r.workout.title}`, 'ok');
       await refreshWorkouts(true);
       refreshAnalysis(true);
     } catch (e) {
       toast(/** @type {Error} */ (e).message, 'crit');
     } finally {
       busy = false;
+      starting = false;
       store.emit('busy', 'workouts');
     }
   }
@@ -256,6 +275,7 @@ export function createSession(store, {go, toast, api: http = api, confirm = conf
       st.active = null;
       st.analysis = null;
       toast('Training gespeichert', 'ok');
+      log(`Aufzeichnung beendet: ${a.title}`, 'ok');
       await refreshWorkouts(true);
       refreshOverview(true);
       go(`#/history/${r.workout?.id ?? a.id}`);
@@ -284,7 +304,9 @@ export function createSession(store, {go, toast, api: http = api, confirm = conf
       log(r?.message ?? action, 'ok');
       return true;
     } catch (e) {
-      toast(/** @type {Error} */ (e).message, 'crit');
+      const msg = /** @type {Error} */ (e).message;
+      toast(msg, 'crit');
+      log(msg, 'crit');
       return false;
     } finally {
       busy = false;

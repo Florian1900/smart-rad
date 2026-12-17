@@ -48,12 +48,16 @@ const st = store.state;
 
 // ---------- Meldungen ----------
 /** @param {string} msg @param {string} [tone] */
-function toast(msg, tone = '') {
+/**
+ * Kurze Meldung unten (im Vollbild oben); ms: eigene Standzeit, z. B. 60 s für eine woanders beendete Einheit.
+ * @param {string} msg @param {string} [tone] @param {{ms?: number}} [opts]
+ */
+function toast(msg, tone = '', {ms} = {}) {
   const host = $('[data-toasts]');
   const node = h('div.toast', {data: {tone}, attrs: {role: tone === 'crit' ? 'alert' : 'status'}}, msg);
   host.append(node);
   while (host.children.length > 3) host.firstElementChild?.remove();
-  setTimeout(() => node.remove(), tone === 'crit' ? 8000 : 4000);
+  setTimeout(() => node.remove(), ms ?? (tone === 'crit' ? 8000 : 4000));
 }
 
 // ---------- Blatt (unten ausfahrend; am TV/PC mittig) ----------

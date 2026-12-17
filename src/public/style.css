@@ -642,7 +642,12 @@
     border-top: 1px solid var(--line);
   }
   a.row:hover,
-  button.row:hover {
+  /* Gesperrte Zeilen (kit.js lock → aria-disabled, am TV weiter fokussierbar), z. B. Vorschläge beim Übernehmen */
+  button.row[aria-disabled='true'] {
+    opacity: 0.45;
+    cursor: default;
+  }
+  button.row:not([aria-disabled='true']):hover {
     background: var(--surface-2);
   }
   .row-main {

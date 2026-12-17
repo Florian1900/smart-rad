@@ -110,8 +110,9 @@ export async function run(buttons, st, fn) {
 
 /**
  * Umschalter mit 2–6 Möglichkeiten als Knöpfe (am TV per Pfeil und OK bedienbar, kein <select>).
+ * Kurze Beschriftung; Erklärung gern als title. value '' = keine Möglichkeit gewählt.
  * @param {string} label für Screenreader
- * @param {{value: string, label: string}[]} options
+ * @param {{value: string, label: string, title?: string}[]} options
  * @param {{value: string, k: string, onChange: (v: string) => void | Promise<void>}} opts
  */
 export function segmented(label, options, {value, k, onChange}) {
@@ -125,7 +126,7 @@ export function segmented(label, options, {value, k, onChange}) {
           {
             type: 'button',
             data: {k: `${k}-${o.value}`, v: o.value},
-            attrs: {'aria-pressed': String(o.value === current)},
+            attrs: {'aria-pressed': String(o.value === current), title: o.title},
             onclick: () => {
               if (o.value !== current) void onChange(o.value);
             },

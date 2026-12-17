@@ -11,6 +11,7 @@ import {
   eventRows,
   placeField,
   problemList,
+  blockFeedback,
   SHORTCUTS,
 } from '../src/public/js/settings-model.js';
 import {zoneRanges, hrZoneRanges} from '../src/public/js/core.js';
@@ -217,4 +218,21 @@ test('Sperre per aria-disabled: bleibt fokussierbar, schluckt Klicks, run() stel
   assert.deepEqual(during, [true, true]);
   assert.deepEqual([isLocked(b), isLocked(other)], [false, true]);
   assert.deepEqual(errors, [['Server sagt nein', 'crit']]);
+});
+
+test('Kühlung: Rückmeldung am Block – Erfolg als Toast, Fehler zusätzlich in der Zeile am Block', () => {
+  assert.deepEqual(blockFeedback('Profil Sanft gewählt', 'ok'), {
+    line: '',
+    lineTone: '',
+    toast: 'Profil Sanft gewählt',
+    toastTone: 'ok',
+  });
+  assert.deepEqual(blockFeedback('Server nicht erreichbar', 'crit'), {
+    line: 'Server nicht erreichbar',
+    lineTone: 'crit',
+    toast: 'Server nicht erreichbar',
+    toastTone: 'crit',
+  });
+  assert.equal(blockFeedback('Achtung', 'warn').lineTone, 'warn');
+  assert.equal(blockFeedback('Nur Info').line, '', 'ohne Ton: nur Toast');
 });

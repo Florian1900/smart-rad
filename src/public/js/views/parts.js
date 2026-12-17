@@ -2,7 +2,7 @@
 // 4.0: Bausteine, die Fahren und Vollbild teilen: Kühlleiste, Kühlung-Blatt, Geräte-Ampel und Messwert.
 // Entscheidungen trifft der Server; hier wird angezeigt und über ctx.session.fan() gesendet.
 import {coolbarView, hardwareOf} from '../core.js';
-import {coolSheetView, deviceChips} from '../model.js';
+import {coolSheetView, deviceChips, radioBlocked, RADIO_OFF} from '../model.js';
 import {icon, api} from '../ui.js';
 import {h, text, data, show, rebuild} from '../dom.js';
 
@@ -116,15 +116,29 @@ export function coolbar(ctx, {compact = false} = {}) {
       recoBtn.dataset.action = v.recommendation.action;
     }
     const busy = ctx.session.busy;
+    // Boost und Power senden sofort: ohne Funkstation gesperrt, mit Hinweis.
     for (const [a, b] of Object.entries(buttons)) {
       show(b, v.show.includes(a));
-      if (b.disabled !== busy) b.disabled = busy;
+      lockRadio(b, busy, radioBlocked(a, snap));
     }
-    recoBtn.disabled = busy;
+    lockRadio(recoBtn, busy, radioBlocked(recoBtn.dataset.action, snap));
     if (v.boostLeft > 0)
       text(/** @type {Element} */ (buttons.boost_stop?.lastChild ?? null), `Boost aus (${v.boostLeft} s)`);
   }
   return {node, render};
+}
+
+/**
+ * Knopf sperren: beschäftigt oder Funkstation getrennt (dann mit Hinweis im title).
+ * @param {HTMLButtonElement} b
+ * @param {boolean} busy
+ * @param {boolean} radioOff
+ */
+export function lockRadio(b, busy, radioOff) {
+  const off = busy || radioOff;
+  if (b.disabled !== off) b.disabled = off;
+  const title = radioOff ? RADIO_OFF : '';
+  if (b.title !== title) b.title = title;
 }
 
 /**
@@ -320,7 +334,10 @@ export function coolControls(ctx, {inSheet = false} = {}) {
             'div.note',
             {data: {tone: 'info'}},
             h('span', null, v.recommendation.text),
-            btn('reco', v.recommendation.label, v.recommendation.action, '.primary', {disabled: busy}),
+            btn('reco', v.recommendation.label, v.recommendation.action, '.primary', {
+              disabled: busy || !v.online,
+              title: v.online ? undefined : RADIO_OFF,
+            }),
           ),
         );
       // Automatik

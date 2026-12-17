@@ -3,7 +3,9 @@
 // beides wird hier zu einem Bild zusammengeführt (state.snap) – die Ansichten sehen keinen Unterschied.
 // Wächter: kommt 10 s nichts, wird neu verbunden (Fire TV im Standby, schwaches WLAN). Kommt nach mehr als
 // 20 s Stille wieder etwas, wird der 15-min-Verlauf vom Server nachgeladen und eingefügt (sonst Loch).
+// Gerätewechsel (Trainer, Sensorstation, Funkstation, Puls) gehen entprellt ins Ereignisprotokoll.
 import {api} from './ui.js';
+import {hardwareOf} from './core.js';
 
 /** Ohne neue Daten gilt ein Bild nach 7 s als veraltet. */
 export const STALE_MS = 7000;
@@ -86,6 +88,82 @@ export function mergePoints(history, buffer) {
   return out.filter(p => p.at >= cut);
 }
 
+/** Ein Gerätewechsel kommt erst ins Protokoll, wenn er so lange anhält (kurze Aussetzer nicht). */
+export const DEVICE_HOLD_MS = 5000;
+
+/**
+ * Zustand der Geräte in einem Bild. null: nicht eingerichtet oder gerade nicht beurteilbar – Trainer und Puls
+ * kommen über die Sensorstation; ist sie weg, zählt nur „Sensorstation offline“ (sonst drei Meldungen).
+ * @param {any} s
+ * @returns {Record<'sensor' | 'trainer' | 'pulse' | 'fan', boolean | null>}
+ */
+export function deviceStates(s) {
+  const hw = hardwareOf(s);
+  const l = s?.links ?? {},
+    d = s?.devices ?? {};
+  const sensor = Boolean(l.sensor?.connected);
+  return {
+    sensor,
+    trainer: hw.trainer.present && sensor ? Boolean(d.kickr?.fresh) : null,
+    pulse: hw.heartRate.present && sensor ? Boolean(d.pulsePresent) : null,
+    fan: hw.fan.present ? Boolean(l.fan?.connected) : null,
+  };
+}
+
+/**
+ * Meldungen je Gerät: [an, aus, Ton bei aus].
+ * @param {string} trainer Name des Trainers
+ * @returns {Record<string, [string, string, string]>}
+ */
+const deviceTexts = trainer => ({
+  sensor: ['Sensorstation online', 'Sensorstation offline', 'crit'],
+  trainer: [`${trainer} liefert Daten`, `${trainer}: keine frischen Daten`, 'warn'],
+  pulse: ['Pulssignal da', 'Pulssignal weg', 'warn'],
+  fan: ['Funkstation online', 'Funkstation offline', 'warn'],
+});
+
+/**
+ * Gerätewechsel fürs Protokoll: nur bei Zustandswechsel, entprellt (hold), nichts beim ersten Bild.
+ * Kehrt ein Gerät vor Ablauf zum alten Zustand zurück, wird nichts gemeldet.
+ * @param {number} [hold]
+ * @returns {{next(s: any, now: number): {text: string, tone: string}[]}}
+ */
+export function createDeviceWatch(hold = DEVICE_HOLD_MS) {
+  /** @type {Map<string, {on: boolean, next: boolean, since: number}>} on: zuletzt gemeldet bzw. erstes Bild */
+  const seen = new Map();
+  return {
+    next(s, now) {
+      /** @type {{text: string, tone: string}[]} */
+      const out = [];
+      const texts = deviceTexts(hardwareOf(s).trainer.name ?? 'Trainer');
+      for (const [key, value] of Object.entries(deviceStates(s))) {
+        const k = seen.get(key);
+        if (value === null) {
+          if (k) k.next = k.on; // nicht beurteilbar: angefangenen Wechsel verwerfen
+          continue;
+        }
+        if (!k) {
+          seen.set(key, {on: value, next: value, since: now});
+          continue;
+        }
+        if (value === k.on) {
+          k.next = value;
+          continue;
+        }
+        if (value !== k.next) {
+          k.next = value;
+          k.since = now;
+        }
+        if (now - k.since < hold) continue;
+        k.on = value;
+        const [on, off, tone] = texts[key];
+        out.push(value ? {text: on, tone: 'ok'} : {text: off, tone});
+      }
+      return out;
+    },
+  };
+}
+
 /**
  * @param {number} at
  * @param {(key: string) => number | null} get
@@ -117,6 +195,7 @@ export function createStream(store, {log, api: http = api}) {
   let base = null;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let retry;
+  const devices = createDeviceWatch();
 
   function connect() {
     clearTimeout(retry);
@@ -168,6 +247,7 @@ export function createStream(store, {log, api: http = api}) {
     const ts = Date.parse(s.timestamp);
     if (Number.isFinite(ts)) st.offset = ts - Date.now();
     pushBuffer(s, ts);
+    for (const e of devices.next(s, Date.now())) log(e.text, e.tone);
     store.emit('live', ...(kind === 'state' ? ['state'] : []));
   }
   /** @param {boolean} [force] */

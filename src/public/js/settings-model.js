@@ -112,6 +112,18 @@ export const eventRows = events =>
     tone: e.tone === 'crit' ? 'crit' : e.tone === 'warn' ? 'warn' : e.tone === 'ok' ? 'ok' : '',
   }));
 
+/**
+ * Rückmeldung eines Einstellungsblocks: Erfolg nur als Meldung (Toast); Fehler und Warnungen zusätzlich als
+ * Zeile direkt am Block (bleibt bis zum nächsten Erfolg) – eine Statuszeile ganz unten sähe man am Handy nicht.
+ * @param {string} msg
+ * @param {'' | 'ok' | 'warn' | 'crit'} [tone]
+ * @returns {{line: string, lineTone: '' | 'warn' | 'crit', toast: string, toastTone: string}}
+ */
+export function blockFeedback(msg, tone = '') {
+  const bad = tone === 'crit' || tone === 'warn' ? tone : '';
+  return {line: bad ? msg : '', lineTone: bad, toast: msg, toastTone: tone};
+}
+
 /** Tastenkürzel je Gerät (für Einstellungen → Anzeige). */
 export const SHORTCUTS = {
   desktop: [

@@ -7,18 +7,34 @@
 // danach neu entschieden (eine inzwischen ungewollte Sperre sofort freigegeben). Gibt das System die
 // Sperre bei sichtbarer Seite frei (Energiesparen), wird sie neu angefordert – kam die letzte Anfrage
 // gerade erst, übernimmt das Video. „video“ meldet mode erst, wenn das Video wirklich läuft.
+// Wahl unter Einstellungen → Anzeige (prefs 'srad.wake', nur dieser Browser): Automatisch, Immer auf
+// „Fahren“ (und im Vollbild), Nie. stayAwake() liest sie selbst – app.js fragt jede Sekunde neu.
+import {prefs} from './ui.js';
 
 /** Ohne Leistung und ohne Aufzeichnung gibt das Vollbild den Bildschirm nach 15 min frei. */
 export const IDLE_MS = 15 * 60_000;
 /** Gibt das System eine frische Sperre schneller wieder frei, nicht erneut anfragen, sondern Video. */
 export const RETRY_MS = 10_000;
+export const WAKE_PREF = 'srad.wake';
+/** @typedef {'auto' | 'ride' | 'never'} WakeMode */
 
 /**
- * Soll der Bildschirm wach bleiben? Vollbild: bei Aufzeichnung oder bis 15 min ohne Treten/Bedienung;
- * Fahren: während einer Aufzeichnung oder wenn die Lüfter-Automatik läuft.
- * @param {{area: string, recording: boolean, automatic: boolean, idleMs: number}} s
+ * Gespeicherte Wahl prüfen. 3.x speicherte true/false („auf der Fahrt-Ansicht wach halten“): true → ride.
+ * @param {unknown} v
+ * @returns {WakeMode}
  */
-export function stayAwake({area, recording, automatic, idleMs}) {
+export const wakeMode = v => (v === 'ride' || v === true ? 'ride' : v === 'never' ? 'never' : 'auto');
+
+/**
+ * Soll der Bildschirm wach bleiben? Automatisch – Vollbild: bei Aufzeichnung oder bis 15 min ohne
+ * Treten/Bedienung; Fahren: während einer Aufzeichnung oder wenn die Lüfter-Automatik läuft.
+ * „ride“: auf Fahren und im Vollbild immer, sonst wie automatisch. „never“: nie.
+ * @param {{area: string, recording: boolean, automatic: boolean, idleMs: number, mode?: WakeMode}} s
+ *   mode: ohne Angabe die gespeicherte Wahl
+ */
+export function stayAwake({area, recording, automatic, idleMs, mode = wakeMode(prefs.get(WAKE_PREF, null))}) {
+  if (mode === 'never') return false;
+  if (mode === 'ride' && (area === 'ride' || area === 'full')) return true;
   if (area === 'full') return recording || idleMs < IDLE_MS;
   if (area === 'ride') return recording || automatic;
   return false;

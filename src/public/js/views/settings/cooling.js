@@ -2,11 +2,21 @@
 // 4.0: Einstellungen → Kühlung. Oben dieselben Bedienelemente wie im Kühlung-Blatt (Stufe, Ein/Aus, Automatik,
 // Regelung), darunter Smart Auto im Detail: Kühlbedarf und Fakten, Komfort und Boost, Profil, persönlicher Regler,
 // Vorschläge, Rückgängig und der Verlauf der Einstellungen. Regelparameter und Steuerprotokoll: Seite „Regelung“.
+// Rückmeldungen: Erfolg als Meldung (Toast), Fehler zusätzlich direkt am Block – eine Statuszeile ganz unten
+// wäre auf dem Handy außer Sicht.
 import {h, text, data, show, rebuild} from '../../dom.js';
 import {api, confirmDialog, icon} from '../../ui.js';
 import {smartPanelView, hardwareOf} from '../../core.js';
-import {coolControls} from '../parts.js';
-import {biasLabel, clampBias, smartHistoryRows, comfortAction, BIAS_LIMIT} from '../../settings-model.js';
+import {radioBlocked} from '../../model.js';
+import {coolControls, lockRadio} from '../parts.js';
+import {
+  biasLabel,
+  clampBias,
+  smartHistoryRows,
+  comfortAction,
+  blockFeedback,
+  BIAS_LIMIT,
+} from '../../settings-model.js';
 import {section, status, button, run, segmented, kv, note} from './kit.js';
 
 const COMFORT = /** @type {const} */ ([
@@ -52,7 +62,21 @@ export function mount(host, ctx) {
  */
 function build(host, ctx) {
   const st = ctx.st;
-  const out = status();
+  /** Rückmeldung für einen Block (siehe blockFeedback): die Zeile am Block ist nur bei Fehlern sichtbar. */
+  function feedback() {
+    const line = status();
+    line.node.hidden = true;
+    return {
+      node: line.node,
+      /** @param {string} msg @param {'' | 'ok' | 'warn' | 'crit'} [tone] */
+      set(msg, tone = '') {
+        const f = blockFeedback(msg, tone);
+        line.set(f.line, f.lineTone);
+        show(line.node, Boolean(f.line));
+        ctx.toast(f.toast, f.toastTone);
+      },
+    };
+  }
 
   // ---------- Jetzt: wie im Kühlung-Blatt ----------
   const now = section('Jetzt');
@@ -106,7 +130,8 @@ function build(host, ctx) {
   const profSec = section('Profil');
   const profHost = h('div');
   const profText = h('p.set-text');
-  profSec.body.append(profHost, profText);
+  const profOut = feedback();
+  profSec.body.append(profHost, profOut.node, profText);
   /** @type {ReturnType<typeof segmented> | null} */
   let profSeg = null;
   let profKey = '';
@@ -132,16 +157,17 @@ function build(host, ctx) {
   plus.setAttribute('aria-label', 'Mehr Wind');
   const biasSave = button('Speichern', {cls: '.primary', k: 'bias-save'});
   biasSave.disabled = true;
+  const biasOut = feedback();
   biasSave.addEventListener('click', () =>
-    run([biasSave, minus, plus], out, async () => {
+    run([biasSave, minus, plus], biasOut, async () => {
       await api.post('/api/control/smart', {personalBias: bias});
       biasDirty = false;
-      out.set(`Persönlicher Regler gespeichert: ${biasLabel(bias)}`, 'ok');
+      biasOut.set(`Persönlicher Regler gespeichert: ${biasLabel(bias)}`, 'ok');
       ctx.session.log(`Persönlicher Regler: ${biasLabel(bias)}`, 'ok');
       await ctx.session.refreshSmart();
     }),
   );
-  biasSec.body.append(h('div.cool-bias-row', null, minus, biasValue, plus, biasSave));
+  biasSec.body.append(h('div.cool-bias-row', null, minus, biasValue, plus, biasSave), biasOut.node);
   /** @param {number} v */
   function setBias(v) {
     bias = clampBias(v);
@@ -155,12 +181,16 @@ function build(host, ctx) {
   // ---------- Vorschläge und Verlauf ----------
   const sugSec = section('Vorschläge');
   const sugList = h('div.list');
-  sugSec.body.append(sugList);
+  const sugOut = feedback();
+  sugSec.body.append(sugList, sugOut.node);
+  /** Vorschlagszeilen (gesperrt, solange übernommen oder rückgängig gemacht wird). */
+  const sugButtons = () => /** @type {HTMLElement[]} */ ([...sugList.querySelectorAll('button')]);
   const undoBtn = button('Letzte Änderung rückgängig', {icon: 'back', k: 'undo'});
+  const undoOut = feedback();
   undoBtn.addEventListener('click', () =>
-    run([undoBtn], out, async () => {
+    run([undoBtn, ...sugButtons()], undoOut, async () => {
       const r = await api.post('/api/smart/undo', {});
-      out.set(r.message ?? 'Rückgängig gemacht', 'ok');
+      undoOut.set(r.message ?? 'Rückgängig gemacht', 'ok');
       ctx.session.log(`Smart Auto: ${r.message ?? 'rückgängig'}`, 'ok');
       await ctx.session.refreshSmart();
     }),
@@ -173,7 +203,7 @@ function build(host, ctx) {
     histList,
   );
   const histSec = section('Änderungen');
-  histSec.body.append(h('div.btn-row', null, undoBtn), hist);
+  histSec.body.append(h('div.btn-row', null, undoBtn), undoOut.node, hist);
 
   function renderSmart() {
     const c = ctx.stale ? null : st.snap?.control;
@@ -205,7 +235,10 @@ function build(host, ctx) {
     for (const b of Object.values(comfortBtns)) b.disabled = busy || !running;
     show(boostBtn, !(v.boostLeft > 0));
     show(boostStop, v.boostLeft > 0);
-    boostBtn.disabled = busy || !running;
+    // Boost und Power senden sofort: ohne Funkstation gesperrt (Hinweis im title).
+    lockRadio(boostBtn, busy || !running, radioBlocked('boost_start', st.snap));
+    const recoBtn = /** @type {HTMLButtonElement | null} */ (reco.querySelector('button'));
+    if (recoBtn && v.recommendation) lockRadio(recoBtn, busy, radioBlocked(v.recommendation.action, st.snap));
     boostStop.disabled = busy;
     if (v.boostLeft > 0)
       text(/** @type {Element} */ (boostStop.lastChild), `Boost abbrechen (${v.boostLeft} s)`);
@@ -235,11 +268,11 @@ function build(host, ctx) {
             try {
               const r = await api.post('/api/smart/profile', {profile: id});
               const label = info.profiles.find((/** @type {any} */ p) => p.id === id)?.label ?? id;
-              out.set(r.message ?? `Profil ${label} gewählt`, 'ok');
+              profOut.set(r.message ?? `Profil ${label} gewählt`, 'ok');
               ctx.session.log(`Smart-Auto-Profil: ${label}`, 'ok');
               await ctx.session.refreshSmart();
             } catch (e) {
-              out.set(/** @type {Error} */ (e).message, 'crit');
+              profOut.set(/** @type {Error} */ (e).message, 'crit');
             }
             profSeg?.disable(false);
           },
@@ -290,9 +323,9 @@ function build(host, ctx) {
       body: [s.why, 'Wirkt ab sofort. Mit „Letzte Änderung rückgängig“ kommst du jederzeit zurück.'],
     });
     if (!ok) return;
-    await run([undoBtn], out, async () => {
+    await run([undoBtn, ...sugButtons()], sugOut, async () => {
       const r = await api.post('/api/smart/suggestion', {id: s.id});
-      out.set(r.message ?? `Übernommen: ${s.title}`, 'ok');
+      sugOut.set(r.message ?? `Übernommen: ${s.title}`, 'ok');
       ctx.session.log(`Vorschlag übernommen: ${s.title}`, 'ok');
       await ctx.session.refreshSmart();
     });
@@ -300,7 +333,7 @@ function build(host, ctx) {
 
   const name = hardwareOf(st.snap).fan.name ?? 'Lüfter';
   now.meta(`${name} · gesendet, nicht bestätigt`);
-  host.append(now.node, smartSec.node, profSec.node, biasSec.node, sugSec.node, histSec.node, out.node);
+  host.append(now.node, smartSec.node, profSec.node, biasSec.node, sugSec.node, histSec.node);
   renderSmart();
   renderInfo();
   ctx.session.refreshSmart();
