@@ -775,6 +775,27 @@
                   <output id="cSmartBiasOut" for="cSmartBiasInput"></output>
                   <button type="submit" class="btn btn-secondary">Speichern</button>
                 </form>
+                <h3 class="sub-head">Profil</h3>
+                <div
+                  class="btn-row smart-profiles"
+                  id="cSmartProfiles"
+                  role="group"
+                  aria-label="Profil von Smart Auto"
+                ></div>
+                <p class="hint" id="cSmartProfileText"></p>
+                <div class="smart-learn" id="cSmartLearn">
+                  <h3 class="sub-head">Vorschläge aus deinen Rückmeldungen</h3>
+                  <ul class="smart-suggestions" id="cSmartSuggestions"></ul>
+                  <div class="btn-row">
+                    <button type="button" class="btn btn-secondary" id="cSmartUndo">
+                      Letzte Änderung rückgängig
+                    </button>
+                  </div>
+                  <details class="fan-events">
+                    <summary>Verlauf der Einstellungen</summary>
+                    <ol class="fan-event-list" id="cSmartHistory"></ol>
+                  </details>
+                </div>
                 <h3 class="sub-head">Algorithmus</h3>
                 <div class="btn-row">
                   <button type="button" class="btn btn-secondary" data-action="algorithm_classic">

@@ -258,10 +258,11 @@ export const POLICIES = {
 /**
  * 3.3: Smart Auto als Wiedergabe. Annahme: Der Nutzer folgt jeder Empfehlung „Lüfter ein/aus“ sofort
  * (beste mögliche Bedienung) – so zeigt die Wiedergabe, was der Algorithmus will. Nur für drei Stufen.
- * @param {{ftp?: number | null, smart?: {personalBias?: number} | null, levels?: number}} [o]
+ * @param {{ftp?: number | null, smart?: {personalBias?: number, settings?: Partial<import('./demand.js').SmartSettings>} | null, levels?: number}} [o]
  */
 export function smartPolicy({ftp = null, smart = null, levels = 3} = {}) {
-  const auto = createSmartAuto({ftp, settings: {personalBias: smart?.personalBias ?? 0}});
+  // Gespeicherte Einheiten ab 3.5 enthalten die wirksamen Einstellungen, ältere nur den Regler.
+  const auto = createSmartAuto({ftp, settings: smart?.settings ?? {personalBias: smart?.personalBias ?? 0}});
   return {
     name: 'smart',
     /**

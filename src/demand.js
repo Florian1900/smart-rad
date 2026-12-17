@@ -11,7 +11,8 @@
 // 4. Stufen mit eigenen Schwellen und Haltezeiten, nie Takten; runter immer nur eine Stufe auf einmal.
 
 /**
- * @typedef {{personalBias: number, riseTau: number, fallTau: number, neutralTemp: number, perDegree: number}} SmartSettings
+ * @typedef {{personalBias: number, riseTau: number, fallTau: number, neutralTemp: number, perDegree: number,
+ *   warmupScale: number}} SmartSettings
  */
 /** Einstellbare Werte von Smart Auto (Standard). @type {Readonly<SmartSettings>} */
 export const SMART_DEFAULTS = Object.freeze({
@@ -25,6 +26,8 @@ export const SMART_DEFAULTS = Object.freeze({
   neutralTemp: 20,
   /** Prozentpunkte Kühlbedarf je °C über/unter neutral */
   perDegree: 4,
+  /** 3.5: Faktor auf die Aufwärmdauer (gelernt, 0,5–1,5) */
+  warmupScale: 1,
 });
 /** Grenzen für den persönlichen Regler. */
 export const PERSONAL_BIAS_LIMIT = 20;
@@ -222,7 +225,10 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}} = {}) 
       const room = roomShift(inputs.temp, inputs.humidity, inputs.trust ?? 1, s);
       const demand = clamp(load + room + (inputs.bias ?? 0) + s.personalBias, 0, 100);
       // Aufwärmen ohne Wind: hohe Belastung lässt die Zeit schneller laufen (bis 3×).
-      const need = warmupMinutes(inputs.trust !== undefined && inputs.trust < 0.2 ? null : inputs.temp) * 60;
+      const need =
+        warmupMinutes(inputs.trust !== undefined && inputs.trust < 0.2 ? null : inputs.temp) *
+        60 *
+        s.warmupScale;
       if (riding !== null) warmDone += dt * (1 + 2 * clamp((load - 50) / 50, 0, 1));
       const warming = level === 0 && warmDone < need;
       const warmupLeftSeconds = Math.max(0, Math.ceil(need - warmDone));

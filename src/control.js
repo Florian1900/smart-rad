@@ -18,6 +18,10 @@ import {
   ACTIVE_PAUSE_SECONDS,
 } from './public/shared/settings.js';
 import {createSmartAuto, PERSONAL_BIAS_LIMIT} from './demand.js';
+import {PROFILES, WARMUP_SCALE_LIMITS} from './learn.js';
+
+/** 3.5: Einträge im Einstellungs-Verlauf (für Rückgängig). */
+export const HISTORY_MAX = 30;
 import {classicPolicy} from './replay.js';
 
 /** 3.3: Boost-Dauer (höchste Stufe), Komfort-Bias und dessen Abklingzeit, nötiger Schattenbetrieb. */
@@ -50,6 +54,11 @@ export function loadSmart(file) {
     shadowMinutes: 0,
     personalBias: 0,
     algorithm: /** @type {'klassisch' | 'smart'} */ ('klassisch'),
+    /** @type {import('./learn.js').ProfileName} */
+    profile: 'smart',
+    warmupScale: 1,
+    /** @type {{at: string, key: 'personalBias' | 'warmupScale' | 'profile', from: any, to: any, reason: string}[]} */
+    history: [],
   };
   if (!file) return out;
   try {
@@ -61,6 +70,17 @@ export function loadSmart(file) {
     if (Number.isFinite(s.personalBias) && Math.abs(s.personalBias) <= PERSONAL_BIAS_LIMIT)
       out.personalBias = s.personalBias;
     if (s.algorithm === 'smart' && out.released) out.algorithm = 'smart';
+    if (typeof s.profile === 'string' && Object.hasOwn(PROFILES, s.profile)) out.profile = s.profile;
+    const [lo, hi] = WARMUP_SCALE_LIMITS;
+    if (Number.isFinite(s.warmupScale) && s.warmupScale >= lo && s.warmupScale <= hi)
+      out.warmupScale = s.warmupScale;
+    if (Array.isArray(s.history))
+      out.history = s.history
+        .filter(
+          (/** @type {any} */ h) =>
+            h && ['personalBias', 'warmupScale', 'profile'].includes(h.key) && typeof h.reason === 'string',
+        )
+        .slice(-HISTORY_MAX);
   } catch {
     // keine oder kaputte Datei: Standard
   }
@@ -356,9 +376,9 @@ export class FanController {
     this.smartConf = loadSmart(settingsFile);
     if (levels.length !== SMART_LEVELS) this.smartConf.algorithm = 'klassisch';
     /** @type {Record<string, number> | null} Einstellungen von Smart Auto für die Wiedergabe */
-    this.smartSettings = {personalBias: this.smartConf.personalBias};
+    this.smartSettings = this.effectiveSmart();
     // Ohne Athletenprofil anlegen: das Profil ist beim Bau der Steuerung evtl. noch nicht bereit (Startreihenfolge).
-    this.smartAuto = createSmartAuto({settings: {personalBias: this.smartConf.personalBias}});
+    this.smartAuto = createSmartAuto({settings: this.effectiveSmart()});
     /** @type {import('./demand.js').SmartState | null} */
     this.smartState = null;
     /** Lüfter an/aus: nur aus Angaben des Nutzers bekannt, nach einem Neustart „unbekannt“. */
@@ -544,8 +564,85 @@ export class FanController {
     return createSmartAuto({
       ftp: a?.ftp ?? null,
       hrMax: a?.hrMax ?? null,
-      settings: {personalBias: this.smartConf.personalBias},
+      settings: this.effectiveSmart(),
     });
+  }
+  /** Profil + persönlicher Regler + gelernte Werte → Einstellungen für Smart Auto. */
+  effectiveSmart() {
+    const p = /** @type {{personalBias?: number, riseTau?: number, fallTau?: number}} */ (
+      PROFILES[this.smartConf.profile]?.settings ?? {}
+    );
+    return {
+      ...p,
+      personalBias: (p.personalBias ?? 0) + this.smartConf.personalBias,
+      warmupScale: this.smartConf.warmupScale,
+    };
+  }
+  /**
+   * 3.5: eine Einstellung von Smart Auto ändern – gespeichert, im Verlauf, sofort wirksam.
+   * @param {'personalBias' | 'warmupScale' | 'profile'} key
+   * @param {any} to
+   * @param {string} reason
+   * @param {boolean} [remember] false beim Rückgängigmachen
+   */
+  changeSmart(key, to, reason, remember = true) {
+    const conf = /** @type {any} */ (this.smartConf);
+    const from = conf[key];
+    if (from === to) return {code: 200, accepted: true, message: 'Unverändert.'};
+    conf[key] = to;
+    if (remember) {
+      this.smartConf.history.push({at: new Date(this.clock()).toISOString(), key, from, to, reason});
+      this.smartConf.history = this.smartConf.history.slice(-HISTORY_MAX);
+    }
+    const err = this.saveFile();
+    if (err) {
+      conf[key] = from;
+      if (remember) this.smartConf.history.pop();
+      return {code: 500, error: `Nicht gespeichert: ${err}`};
+    }
+    this.smartSettings = this.effectiveSmart();
+    this.smartAuto = this.newSmart();
+    this.record('Smart Auto', `${reason}: ${key} ${String(from)} → ${String(to)}`);
+    return {code: 202, accepted: true};
+  }
+  /** @param {unknown} name */
+  setProfile(name) {
+    if (typeof name !== 'string' || !Object.hasOwn(PROFILES, name))
+      return {code: 400, error: 'Unbekanntes Profil'};
+    return this.changeSmart(
+      'profile',
+      name,
+      `Profil ${PROFILES[/** @type {import('./learn.js').ProfileName} */ (name)].label}`,
+    );
+  }
+  /**
+   * Gelernten Vorschlag übernehmen (nur nach Zustimmung im Browser; Grenzen prüft der Server).
+   * @param {{key: string, from: number, to: number, title: string}} s
+   */
+  applyLearned(s) {
+    const [lo, hi] = WARMUP_SCALE_LIMITS;
+    const conf = /** @type {any} */ (this.smartConf);
+    if (s.key === 'personalBias' && !(Number.isInteger(s.to) && Math.abs(s.to) <= PERSONAL_BIAS_LIMIT))
+      return {code: 400, error: 'Vorschlag außerhalb der Grenzen'};
+    if (s.key === 'warmupScale' && !(Number.isFinite(s.to) && s.to >= lo && s.to <= hi))
+      return {code: 400, error: 'Vorschlag außerhalb der Grenzen'};
+    if (s.key !== 'personalBias' && s.key !== 'warmupScale')
+      return {code: 400, error: 'Unbekannte Einstellung'};
+    if (conf[s.key] !== s.from) return {code: 409, error: 'Einstellung hat sich inzwischen geändert'};
+    const r = this.changeSmart(s.key, s.to, `Vorschlag „${s.title}“ übernommen`);
+    // Gelernte Werte gehören zum Profil „Individuell“.
+    if (r.code === 202 && this.smartConf.profile !== 'individuell')
+      this.changeSmart('profile', 'individuell', 'Profil Individuell (gelernter Wert)');
+    return r;
+  }
+  /** Letzte Änderung zurücknehmen (auch übernommene Vorschläge). */
+  undoSmart() {
+    const last = this.smartConf.history.at(-1);
+    if (!last) return {code: 409, error: 'Nichts rückgängig zu machen'};
+    this.smartConf.history.pop();
+    const r = this.changeSmart(last.key, last.from, `Rückgängig (${last.reason})`, false);
+    if (r.code >= 400) this.smartConf.history.push(last);
+    return r.code >= 400 ? r : {code: 202, accepted: true, message: `Rückgängig: ${last.reason}`};
   }
   /** @param {number} level 0 = Aus */
   smartLabel(level) {
@@ -715,17 +812,7 @@ export class FanController {
         code: 400,
         error: `Regler muss eine ganze Zahl von −${PERSONAL_BIAS_LIMIT} bis ${PERSONAL_BIAS_LIMIT} sein`,
       };
-    const before = this.smartConf.personalBias;
-    this.smartConf.personalBias = value;
-    const err = this.saveFile();
-    if (err) {
-      this.smartConf.personalBias = before;
-      return {code: 500, error: `Nicht gespeichert: ${err}`};
-    }
-    this.smartSettings = {personalBias: value};
-    this.smartAuto = this.newSmart();
-    this.record('Smart Auto', `Persönlicher Regler ${value > 0 ? '+' : ''}${value}`);
-    return {code: 202, accepted: true};
+    return this.changeSmart('personalBias', value, 'Persönlicher Regler');
   }
 
   send(level, now, why) {
@@ -1051,6 +1138,10 @@ export class FanController {
       shadowMinutes: this.smartConf.shadowMinutes,
       shadowRequired: SHADOW_MINUTES_REQUIRED,
       personalBias: this.smartConf.personalBias,
+      profile: this.smartConf.profile,
+      warmupScale: this.smartConf.warmupScale,
+      settings: this.effectiveSmart(),
+      canUndo: this.smartConf.history.length > 0,
       personalBiasLimit: PERSONAL_BIAS_LIMIT,
       fanPower: this.fanPower,
       recommendation: this.recommendation ? {...this.recommendation} : null,

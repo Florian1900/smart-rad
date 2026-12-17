@@ -4031,3 +4031,31 @@ button.best:hover {
 .quick-label {
   color: var(--text-2);
 }
+
+/* 3.5 Profile und Vorschläge */
+.smart-suggestions {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0.75rem;
+  display: grid;
+  gap: 0.5rem;
+}
+.smart-suggestions li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+}
+.smart-suggestions li.empty {
+  color: var(--text-3);
+  border-style: dashed;
+}
+.smart-suggestions .hint {
+  margin: 0.2rem 0 0;
+}
+.smart-profiles .is-sent {
+  outline: 2px solid var(--accent);
+}

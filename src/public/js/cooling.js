@@ -71,7 +71,110 @@ export function init(app) {
       feedback($('#cFeedback'), err.message, 'crit');
     }
   });
+  $('#cSmartProfiles').addEventListener('click', async e => {
+    const b = /** @type {HTMLElement} */ (e.target).closest('[data-profile]');
+    if (!(b instanceof HTMLButtonElement)) return;
+    await smartPost(
+      app,
+      '/api/smart/profile',
+      {profile: b.dataset.profile},
+      `Profil ${b.textContent} gewählt`,
+    );
+  });
+  $('#cSmartSuggestions').addEventListener('click', async e => {
+    const b = /** @type {HTMLElement} */ (e.target).closest('[data-suggestion]');
+    if (!(b instanceof HTMLButtonElement)) return;
+    const s = learn?.suggestions.find(x => x.id === b.dataset.suggestion);
+    if (!s) return;
+    const ok = await confirmDialog({
+      title: `Vorschlag übernehmen: ${s.title}?`,
+      confirmLabel: 'Übernehmen',
+      body: [s.why, 'Wirkt ab sofort. Mit „Letzte Änderung rückgängig“ kommst du jederzeit zurück.'],
+    });
+    if (ok) await smartPost(app, '/api/smart/suggestion', {id: s.id}, `Übernommen: ${s.title}`);
+  });
+  $('#cSmartUndo').addEventListener('click', () =>
+    smartPost(app, '/api/smart/undo', {}, 'Rückgängig gemacht'),
+  );
   buildLayout(app);
+}
+/** @type {any} Stand von /api/smart */
+let learn = null;
+let learnAt = 0;
+/** @param {any} app */
+async function loadLearn(app, force = false) {
+  if (!force && Date.now() - learnAt < 30_000) return;
+  learnAt = Date.now();
+  try {
+    learn = await api.get('/api/smart');
+    renderLearn();
+  } catch {
+    // ohne Steuerung bleibt der Bereich leer
+  }
+  void app;
+}
+/**
+ * @param {any} app
+ * @param {string} path
+ * @param {object} body
+ * @param {string} done
+ */
+async function smartPost(app, path, body, done) {
+  try {
+    const r = await api.post(path, body);
+    feedback($('#cFeedback'), r.message ?? done, 'ok');
+  } catch (e) {
+    feedback($('#cFeedback'), e.message, 'crit');
+  }
+  await loadLearn(app, true);
+}
+function renderLearn() {
+  if (!learn) return;
+  $('#cSmartProfiles').replaceChildren(
+    ...learn.profiles.map(p =>
+      el('button', {
+        type: 'button',
+        class: `btn btn-secondary${p.id === learn.profile ? ' is-sent' : ''}`,
+        data: {profile: p.id},
+        attrs: {'aria-pressed': String(p.id === learn.profile)},
+        text: p.label,
+      }),
+    ),
+  );
+  setText($('#cSmartProfileText'), learn.profiles.find(p => p.id === learn.profile)?.text ?? '');
+  $('#cSmartSuggestions').replaceChildren(
+    ...(learn.suggestions.length
+      ? learn.suggestions.map(s =>
+          el(
+            'li',
+            {},
+            el('div', {}, el('strong', {text: s.title}), el('p', {class: 'hint', text: s.why})),
+            el('button', {
+              type: 'button',
+              class: 'btn btn-primary',
+              data: {suggestion: s.id},
+              text: 'Ansehen …',
+            }),
+          ),
+        )
+      : [
+          el('li', {
+            class: 'empty',
+            text: 'Noch keine – Vorschläge kommen erst nach mehreren Fahrten mit gleicher Rückmeldung.',
+          }),
+        ]),
+  );
+  /** @type {HTMLButtonElement} */ ($('#cSmartUndo')).disabled = !learn.history.length;
+  $('#cSmartHistory').replaceChildren(
+    ...learn.history.map(h =>
+      el(
+        'li',
+        {},
+        el('time', {text: new Date(h.at).toLocaleString('de-DE')}),
+        ` ${h.reason}: ${h.from} → ${h.to}`,
+      ),
+    ),
+  );
 }
 let biasDirty = false;
 const signed = (/** @type {number} */ v) => (v > 0 ? `+${v}` : String(v));
@@ -214,6 +317,7 @@ export function render(app, reason) {
     buildLayout(app);
     renderState(app);
     renderSmart(app);
+    if (reason === 'route') loadLearn(app, true);
     renderChain(app);
     renderParams(app);
   }

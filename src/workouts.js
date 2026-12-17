@@ -622,6 +622,24 @@ export class WorkoutStore {
     );
   }
   /**
+   * 3.5: Komfort-Rückmeldungen der letzten Einheiten (neueste zuerst) für die lernenden Vorschläge.
+   * @param {number} [rides]
+   * @returns {{id: number, algorithm: string | null, events: {at: number, detail: string}[]}[]}
+   */
+  comfortFeedback(rides = 12) {
+    const list = /** @type {{id: number, algorithm: string | null}[]} */ (
+      this.db.prepare('SELECT id, algorithm FROM workouts ORDER BY id DESC LIMIT ?').all(rides)
+    );
+    const stmt = this.db.prepare(
+      "SELECT at, detail FROM workout_events WHERE workout_id=? AND kind='luefter' AND detail LIKE 'Komfort:%' ORDER BY at,id",
+    );
+    return list.map(w => ({
+      id: w.id,
+      algorithm: w.algorithm,
+      events: /** @type {{at: number, detail: string}[]} */ (stmt.all(w.id)),
+    }));
+  }
+  /**
    * Lüfterspur einer Einheit für Auswertung und Wiedergabe (alte Einheiten: nur fan_level).
    * @param {number} id
    */
