@@ -63,7 +63,10 @@ async function release(r) {
   await r.c.execute('simulation_start');
   await r.ride(SHADOW_MINUTES_REQUIRED * 60 + 60, {power: 200, temp: 20});
   await r.c.execute('auto_stop');
-  return r.c.execute('algorithm_smart', 'SMART_AUTO');
+  const res = await r.c.execute('algorithm_smart', 'SMART_AUTO');
+  // Pause > 5 min: die nächste Fahrt beginnt frisch (Aufwärmen), wie im echten Betrieb.
+  await r.ride(6 * 60, {power: 0, temp: 20});
+  return res;
 }
 
 test('Freigabe erst nach Schattenbetrieb und mit Bestätigung; gespeichert über Neustart', async () => {

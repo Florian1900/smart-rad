@@ -648,7 +648,7 @@ export function fanEvalView(r) {
     ],
     ...levelNames.map(l => [`Zeit ${l}`, ...cols.map(([, m]) => min(m?.secondsPerLevel?.[l]))]),
   ];
-  const ALG = {klassisch: 'Klassisch', smart: 'Smart Auto', manuell: 'Manuell'};
+  const ALG = {klassisch: 'Klassisch', smart: 'Smart Auto', manuell: 'Manuell', simulation: 'Simulation'};
   return {
     meta: r.algorithm
       ? `${ALG[r.algorithm] ?? r.algorithm}${r.version ? ` · SMART RAD ${r.version}` : ''}`
@@ -688,12 +688,15 @@ export function smartPanelView(c) {
   if (s.comfort)
     facts.push(['Komfort', `${s.comfort.label} (${s.comfort.bias > 0 ? '+' : ''}${s.comfort.bias})`]);
   const missing = Math.max(0, s.shadowRequired - s.shadowMinutes);
+  const selfStart = 'Startet von selbst, sobald du 30 s fährst; stoppt nach 5 min Stillstand.';
   const hint = !s.available
     ? 'Smart Auto ist für „Aus + drei Stufen“ gebaut; mit anderer Stufenzahl bleibt „Klassisch“.'
     : active
-      ? 'Smart Auto sendet nur Stufen. Ein- und Ausschalten ist immer eine Empfehlung, erst dein Klick sendet Power.'
+      ? `${s.autoStarted ? 'Von selbst gestartet, stoppt nach 5 min Stillstand. ' : !running && s.autoArm ? `${selfStart} ` : ''}Smart Auto sendet nur Stufen. Ein- und Ausschalten ist immer eine Empfehlung, erst dein Klick sendet Power.`
       : s.released
-        ? 'Freigegeben – „Smart Auto“ wählen, dann die Automatik starten.'
+        ? s.autoArm
+          ? `${selfStart} Wechsel zwischen Smart Auto und Klassisch geht jederzeit.`
+          : 'Freigegeben – „Smart Auto“ wählen, dann die Automatik starten.'
         : missing > 0
           ? `Noch ${missing} min Schattenbetrieb (Automatik oder Simulation mit „Klassisch“), dann kann Smart Auto freigegeben werden.`
           : 'Schattenbetrieb erfüllt – Smart Auto kann freigegeben werden.';
@@ -714,7 +717,8 @@ export function smartPanelView(c) {
     bias: s.personalBias,
     hint,
     active,
-    canChoose: s.available && !running,
+    // Freigegeben: Wechsel auch während der Fahrt (Stufe und Aufwärmen bleiben); sonst erst nach der Fahrt.
+    canChoose: s.available && (s.released || !running),
     canStartOff: active && !running,
   };
 }

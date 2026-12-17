@@ -425,3 +425,17 @@ test('3.4: Manifest ist gültiges JSON mit Start auf der Fahrt und lokalem Symbo
   assert.match(svg, /^<svg /);
   assert.doesNotMatch(svg, /https?:\/\/(?!www\.w3\.org)/, 'keine externen Verweise');
 });
+
+test('Smart-Auto-Panel: freigegeben → Wechsel auch während der Fahrt, Hinweis auf Selbststart', async () => {
+  const {smartPanelView} = await import('../src/public/js/core.js');
+  const smart = {available: true, released: true, autoArm: true, shadowMinutes: 0, shadowRequired: 20};
+  const idle = smartPanelView({mode: 'Manuell', algorithm: 'smart', smart});
+  assert.match(idle.hint, /Startet von selbst, sobald du 30 s fährst/);
+  const running = smartPanelView({
+    mode: 'Automatik',
+    algorithm: 'smart',
+    smart: {...smart, autoStarted: true},
+  });
+  assert.equal(running.canChoose, true);
+  assert.match(running.hint, /Von selbst gestartet/);
+});

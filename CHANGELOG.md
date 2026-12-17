@@ -5,7 +5,7 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
 ## [3.0.0] – 2026-12
 
 Genaue Raumtemperatur trotz Box, adaptive Kühlung für drei echte Stufen, Fahrbildschirm mit Kühlleiste,
-lernende Vorschläge. „Klassisch“ bleibt; alles Neue wird erst nach Schattenbetrieb und bewusster Freigabe aktiv.
+lernende Vorschläge. Die Automatik startet beim Losfahren von selbst (abschaltbar); „Klassisch“ bleibt wählbar.
 
 ### Neu
 
@@ -20,8 +20,10 @@ lernende Vorschläge. „Klassisch“ bleibt; alles Neue wird erst nach Schatten
   Wechseln, Zeit je Stufe, sofortigen Rückwechseln und Reaktion auf Intervalle.
 - **Smart Auto:** Belastungsspeicher aus Leistung (relativ zur FTP) und Puls, Raumtemperatur stufenlos,
   Aufwärmen ohne Wind je nach Raum, eigene Schwellen und Haltezeiten je Stufe, Intervallpausen werden gehalten.
-  Schattenbetrieb und Freigabe, Power nur per Klick auf eine Empfehlung, Boost 2 min, Komfort „zu kalt / passt /
-  zu warm“, persönlicher Regler.
+  Sofort nutzbar (Schattenbetrieb läuft weiter mit), Power nur per Klick auf eine Empfehlung, Boost 2 min,
+  Komfort „zu kalt / passt / zu warm“, persönlicher Regler. Änderungen mitten in der Fahrt behalten den Zustand.
+- **Selbststart:** Automatik startet nach 30 s Treten von selbst (auch ohne Training) und stoppt nach 5 min
+  Stillstand; ein Eingriff des Nutzers gilt bis zum Fahrtende. Power wird nie gedrückt.
 - **Fahrbildschirm:** Kühlleiste in Fahrt und Race/TV (Stufe, Kühlbedarf, Erklärsatz, Countdown,
   „Jetzt Kühlung anfordern“, Empfehlung), Schnellstart (Training + Automatik), Web-App-Manifest, Hinweis wenn
   Wake Lock fehlt (nur über HTTPS).

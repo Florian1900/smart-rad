@@ -29,6 +29,8 @@ export const SMART_DEFAULTS = Object.freeze({
   /** 3.5: Faktor auf die Aufwärmdauer (gelernt, 0,5–1,5) */
   warmupScale: 1,
 });
+/** Anstrengung aus dem 15-s-Mittel allein (ohne 3-min-Mittel) höchstens so hoch. */
+export const SPIKE_CAP = 0.8;
 /** Grenzen für den persönlichen Regler. */
 export const PERSONAL_BIAS_LIMIT = 20;
 
@@ -81,9 +83,13 @@ export function effort(inputs, {ftp = null, hrMax = null} = {}) {
   let pe = null;
   if (typeof inputs.power === 'number') {
     const p15 = clamp(rel(inputs.power), 0, 1.2);
-    const p3m = typeof inputs.power3m === 'number' ? clamp(rel(inputs.power3m), 0, 1.2) : p15;
     // 15 s reagiert auf Intervalle (gedämpft), 3 min trägt anhaltende Belastung; kurze Spitzen fallen weg.
-    pe = Math.max(0.8 * p15, p3m);
+    // Ohne 3-min-Mittel (Fahrtbeginn, nach Datenlücken) zählt nur das gedämpfte 15-s-Mittel, gedeckelt
+    // unter der Schwelle von Stufe III – ein Antritt allein fordert nie die stärkste Stufe.
+    pe =
+      typeof inputs.power3m === 'number'
+        ? Math.max(0.8 * p15, clamp(rel(inputs.power3m), 0, 1.2))
+        : Math.min(0.8 * p15, SPIKE_CAP);
   }
   let he = null;
   if (typeof inputs.hr === 'number' && inputs.hr > 0) {
@@ -161,6 +167,16 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}} = {}) 
     get state() {
       return state;
     },
+    /**
+     * Einstellungen oder Athletenwerte ändern, OHNE den Zustand zu verlieren (Stufe, Belastung, Aufwärmen).
+     * Eine Änderung mitten in der Fahrt wirkt dadurch ab dem nächsten Schritt, statt neu aufzuwärmen.
+     * @param {{ftp?: number | null, hrMax?: number | null, settings?: Partial<SmartSettings>}} next
+     */
+    update(next) {
+      if ('ftp' in next) ftp = next.ftp ?? null;
+      if ('hrMax' in next) hrMax = next.hrMax ?? null;
+      if (next.settings) Object.assign(s, SMART_DEFAULTS, next.settings);
+    },
     /** Neuer Start (z. B. neue Fahrt). @param {number} [startLevel] */
     reset(startLevel = 0) {
       level = startLevel;
@@ -210,11 +226,25 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}} = {}) 
       // Fahrt beginnt/endet (Pausen bis 5 min gehören dazu).
       const pedaling = typeof inputs.power === 'number' ? inputs.power >= 40 : e > 0.05;
       if (pedaling) {
+        // Neue Fahrt nach mehr als 5 min ohne Treten – auch wenn dazwischen gar keine Daten kamen
+        // (Trainer aus): frisch aufwärmen, Belastung über die Pause abklingen lassen.
+        if (lastRideT !== null && t - lastRideT > 300_000) {
+          load *= Math.exp(-(t - lastRideT) / 1000 / s.fallTau);
+          riding = null;
+          warmDone = 0;
+          level = 0;
+          candidate = null;
+          floorUntil = null;
+        }
         riding ??= t;
         lastRideT = t;
       } else if (lastRideT !== null && t - lastRideT > 300_000) {
+        // Fahrt vorbei: gewünscht ist Aus; die nächste Fahrt wärmt wieder auf.
         riding = lastRideT = null;
         warmDone = 0;
+        level = 0;
+        candidate = null;
+        floorUntil = null;
       }
       const rideMin = riding === null ? 0 : (t - riding) / 60_000;
       // Belastungsspeicher: schnell rauf, langsam runter; lange Fahrten tragen etwas mehr Wärme.

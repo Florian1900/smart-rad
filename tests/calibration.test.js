@@ -137,16 +137,18 @@ test('Sitzung: alle 10 s ein Punkt, Referenzen, Auswertung, Übernahme mit Rück
   assert.equal(view.preview?.ok, true, 'Vorschau schon während der Messung');
   const stopped = /** @type {any} */ (cal.stop());
   assert.equal(stopped.session.status, 'evaluated');
+  // Vorher schon als kalibriert bestätigt: Rückgängig muss das wiederherstellen.
+  put('calibrationConfirmed', true, 'ON');
   const r = await cal.apply(stopped.session.id);
   assert.equal(r.ok, true, JSON.stringify(r));
-  assert.deepEqual(r.previous, {end: 4.3, tau: 60, offset: 0});
+  assert.deepEqual(r.previous, {end: 4.3, tau: 60, offset: 0, confirmed: true});
   assert.ok(writes.some(([n]) => n === 'Eigenwärme Endwert'));
   assert.deepEqual(writes.at(-1), ['Kalibrierung bestätigt', true]);
   assert.ok(Math.abs(/** @type {number} */ (cal.current().end) - 2.8) <= 0.15);
   const u = await cal.undo();
   assert.equal(u.ok, true);
-  assert.deepEqual(cal.current(), {end: 4.3, tau: 60, offset: 0});
-  assert.deepEqual(writes.at(-1), ['Kalibrierung bestätigt', false]);
+  assert.deepEqual(cal.current(), {end: 4.3, tau: 60, offset: 0, confirmed: true});
+  assert.deepEqual(writes.at(-1), ['Kalibrierung bestätigt', true], 'Bestätigung wie vorher');
   assert.equal((await cal.undo()).ok, false, 'nur einmal');
 });
 
@@ -163,7 +165,15 @@ test('Übernahme ohne Rückmeldung der Sensorstation gilt nicht als erfolgreich'
   const r = await cal.apply(s.id);
   assert.equal(r.ok, false);
   assert.match(String(r.error), /nicht zurück/);
-  assert.equal(/** @type {any} */ (cal.get(s.id)).status, 'evaluated', 'bleibt unübernommen');
+  // Gesendet, aber nicht bestätigt: alter Stand ist gesichert, Rückgängig bleibt möglich.
+  assert.equal(/** @type {any} */ (cal.get(s.id)).status, 'writing');
+  assert.equal(/** @type {any} */ (cal.lastApplied())?.id, s.id);
+  assert.deepEqual(/** @type {any} */ (cal.lastApplied())?.previous, {
+    end: 4.3,
+    tau: 60,
+    offset: 0,
+    confirmed: null,
+  });
 });
 
 test('Start braucht Firmware 3.0 und eine erreichbare Sensorstation; Lücken statt falscher Werte', () => {

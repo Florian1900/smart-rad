@@ -22,6 +22,8 @@ export const routes = [
   {
     method: 'POST',
     path: '/api/control/smart',
-    handler: withController((c, b) => c.setPersonalBias(b?.personalBias)),
+    handler: withController((c, b) =>
+      typeof b?.autoArm === 'boolean' ? c.setAutoArm(b.autoArm) : c.setPersonalBias(b?.personalBias),
+    ),
   },
 ];

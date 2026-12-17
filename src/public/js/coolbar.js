@@ -3,7 +3,7 @@
 // Aufwärmen mit „Jetzt Kühlung anfordern“, Empfehlung (Power nur per Klick), Komfort, Boost, Schnellstart.
 // Entscheidungen trifft der Server; hier wird nur angezeigt und nachgefragt.
 import {coolbarView} from './core.js';
-import {$$, el, api, confirmDialog, setText} from './ui.js';
+import {$$, el, api, confirmDialog, setText, feedback} from './ui.js';
 
 let busy = false;
 
@@ -166,14 +166,22 @@ async function quickStart(app, fanOn) {
   });
   if (!ok) return;
   busy = true;
+  const say = (/** @type {string} */ text, /** @type {string} */ tone) => {
+    for (const n of $$('[data-feedback="session"]')) feedback(n, text, tone);
+    app.logEvent(text, tone);
+  };
+  let armed = false;
   try {
     await api.post('/api/action', {action: 'auto_start', confirm: fanOn ? 'FAN_ON' : 'FAN_OFF'});
+    armed = true;
     const r = await api.post('/api/workouts/start', {title: 'Indoor Cycling'});
     app.state.active = r.workout;
-    app.logEvent(`Schnellstart: ${r.workout.title} · ${smart ? 'Smart Auto' : 'Automatik'} läuft`, 'ok');
+    say(`Schnellstart: ${r.workout.title} · ${smart ? 'Smart Auto' : 'Automatik'} läuft`, 'ok');
     await app.refreshWorkouts();
   } catch (e) {
-    app.logEvent(`Schnellstart: ${e.message}`, 'crit');
+    // Halb gestartet: Automatik wieder stoppen, damit nichts ohne Aufzeichnung regelt.
+    if (armed) await api.post('/api/action', {action: 'auto_stop'}).catch(() => {});
+    say(`Schnellstart fehlgeschlagen: ${e.message}${armed ? ' – Automatik wieder gestoppt' : ''}`, 'crit');
   } finally {
     busy = false;
     render(app);

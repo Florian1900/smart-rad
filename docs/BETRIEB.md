@@ -88,19 +88,23 @@ cp data/backups/workouts-2026-11-04.sqlite data/workouts.sqlite   # jüngste gut
 docker compose start backend
 ```
 
-## Smart Auto freigeben
+## Smart Auto und Selbststart
 
 Smart Auto ist die adaptive Lüfterregel für „Aus + drei Stufen“. „Klassisch“ bleibt immer verfügbar.
 
-1. **Schattenbetrieb:** Mit „Klassisch“ Automatik oder Simulation fahren. Smart Auto rechnet mit, sendet nichts;
-   unter _Kühlung → Smart Auto_ steht, was es wollte. Nach 20 min Schattenbetrieb ist die Freigabe möglich.
-2. **Wiedergabe ansehen:** Unter _Training → Einheit → Lüfter: Auswertung und Wiedergabe_ stehen gesendete
+1. **Ohne Freigabe:** Smart Auto ist ab Werk gewählt, und die Automatik startet von selbst, sobald 30 s lang
+   getreten wird (Lücken bis 10 s zählen mit) – auch ohne gestartetes Training. Nach 5 min Stillstand stoppt sie
+   wieder. Abschalten unter _Kühlung → Smart Auto_ („Automatik startet von selbst …“); die Wahl bleibt über
+   Neustarts.
+2. **Vorrang:** Wer selbst eingreift („Automatik stoppen“, eine Stufentaste, Power), hat bis zum Ende der Fahrt
+   Ruhe vor dem Selbststart. Nach 5 min Stillstand gilt die nächste Fahrt wieder als neu.
+3. **Power:** Die Automatik drückt **nie** die Power-Taste. Ist der Lüfterzustand bekannt (Angabe beim Start,
+   Power-Klick), bleibt er; sonst ist er „unbekannt“ und Smart Auto sendet nur Stufen. Ein- und Ausschalten
+   erscheint als Empfehlung, erst der Klick sendet.
+4. **Wiedergabe ansehen:** Unter _Training → Einheit → Lüfter: Auswertung und Wiedergabe_ stehen gesendete
    Stufen neben der Wiedergabe beider Algorithmen (Wechsel, Zeit je Stufe, Reaktion auf Intervalle).
-3. **Freigeben:** Automatik stoppen, _Smart Auto_ wählen und bestätigen. Danach beim Start angeben, ob der Lüfter
-   aus oder an ist („Schnellstart“ auf dem Fahrbildschirm).
-4. **Power:** Smart Auto drückt **nie** die Power-Taste. Ein- und Ausschalten erscheint als Empfehlung, erst der
-   Klick sendet. Nach einem Neustart der Konsole ist der Lüfterzustand „unbekannt“.
-5. **Zurück:** _Klassisch_ wählen (Automatik vorher stoppen). Wirkt sofort und bleibt über Neustarts.
+5. **Zurück:** _Klassisch_ wählen – wirkt sofort, auch während die Automatik läuft, und bleibt über Neustarts.
+   Ein Wechsel des Algorithmus oder des Reglers mitten in der Fahrt behält Stufe und Aufwärmen.
 
 ## Temperatur kalibrieren (Firmware 3.0)
 

@@ -30,6 +30,8 @@ function algorithmOf(snapshot) {
   const c = snapshot?.control;
   if (!c) return null;
   if (c.mode === 'Manuell') return 'manuell';
+  // Simulation sendet nichts – Komfort-Rückmeldungen dort beziehen sich nicht auf echten Wind.
+  if (c.mode === 'Simulation') return 'simulation';
   return c.algorithm ?? 'klassisch';
 }
 /**
@@ -63,6 +65,8 @@ export class WorkoutStore {
     file = ':memory:',
     {clock = () => Date.now(), mono = clock, inactivityMs = 30 * 60_000, resumeMs = 10 * 60_000} = {},
   ) {
+    /** @type {string | null} Algorithmus der laufenden Einheit (zuletzt geschrieben) */
+    this.activeAlgorithm = null;
     this.clock = clock;
     this.mono = mono;
     /** @type {{wall: number, mono: number} | null} Zeitbasis der laufenden Aufzeichnung */
@@ -151,6 +155,7 @@ export class WorkoutStore {
       if ((p.power ?? 0) > 0) lastActivityAt = p.at;
     }
     this.activeId = id;
+    this.activeAlgorithm = ride.algorithm ?? null;
     this.liveStats = stats;
     this.lastSampleAt = stats.samples ? lastAt : null;
     this.lastActivityAt = lastActivityAt;
@@ -234,6 +239,7 @@ export class WorkoutStore {
           JSON.stringify(settingsSnapshot(snapshot)),
         );
       this.activeId = Number(r.lastInsertRowid);
+      this.activeAlgorithm = algorithmOf(snapshot);
       this.lastSampleAt = null;
       this.lastActivityAt = now;
       this.liveStats = emptyLiveStats();
@@ -340,6 +346,13 @@ export class WorkoutStore {
       (this.lastSampleAt !== null && (at <= this.lastSampleAt || (!force && at - this.lastSampleAt < 900)))
     )
       return;
+    // Der Algorithmus kann erst nach dem Start dazukommen (Training starten, dann Automatik): nachtragen,
+    // sobald die Automatik regelt. „manuell“ überschreibt nie einen Algorithmus.
+    const alg = algorithmOf(snapshot);
+    if (alg && alg !== 'manuell' && alg !== this.activeAlgorithm) {
+      this.db.prepare('UPDATE workouts SET algorithm=? WHERE id=?').run(alg, this.activeId);
+      this.activeAlgorithm = alg;
+    }
     const m = snapshot.measurements ?? {},
       c = snapshot.control ?? {};
     const get = k => (m[k]?.status === 'valid' && Number.isFinite(m[k].value) ? m[k].value : null);
@@ -624,17 +637,20 @@ export class WorkoutStore {
   /**
    * 3.5: Komfort-Rückmeldungen der letzten Einheiten (neueste zuerst) für die lernenden Vorschläge.
    * @param {number} [rides]
-   * @returns {{id: number, algorithm: string | null, events: {at: number, detail: string}[]}[]}
+   * @returns {{id: number, startedAt: number, algorithm: string | null, events: {at: number, detail: string}[]}[]}
    */
   comfortFeedback(rides = 12) {
-    const list = /** @type {{id: number, algorithm: string | null}[]} */ (
-      this.db.prepare('SELECT id, algorithm FROM workouts ORDER BY id DESC LIMIT ?').all(rides)
+    const list = /** @type {{id: number, startedAt: number, algorithm: string | null}[]} */ (
+      this.db
+        .prepare('SELECT id, started_at AS startedAt, algorithm FROM workouts ORDER BY id DESC LIMIT ?')
+        .all(rides)
     );
     const stmt = this.db.prepare(
       "SELECT at, detail FROM workout_events WHERE workout_id=? AND kind='luefter' AND detail LIKE 'Komfort:%' ORDER BY at,id",
     );
     return list.map(w => ({
       id: w.id,
+      startedAt: w.startedAt,
       algorithm: w.algorithm,
       events: /** @type {{at: number, detail: string}[]} */ (stmt.all(w.id)),
     }));

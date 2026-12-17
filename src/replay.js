@@ -317,6 +317,7 @@ export function compareRide({trace, stored, current, ftp, algorithms = Object.ke
   for (const name of algorithms) {
     const make = POLICIES[name];
     if (!make) continue;
+    if (name === 'smart' && levels.length !== 3) continue; // Smart Auto ist für drei Stufen gebaut
     const series = runPolicy(trace, make({settings, rule, ftp, smart: stored?.smart ?? current.smart}));
     result.replay[name] = {
       ...seriesMetrics(series, trace, {labels: levels, ftp}),

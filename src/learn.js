@@ -36,7 +36,7 @@ export const WARMUP_STEP = 0.15;
 export const WARMUP_SCALE_LIMITS = Object.freeze([0.5, 1.5]);
 
 /**
- * @typedef {{id: number, algorithm: string | null, events: {at: number, detail: string}[]}} RideFeedback
+ * @typedef {{id: number, startedAt?: number, algorithm: string | null, events: {at: number, detail: string}[]}} RideFeedback
  * @typedef {{id: string, key: 'personalBias' | 'warmupScale', from: number, to: number, title: string, why: string, rides: number[]}} Suggestion
  */
 
@@ -54,12 +54,38 @@ export function parseComfort(detail) {
  * Vorschläge aus den Rückmeldungen. Fahrten ohne Rückmeldung zählen NICHT als „zufrieden“ – sie werden
  * übergangen. Eine Fahrt zählt mit ihrer Tendenz (mehr „zu warm“ oder mehr „zu kalt“); widersprüchliche
  * Fahrten heben sich auf.
+ * Nach einer Änderung zählen nur Fahrten, die danach begonnen haben – sonst würden dieselben alten
+ * Rückmeldungen sofort den nächsten, größeren Schritt vorschlagen.
  * @param {RideFeedback[]} rides neueste zuerst
- * @param {{personalBias: number, warmupScale?: number}} current
+ * @param {{personalBias: number, warmupScale?: number, history?: {at: string, key: string}[]}} current
  * @returns {Suggestion[]}
  */
 export function suggest(rides, current) {
-  const smartRides = rides.filter(r => r.algorithm === 'smart').slice(0, LOOKBACK_RIDES);
+  const lastChange = (/** @type {string[]} */ keys) =>
+    Math.max(
+      -Infinity,
+      ...(current.history ?? []).filter(h => keys.includes(h.key)).map(h => Date.parse(h.at)),
+    );
+  // Profil und Regler wirken beide auf den Wind; das Aufwärmen hat seinen eigenen Faktor.
+  const sinceBias = lastChange(['personalBias', 'profile']),
+    sinceWarmup = lastChange(['warmupScale', 'profile']);
+  const out = [
+    ...suggestFrom(rides, current, sinceBias).filter(s => s.key === 'personalBias'),
+    ...suggestFrom(rides, current, sinceWarmup).filter(s => s.key === 'warmupScale'),
+  ];
+  return out;
+}
+
+/**
+ * @param {RideFeedback[]} rides
+ * @param {{personalBias: number, warmupScale?: number}} current
+ * @param {number} since nur Fahrten, die danach begonnen haben
+ * @returns {Suggestion[]}
+ */
+function suggestFrom(rides, current, since) {
+  const smartRides = rides
+    .filter(r => r.algorithm === 'smart' && (r.startedAt ?? Infinity) > since)
+    .slice(0, LOOKBACK_RIDES);
   /** @type {{id: number, lean: number, warmLean: number}[]} */
   const leans = [];
   for (const r of smartRides) {

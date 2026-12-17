@@ -299,7 +299,7 @@ export function assessQuality({fit, points, refs, startAt, previous, firstY}) {
 /**
  * @typedef {{id: number, startedAt: number, endedAt: number | null, status: string, note: string,
  *   fit: FitResult | null, appliedAt: number | null, previous: CalParams | null}} CalSession
- * @typedef {{end: number | null, tau: number | null, offset: number | null}} CalParams
+ * @typedef {{end: number | null, tau: number | null, offset: number | null, confirmed?: boolean | null}} CalParams
  * @typedef {{setNumber(name: string, value: number): Promise<boolean>,
  *   setSwitch(name: string, on: boolean): Promise<boolean>}} SensorWriter
  */
@@ -364,7 +364,10 @@ export class Calibration {
   lastApplied() {
     return this.row(
       this.db
-        .prepare("SELECT * FROM calibration_sessions WHERE status='applied' ORDER BY applied_at DESC LIMIT 1")
+        // 'writing' = gesendet, aber nicht zurückgemeldet: die Werte können schon auf dem ESP stehen.
+        .prepare(
+          "SELECT * FROM calibration_sessions WHERE status IN ('applied','writing') ORDER BY applied_at DESC LIMIT 1",
+        )
         .get(),
     );
   }
@@ -494,7 +497,7 @@ export class Calibration {
   /** Aktuelle Modellwerte der Sensorstation. @returns {CalParams} */
   current() {
     const p = this.store.climate().params;
-    return {end: p.end, tau: p.tau, offset: p.offset};
+    return {end: p.end, tau: p.tau, offset: p.offset, confirmed: p.confirmed ?? null};
   }
 
   /**
@@ -545,15 +548,18 @@ export class Calibration {
     try {
       const previous = this.current();
       const target = {end: s.fit.end ?? null, tau: s.fit.tau ?? null, offset: s.fit.offset ?? null};
+      // Alten Stand VOR dem Schreiben sichern: bricht das Schreiben halb ab, bleibt „Rückgängig“ möglich.
+      this.db
+        .prepare("UPDATE calibration_sessions SET status='writing', applied_at=?, previous=? WHERE id=?")
+        .run(this.clock(), JSON.stringify(previous), id);
       const verified = await this.write(target, {confirm: s.fit.quality?.grade === 'gut'});
       if (!verified)
         return {
           ok: false,
-          error: 'Werte gesendet, aber die Sensorstation meldet sie nicht zurück – bitte prüfen',
+          error:
+            'Werte gesendet, aber die Sensorstation meldet sie nicht zurück – bitte prüfen (Rückgängig ist möglich)',
         };
-      this.db
-        .prepare("UPDATE calibration_sessions SET status='applied', applied_at=?, previous=? WHERE id=?")
-        .run(this.clock(), JSON.stringify(previous), id);
+      this.db.prepare("UPDATE calibration_sessions SET status='applied' WHERE id=?").run(id);
       return {ok: true, applied: target, previous};
     } catch (e) {
       return {
@@ -572,7 +578,8 @@ export class Calibration {
     if (!s?.previous) return {ok: false, error: 'Nichts zum Rückgängigmachen'};
     this.busy = true;
     try {
-      const verified = await this.write(s.previous, {confirm: false});
+      // Bestätigt-Schalter wie vorher (ältere Einträge kennen ihn nicht: dann aus = vorläufig).
+      const verified = await this.write(s.previous, {confirm: s.previous.confirmed === true});
       if (!verified) return {ok: false, error: 'Werte gesendet, aber nicht zurückgemeldet – bitte prüfen'};
       this.db.prepare("UPDATE calibration_sessions SET status='reverted' WHERE id=?").run(s.id);
       return {ok: true, restored: s.previous};

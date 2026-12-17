@@ -96,6 +96,20 @@ export function init(app) {
   $('#cSmartUndo').addEventListener('click', () =>
     smartPost(app, '/api/smart/undo', {}, 'Rückgängig gemacht'),
   );
+  const autoArm = /** @type {HTMLInputElement} */ ($('#cAutoArm'));
+  autoArm.addEventListener('change', async () => {
+    try {
+      await api.post('/api/control/smart', {autoArm: autoArm.checked});
+      feedback(
+        $('#cFeedback'),
+        autoArm.checked ? 'Automatik startet beim Losfahren von selbst.' : 'Automatik nur noch per Freigabe.',
+        'ok',
+      );
+    } catch (e) {
+      autoArm.checked = !autoArm.checked;
+      feedback($('#cFeedback'), e.message, 'crit');
+    }
+  });
   buildLayout(app);
 }
 /** @type {any} Stand von /api/smart */
@@ -210,6 +224,8 @@ function renderSmart(app) {
     setText($('#cSmartBiasOut'), signed(v.bias));
   }
   $('#cAutoOff').hidden = !v.canStartOff;
+  const autoArm = /** @type {HTMLInputElement} */ ($('#cAutoArm'));
+  if (document.activeElement !== autoArm) autoArm.checked = Boolean(app.state.snap?.control?.smart?.autoArm);
   for (const b of $$('#cSmart [data-action^="algorithm_"]')) {
     const mine = (b.dataset.action === 'algorithm_smart') === v.active;
     b.classList.toggle('is-sent', mine);
@@ -394,7 +410,9 @@ function renderState(app) {
         ? 'Automatik aktiv. Stoppen schaltet zurück auf manuell; der Lüfter bleibt in seiner letzten Stufe.'
         : g.auto
           ? `Freigabe nicht möglich: ${g.auto}`
-          : 'Bereit zur Freigabe. Die erste Stufe wird sofort gesendet.'),
+          : c?.smart?.autoArm
+            ? 'Startet von selbst, sobald du 30 s fährst – oder jetzt freigeben.'
+            : 'Bereit zur Freigabe. Die erste Stufe wird sofort gesendet.'),
   );
 }
 async function perform(app, action) {

@@ -24,8 +24,9 @@ test(
         (await rig.post('/api/settings/import', {data: {format: 'x'}, confirm: 'IMPORT'})).status,
         400,
       );
+      const releasedBefore = (await rig.get('/api/telemetry')).control.smart.released;
       const changed = structuredClone(exp);
-      changed.smart = {profile: 'intervalle', personalBias: 6, warmupScale: 0.85};
+      changed.smart = {profile: 'intervalle', personalBias: 6, warmupScale: 0.85, released: !releasedBefore};
       const key = Object.keys(changed.control.settings).find(k => k === 'resendSeconds') ?? null;
       if (key) changed.control.settings[key] = 0;
       changed.athlete = {ftp: 255, weightKg: 74, hrMax: 186};
@@ -46,7 +47,7 @@ test(
       const smart = await rig.get('/api/smart');
       assert.equal(smart.profile, 'intervalle', 'nach Ablehnung unverändert');
       const released = await rig.get('/api/telemetry');
-      assert.equal(released.control.smart.released, false, 'Freigabe nie importiert');
+      assert.equal(released.control.smart.released, releasedBefore, 'Freigabe nie importiert');
     } finally {
       await rig.stop();
     }

@@ -127,7 +127,7 @@ test('Aufzeichnung 3.2: Algorithmus, Version, Einstellungen, gesendet/simuliert 
   }
   assert.equal(w.event('luefter', 'auto_start: freigegeben'), true);
   const stored = w.settingsOf(id);
-  assert.equal(stored.algorithm, 'klassisch');
+  assert.equal(stored.algorithm, 'simulation', 'Simulation zählt nicht als echte Regelung');
   assert.match(stored.version, /^\d+\.\d+\.\d+/);
   assert.deepEqual(stored.settings, {riseSeconds: 20});
   assert.equal(stored.climate.params.end, 1.9);

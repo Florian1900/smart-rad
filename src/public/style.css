@@ -4059,3 +4059,15 @@ button.best:hover {
 .smart-profiles .is-sent {
   outline: 2px solid var(--accent);
 }
+
+/* Automatik ohne Freigabe */
+.smart-autoarm {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  margin: 0.9rem 0 0.2rem;
+  cursor: pointer;
+}
+.smart-autoarm input {
+  margin-top: 0.2rem;
+}
