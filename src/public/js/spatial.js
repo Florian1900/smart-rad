@@ -214,8 +214,21 @@ function frame(sc, dir) {
   return {view, screen, room: Math.max(0, dir === 'up' || dir === 'left' ? pos : max - pos)};
 }
 
-const behavior = () =>
-  /** @type {ScrollBehavior} */ (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+/** Unter diesem Abstand zwischen zwei Pfeiltasten gilt die Taste als gehalten. */
+export const REPEAT_MS = 250;
+
+/**
+ * Weich scrollen nur bei einzelnen Tasten: Hält man die Taste (Wiederholung alle ~30 ms), würde jedes
+ * neue weiche Scrollen das vorige neu starten und die Seite käme kaum voran.
+ * @param {{reduced: boolean, repeat: boolean, sinceLast: number}} k
+ * @returns {ScrollBehavior}
+ */
+export const scrollBehavior = ({reduced, repeat, sinceLast}) =>
+  reduced || repeat || sinceLast < REPEAT_MS ? 'auto' : 'smooth';
+
+/** Verhalten der laufenden Taste (setzt der Tastengriff vor move()). */
+let keyBehavior = /** @type {ScrollBehavior} */ ('smooth');
+const behavior = () => keyBehavior;
 
 /** @param {HTMLElement} el */
 function focusTo(el) {
@@ -252,6 +265,7 @@ export function installSpatial({active, back}) {
   /** Bereich, den die letzte Taste selbst gescrollt hat (der Fokus ging dabei aus dem Bild). */
   /** @type {Element | null} */
   let adrift = null;
+  let lastArrowAt = -Infinity;
 
   /**
    * @param {Element | null} sc
@@ -340,6 +354,13 @@ export function installSpatial({active, back}) {
     // die Liste öffnet Enter.
     if (cur?.matches(`${TEXT},input[type=range]`) && !vertical(dir)) return;
     e.preventDefault();
+    const t = performance.now();
+    keyBehavior = scrollBehavior({
+      reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      repeat: e.repeat,
+      sinceLast: t - lastArrowAt,
+    });
+    lastArrowAt = t;
     move(cur && cur !== document.body ? cur : null, dir);
   });
 }

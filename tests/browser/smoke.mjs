@@ -270,13 +270,24 @@ async function checkDpad(page) {
   if ((await hash(page)) !== '#/history')
     fail(`Steuerkreuz: Enter auf „Verlauf“ führt zu ${await hash(page)}`);
   let onRow = false;
+  /** @type {string[]} */
+  const path = [];
   for (let i = 0; i < 40 && !onRow; i++) {
+    // schnell hintereinander wie eine gehaltene Taste: muss trotzdem vorankommen
     await page.keyboard.press('ArrowDown');
-    onRow = await page.evaluate(() =>
-      /^#\/history\/\d+$/.test(document.activeElement?.getAttribute('href') ?? ''),
-    );
+    const at = await page.evaluate(() => {
+      const a = document.activeElement;
+      return {
+        href: a?.getAttribute('href') ?? '',
+        k: /** @type {HTMLElement} */ (a)?.dataset?.k ?? a?.tagName ?? '',
+        y: Math.round(window.scrollY),
+      };
+    });
+    path.push(`${at.k || at.href}@${at.y}`);
+    onRow = /^#\/history\/\d+$/.test(at.href);
   }
-  if (!onRow) return fail('Steuerkreuz: keine Einheit in der Liste erreichbar');
+  if (!onRow)
+    return fail(`Steuerkreuz: keine Einheit in der Liste erreichbar (${path.slice(-8).join(' → ')})`);
   const focusVisible = await page.evaluate(() => {
     const el = /** @type {HTMLElement} */ (document.activeElement);
     const s = getComputedStyle(el);
@@ -437,7 +448,9 @@ async function checkKickrOff(page) {
 const browser = await chromium.launch();
 try {
   await waitForServer();
-  for (const profile of PROFILES) {
+  // SMOKE_ONLY=tv,pc: nur diese Profile (zum Nachprüfen eines Fehlers)
+  const only = (process.env.SMOKE_ONLY ?? '').split(',').filter(Boolean);
+  for (const profile of PROFILES.filter(x => !only.length || only.includes(x.name))) {
     where = profile.name;
     const context = await browser.newContext({locale: 'de-DE', ...profile.options});
     const page = await openPage(context);

@@ -78,14 +78,13 @@ export function hoursLabel(ms) {
   const m = Math.round(ms / 60000);
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)}:${pad(m % 60)} h`;
 }
+// Formatierer einmal anlegen: toLocaleTimeString baut bei jedem Aufruf einen neuen (Uhr im Sekundentakt).
+const CLOCK = new Intl.DateTimeFormat('de-DE', {hour: '2-digit', minute: '2-digit'});
+const CLOCK_S = new Intl.DateTimeFormat('de-DE', {hour: '2-digit', minute: '2-digit', second: '2-digit'});
 export function clockTime(ts, {seconds = false} = {}) {
   const d = new Date(ts);
   if (!Number.isFinite(d.getTime())) return '—';
-  return d.toLocaleTimeString('de-DE', {
-    hour: '2-digit',
-    minute: '2-digit',
-    ...(seconds ? {second: '2-digit'} : {}),
-  });
+  return (seconds ? CLOCK_S : CLOCK).format(d);
 }
 export function dayLabel(ts, now = Date.now()) {
   const d = new Date(ts);

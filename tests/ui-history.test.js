@@ -791,3 +791,15 @@ test('Diese Woche: Form-Zeile nur mit TSS-Daten', async () => {
   assert.deepEqual([l?.fitness, l?.form, l?.label, l?.tone], ['48', '+8', 'Frisch', 'ok']);
   assert.match(String(l?.title), /Ermüdung \(ATL\) 40/);
 });
+
+test('Zonenfläche: gleiche Zonen am Stück werden ein Lauf', async () => {
+  const {zoneRuns} = await import('../src/public/js/charts.js');
+  const zone = (/** @type {number} */ v) => (v < 100 ? 1 : v < 200 ? 2 : 3);
+  assert.deepEqual(zoneRuns([50, 60, 150, 160, 170, 250, 90], zone), [
+    [0, 1, 1],
+    [2, 4, 2],
+    [5, 5, 3],
+    [6, 6, 1],
+  ]);
+  assert.deepEqual(zoneRuns([], zone), []);
+});

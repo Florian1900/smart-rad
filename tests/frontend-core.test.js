@@ -501,3 +501,11 @@ test('Vollbild: wichtigstes Problem zuerst kritisch, dann Warnung; Hinweise zäh
     {tone: 'crit', text: 'Speichern fehlgeschlagen', more: 1},
   );
 });
+
+test('Uhrzeit: feste Formatierer liefern dasselbe wie toLocaleTimeString', async () => {
+  const {clockTime} = await import('../src/public/js/core.js');
+  const t = new Date(2026, 11, 17, 7, 5, 9).getTime();
+  assert.equal(clockTime(t), '07:05');
+  assert.equal(clockTime(t, {seconds: true}), '07:05:09');
+  assert.equal(clockTime(Number.NaN), '—');
+});

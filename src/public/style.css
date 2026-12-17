@@ -936,13 +936,15 @@
     background: var(--surface-2);
     overflow: hidden;
   }
+  /* Füllung per clip-path statt width: der Übergang malt nur neu, statt jede Sekunde das Layout der
+     ganzen Seite neu zu rechnen (Kühlleiste im Live-Takt). */
   .bar > span {
     display: block;
     height: 100%;
-    width: var(--w, 0%);
     border-radius: inherit;
     background: var(--c, var(--accent));
-    transition: width 400ms var(--ease);
+    clip-path: inset(0 calc(100% - var(--w, 0%)) 0 0 round 999px);
+    transition: clip-path 400ms var(--ease);
   }
   details.more > summary {
     display: flex;
@@ -1487,15 +1489,28 @@
     gap: var(--s3);
     margin-top: var(--s2);
   }
+  /* Größe aus der eigenen Breite statt der Fensterbreite: in der Zwei-Spalten-Ansicht (Handy quer) ist
+     die Spalte schmal, Puls und Kadenz dürfen nicht ineinanderlaufen. */
   .ride-vitals {
+    container-type: inline-size;
     display: grid;
-    grid-template-columns: 1fr 1fr auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
     gap: var(--s4);
     align-items: end;
   }
+  .ride-vitals .metric.big .metric-line {
+    font-size: clamp(2rem, 12cqi, 4.5rem);
+  }
+  /* Vier Zusatzfelder: in einer Reihe, wenn jedes mindestens 6rem bekommt, sonst 2 × 2 – nie 3 + 1.
+     Mindestbreite = Viertel; ist das Viertel unter 6rem, wird (6rem − Viertel) · 9999 riesig und die
+     Hälfte gewinnt. */
   .ride-fields {
+    --q: calc((100% - 3 * var(--s3)) / 4);
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(max(var(--q), min(calc((100% - var(--s3)) / 2), calc((6rem - var(--q)) * 9999))), 1fr)
+    );
     gap: var(--s3);
   }
   .ride-fields .metric-line {
@@ -1534,9 +1549,9 @@
     grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
     gap: var(--s3);
   }
-  /* Quer und breit (Tablet quer, PC, Fernseher): zwei Spalten – Werte links, Kühlung und Knöpfe rechts,
+  /* Quer (Handy quer, Tablet quer, PC, Fernseher): zwei Spalten – Werte links, Kühlung und Knöpfe rechts,
      alles Wichtige ohne Scrollen. */
-  @media (orientation: landscape) and (min-width: 900px) {
+  @media (orientation: landscape) and (min-width: 700px) {
     .ride[data-state='riding'] {
       grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
       grid-template-areas:
@@ -1549,6 +1564,14 @@
     }
     .ride[data-state='riding'] > .ride-head {
       grid-area: head;
+    }
+    /* Ohne Aufnahme ist der Kopf ausgeblendet: keine leere Zeile mit Abstand oben */
+    .ride[data-state='riding']:has(> .ride-head[hidden]) {
+      grid-template-areas:
+        'power cool'
+        'vitals zones'
+        'fields actions'
+        'charts charts';
     }
     .ride[data-state='riding'] > .ride-power {
       grid-area: power;
@@ -2752,6 +2775,19 @@
       font-size: clamp(0.8125rem, 3vh, 1.125rem);
     }
   }
+  /* Handy quer (niedrig): Summen dreispaltig in zwei Reihen, damit alle sechs ins Bild passen */
+  @media (orientation: landscape) and (min-width: 700px) and (max-height: 500px) {
+    .full-strip {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--s2);
+    }
+    .full .full-strip .metric-label {
+      font-size: 0.6875rem;
+    }
+    .full > .coolbar .cb-reason {
+      -webkit-line-clamp: 2;
+    }
+  }
 
   /* ---------- Einstellungen ---------- */
   /* Handy: Liste oder Seite. Ab 900 px: Liste links (bleibt stehen), Seite rechts. */
@@ -3816,6 +3852,61 @@
   }
   :root[data-device='tv'] .toasts {
     bottom: 4vh;
+  }
+
+  /* Handy quer: Kopf und Tabs teilen sich eine flache Zeile oben (wie am Fernseher), nichts klebt –
+     die wenige Höhe gehört dem Inhalt. */
+  :root[data-device='phone'][data-orient='landscape'] .app {
+    grid-template: 'top tabs' auto 'main main' 1fr / auto minmax(0, 1fr);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  :root[data-device='phone'][data-orient='landscape'] .top {
+    position: static;
+    min-height: 0;
+    padding-block: max(var(--s1), env(safe-area-inset-top)) var(--s1);
+    padding-right: var(--s2);
+  }
+  :root[data-device='phone'][data-orient='landscape'] .brand > span {
+    display: none;
+  }
+  :root[data-device='phone'][data-orient='landscape'] .tabs {
+    grid-area: tabs;
+    position: static;
+    min-width: 0;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--s1);
+    padding: 0 max(var(--pad), env(safe-area-inset-right)) 0 0;
+    background: none;
+  }
+  :root[data-device='phone'][data-orient='landscape'] .tab {
+    flex: none;
+    flex-direction: row;
+    gap: var(--s2);
+    min-height: var(--tap);
+    padding: 0 var(--s3);
+    border-radius: 999px;
+    font-size: 0.8125rem;
+  }
+  :root[data-device='phone'][data-orient='landscape'] .tab .icon {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+  :root[data-device='phone'][data-orient='landscape'] .tab[aria-current='page'] {
+    background: var(--surface-2);
+  }
+  :root[data-device='phone'][data-orient='landscape'] .tab .rec-dot {
+    position: static;
+  }
+  :root[data-device='phone'][data-orient='landscape'] main {
+    padding-top: var(--s1);
+  }
+  :root[data-device='phone'][data-orient='landscape'] .toasts {
+    bottom: max(var(--s3), env(safe-area-inset-bottom));
+  }
+  :root[data-device='phone'][data-orient='landscape'][data-area='full'] .app {
+    grid-template: 'main' 1fr / minmax(0, 1fr);
+    padding: 0;
   }
   /* Vollbild: Meldungen oben, die Bedienleiste unten bleibt frei */
   :root[data-area='full'] .toasts {

@@ -194,11 +194,8 @@ export function mount(main, ctx, _route) {
     coolBtn,
     exitBtn,
   );
-  const hint = h(
-    'p.full-hint',
-    null,
-    ctx.device === 'tv' ? 'OK: Bedienung · Zurück: Verlassen' : 'Tippen: Bedienung',
-  );
+  // Nur am Fernseher ist die Bedienung nicht offensichtlich; Touch und Maus brauchen keinen Hinweis.
+  const hint = ctx.device === 'tv' ? h('p.full-hint', null, 'OK: Bedienung · Zurück: Verlassen') : null;
 
   const root = h(
     'div.full',

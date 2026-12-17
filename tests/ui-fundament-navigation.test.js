@@ -362,3 +362,11 @@ test('FEHLER N4: nach der Anmeldung zurück zur gemerkten Adresse – nur Adress
   assert.equal(appHash('#//evil.example'), '', 'kein Punkt, keine fremde Adresse');
   assert.equal(appHash('javascript:alert(1)'), '');
 });
+
+test('Steuerkreuz: gehaltene Taste scrollt sofort, einzelne Taste weich', async () => {
+  const {scrollBehavior, REPEAT_MS} = await import('../src/public/js/spatial.js');
+  assert.equal(scrollBehavior({reduced: false, repeat: false, sinceLast: 2000}), 'smooth');
+  assert.equal(scrollBehavior({reduced: false, repeat: true, sinceLast: 2000}), 'auto');
+  assert.equal(scrollBehavior({reduced: false, repeat: false, sinceLast: REPEAT_MS - 1}), 'auto');
+  assert.equal(scrollBehavior({reduced: true, repeat: false, sinceLast: 2000}), 'auto');
+});

@@ -649,11 +649,20 @@ export class TimeChart extends BaseChart {
             s.map(c => c.n),
             half,
           );
-          s.forEach((c, j) => {
-            const y = yOf(c.sum / c.n);
-            ctx.fillStyle = zf[this.zoneIndex(m[j])];
-            ctx.fillRect(c.x, y, 1, bottom - y);
-          });
+          // gleiche Zone am Stück: eine Fläche je Lauf statt einer je Pixelspalte
+          for (const [j0, j1, z] of zoneRuns(m, v => this.zoneIndex(v))) {
+            ctx.fillStyle = zf[z];
+            ctx.beginPath();
+            ctx.moveTo(s[j0].x, bottom);
+            for (let j = j0; j <= j1; j++) {
+              const y = yOf(s[j].sum / s[j].n);
+              ctx.lineTo(s[j].x, y);
+              ctx.lineTo(s[j].x + 1, y);
+            }
+            ctx.lineTo(s[j1].x + 1, bottom);
+            ctx.closePath();
+            ctx.fill();
+          }
         }
       } else if (this.area) {
         ctx.fillStyle = this.areaFill(ctx, r, color);
@@ -711,15 +720,14 @@ export class TimeChart extends BaseChart {
             s.map(() => 1),
             ZONE_SMOOTH_MS,
           );
-          for (let j = 1; j < s.length; j++) {
-            const [x0, y0] = s[j - 1],
-              [x1, y1] = s[j];
-            ctx.fillStyle = zf[this.zoneIndex(m[j - 1])];
+          // Abschnitt j−1…j in der Zone am linken Punkt; gleiche Zonen am Stück als eine Fläche
+          if (s.length < 2) continue;
+          for (const [j0, j1, z] of zoneRuns(m.slice(0, -1), v => this.zoneIndex(v))) {
+            ctx.fillStyle = zf[z];
             ctx.beginPath();
-            ctx.moveTo(x0, bottom);
-            ctx.lineTo(x0, y0);
-            ctx.lineTo(x1, y1);
-            ctx.lineTo(x1, bottom);
+            ctx.moveTo(s[j0][0], bottom);
+            for (let j = j0; j <= j1 + 1; j++) ctx.lineTo(s[j][0], s[j][1]);
+            ctx.lineTo(s[j1 + 1][0], bottom);
             ctx.closePath();
             ctx.fill();
           }
@@ -1115,6 +1123,24 @@ export class PowerCurve extends BaseChart {
     }
     setText(this.readout, i !== null && c[i] ? `${c[i].label} · ${num(c[i].watts)} W` : '');
   }
+}
+
+/**
+ * Läufe gleicher Zone: [erster Index, letzter Index, Zone] – damit eine Fläche je Lauf gezeichnet wird.
+ * @param {ArrayLike<number>} values
+ * @param {(v: number) => number} zoneOf
+ * @returns {[number, number, number][]}
+ */
+export function zoneRuns(values, zoneOf) {
+  /** @type {[number, number, number][]} */
+  const out = [];
+  for (let j = 0; j < values.length; j++) {
+    const z = zoneOf(values[j]),
+      last = out.at(-1);
+    if (last && last[2] === z && last[1] === j - 1) last[1] = j;
+    else out.push([j, j, z]);
+  }
+  return out;
 }
 
 /**
