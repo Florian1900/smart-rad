@@ -3618,3 +3618,151 @@ button.best:hover {
   color: var(--text-3);
   font-size: var(--fs-sm);
 }
+
+/* 3.1 Raumklima und Kalibrierung */
+.climate-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.climate-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.6rem 0.75rem;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.climate-fact-label,
+.climate-fact-note {
+  color: var(--text-3);
+  font-size: 0.8rem;
+}
+.climate-fact strong {
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+}
+.climate-fact small {
+  color: var(--text-2);
+  font-size: 0.8rem;
+}
+.climate-states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.5rem;
+}
+.climate-state,
+.calib-grade,
+.calib-quality li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.climate-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin: 0.5rem 0;
+}
+.calib {
+  border-top: 1px solid var(--line);
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+}
+.calib-title {
+  font-size: 1rem;
+  margin: 0 0 0.5rem;
+}
+.calib-steps {
+  list-style: decimal;
+  color: var(--text-2);
+  margin: 0 0 0.75rem;
+  padding-left: 1.25rem;
+}
+.calib-line {
+  margin: 0.25rem 0;
+}
+.calib-quality {
+  list-style: none;
+  padding: 0;
+  margin: 0.25rem 0 0.75rem;
+  display: grid;
+  gap: 0.3rem;
+}
+.calib-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: flex-end;
+}
+.calib-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.calib-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.calib-axis {
+  fill: var(--text-3);
+  font-size: 11px;
+}
+.calib-raw,
+.calib-corr,
+.calib-model {
+  fill: none;
+  stroke-width: 2;
+}
+.calib-raw {
+  stroke: var(--ch-temp);
+}
+.calib-corr {
+  stroke: var(--ch-hum);
+}
+.calib-model {
+  stroke: var(--text-2);
+  stroke-dasharray: 5 4;
+}
+.calib-ref {
+  fill: var(--accent);
+  stroke: var(--bg);
+  stroke-width: 1.5;
+}
+.calib-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  color: var(--text-2);
+  font-size: 0.8rem;
+  margin: 0.25rem 0 0.5rem;
+}
+.calib-lg::before {
+  content: '';
+  display: inline-block;
+  width: 0.9rem;
+  height: 3px;
+  margin-right: 0.35rem;
+  vertical-align: middle;
+  background: currentColor;
+}
+.calib-lg-raw::before {
+  color: var(--ch-temp);
+}
+.calib-lg-corr::before {
+  color: var(--ch-hum);
+}
+.calib-lg-ref::before {
+  color: var(--accent);
+}
+.calib-lg-model::before {
+  color: var(--text-2);
+}
+[data-tone='info'] .dot {
+  background: var(--info);
+}

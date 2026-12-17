@@ -16,6 +16,7 @@ import {$, $$, el, api, feedback, prefs, setText} from './ui.js';
 import {fieldsSummary} from './ride.js';
 import {wifiNode} from './overview.js';
 import {renderProblems} from './diagnosis.js';
+import * as climate from './climate.js';
 
 /** @type {[key: string, label: string, unit: string, decimals: number][]} */
 const CHANNELS = [
@@ -34,6 +35,7 @@ const CHANNELS = [
 ];
 
 export function init(app) {
+  climate.init(app);
   $('#sProfile').addEventListener('submit', e => {
     e.preventDefault();
     saveProfile(app);
@@ -74,6 +76,7 @@ export function render(app, reason) {
     renderDevices(app);
     renderNearby(app);
     renderQuality(app);
+    climate.render(app, reason);
   }
   if (['events', 'route'].includes(reason)) renderEvents(app);
   if (reason === 'route') setText($('#sFieldsSummary'), fieldsSummary());

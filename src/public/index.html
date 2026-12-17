@@ -968,6 +968,64 @@
                 </p>
               </section>
 
+              <section class="panel climate" aria-labelledby="h-s-climate" id="sClimate">
+                <header class="panel-head">
+                  <h2 id="h-s-climate">Raumklima und Sensor-Kalibrierung</h2>
+                  <span class="panel-meta" id="sClimateFw"></span>
+                </header>
+                <div class="climate-facts" id="sClimateFacts"></div>
+                <div class="climate-states" id="sClimateStates"></div>
+                <p class="hint" id="sClimateHint">
+                  Die Sensorstation steckt in der Box und misst ihre eigene Abwärme mit. Ab Firmware 3.0
+                  rechnet sie diese „Eigenwärme“ heraus. Mit einem Thermometer daneben lässt sich der Wert
+                  sofort abgleichen oder das Modell genau kalibrieren.
+                </p>
+                <form class="climate-row" id="sClimateRef" novalidate>
+                  <label class="field-input"
+                    ><span>Thermometer zeigt</span
+                    ><span class="input-unit"
+                      ><input
+                        class="input"
+                        type="number"
+                        id="sClimateRefValue"
+                        min="-20"
+                        max="50"
+                        step="0.1"
+                        inputmode="decimal"
+                        required
+                      /><span>°C</span></span
+                    ></label
+                  >
+                  <button class="btn btn-secondary" type="submit" id="sClimateRefBtn">
+                    Jetzt abgleichen
+                  </button>
+                </form>
+                <p class="feedback" id="sClimateFeedback" role="status" aria-live="polite"></p>
+                <div class="calib" id="sCalib">
+                  <h3 class="calib-title">Kalibrierungsassistent</h3>
+                  <ol class="calib-steps">
+                    <li>
+                      Box mindestens 1 Stunde ausgeschaltet lassen (kalt), dann einschalten und hier starten.
+                    </li>
+                    <li>Thermometer direkt neben die Box legen und alle 20–30 Minuten den Wert eintragen.</li>
+                    <li>
+                      Nach 2–3 Stunden auswerten, Vorschau prüfen und übernehmen. Rückgängig ist jederzeit
+                      möglich.
+                    </li>
+                  </ol>
+                  <div class="calib-status" id="sCalibStatus"></div>
+                  <div
+                    class="calib-chart"
+                    id="sCalibChart"
+                    role="img"
+                    aria-label="Verlauf roh, korrigiert und Thermometer"
+                  ></div>
+                  <div class="calib-result" id="sCalibResult"></div>
+                  <div class="calib-actions" id="sCalibActions"></div>
+                  <p class="feedback" id="sCalibFeedback" role="status" aria-live="polite"></p>
+                </div>
+              </section>
+
               <section class="panel" aria-labelledby="h-s-diag">
                 <header class="panel-head"><h2 id="h-s-diag">Probleme und Abhilfe</h2></header>
                 <div class="diag" data-diagnosis-all></div>

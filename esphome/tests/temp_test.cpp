@@ -64,11 +64,11 @@ static void test_cold_start() {
 static void test_warm_box_after_short_unplug() {
   Corrector c;
   c.begin(Boot::POWER_ON, nullptr, 0);
-  const float room = 22.7f, warm_raw = room + 4.3f;
+  const float room = 22.7f, warm_raw = room + Params{}.delta_end;
   float t = NAN;
   for (int s = 10; s <= 11 * 60; s += 10) t = c.on_raw(warm_raw, s * 1000u);  // flach
   CHECK(c.op() == Op::STABLE, "warme Box erkannt");
-  CHECK(near(c.delta(), 4.3f, 0.01f), "Δ auf Endwert gesetzt");
+  CHECK(near(c.delta(), Params{}.delta_end, 0.01f), "Δ auf Endwert gesetzt");
   CHECK(near(t, room, 0.05f), "korrigiert nach Erkennung richtig");
 }
 
@@ -127,7 +127,7 @@ static void test_switch_off_and_airflow() {
   CHECK(near(a.delta(), b.delta(), 1e-5f), "Luftstrom aus: Faktor wirkungslos");
   b.params.airflow_enabled = true;
   for (int s = 3610; s <= 6 * 3600; s += 10) b.on_raw(25.0f, s * 1000u, true);
-  CHECK(near(b.delta(), 4.3f * 0.5f, 0.1f), "Luftstrom an: kleineres Δ∞");
+  CHECK(near(b.delta(), Params{}.delta_end * 0.5f, 0.1f), "Luftstrom an: kleineres Δ∞");
 }
 
 static void test_clock_overflow() {

@@ -6,6 +6,8 @@
 //   node scripts/dev-mock.mjs                 -> http://127.0.0.1:3100  (PIN 135790)
 //   Scenarios while running:  http://127.0.0.1:3101/mock?kickr=off|on|refused&pulse=off|on&sensor=drop&fan=drop|silent|on&ride=off|on&wifi=-86
 //   kickr=refused: Trainer lehnt Bluetooth ab (schon mit Zwift verbunden); wifi: WLAN-Signal der Sensorstation in dBm
+//   Sensorstation mit Firmware 3.0 (Eigenwärme-Korrektur); MOCK_FIRMWARE=2 simuliert die alte Firmware.
+//   &box=cold startet die Box-Erwärmung neu (für den Kalibrierungsassistenten)
 import http from 'node:http';
 import {mkdtempSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -38,11 +40,26 @@ const buttons = levels
   ? [...levels.map(l => l.button), config.fan?.powerButton].filter(Boolean)
   : Object.values(FAN_BUTTONS);
 
+const FW3 = process.env.MOCK_FIRMWARE !== '2';
 const sensor = new FakeEsphome({
   auth: 'digest',
   password: 'dev-esp',
   texts: ['Puls Adresse', 'Trainer Adresse'],
+  numbers: FW3
+    ? {
+        'Eigenwärme Endwert': 4.3,
+        'Eigenwärme Zeitkonstante': 60,
+        'Temperatur Offset': 0,
+        'Luftstrom-Faktor': 1,
+        Referenztemperatur: 0,
+      }
+    : {},
+  switches: FW3
+    ? {'Eigenwärme-Korrektur': true, 'Luftstrom-Korrektur': false, 'Kalibrierung bestätigt': false}
+    : {},
 });
+/** Box: echte Abwärme (Δ∞ 2,8 K, τ 45 min) gegen das Modell der Firmware (Zahlen-Entitäten). */
+const box = {trueDelta: 0, modelDelta: 0, since: Date.now(), writes: 0};
 const fan = new FakeEsphome({auth: 'digest', password: 'dev-esp', buttons});
 const sim = {
   t0: Date.now(),
@@ -103,7 +120,35 @@ setInterval(() => {
     sensor.publish('binary_sensor', 'SMART RAD Pulssignal', hr !== null);
     sensor.publish('text_sensor', 'Aktiver Pulsgurt', hr !== null ? 'COROS HRM 4F1A' : 'Keiner');
   }
-  if (sim.uptime % 5 === 0 || sim.uptime === 1) {
+  if (FW3) {
+    const n = name => /** @type {number} */ (sensor.numbers.get(name));
+    box.trueDelta += (2.8 - box.trueDelta) * (1 - Math.exp(-1 / (45 * 60)));
+    box.modelDelta +=
+      (n('Eigenwärme Endwert') - box.modelDelta) * (1 - Math.exp(-1 / (n('Eigenwärme Zeitkonstante') * 60)));
+    const raw = sim.temp + box.trueDelta;
+    // Abgleich wie die Firmware: Δ so setzen, dass jetzt die Referenz gilt.
+    if (sensor.writes.length > box.writes) {
+      for (const [name, v] of sensor.writes.slice(box.writes))
+        if (name === 'Referenztemperatur')
+          box.modelDelta = Math.max(0, raw - Number(v) - n('Temperatur Offset'));
+      box.writes = sensor.writes.length;
+    }
+    if (sim.uptime % 5 === 0 || sim.uptime === 1) {
+      const on = sensor.switches.get('Eigenwärme-Korrektur');
+      const corrected = on ? raw - box.modelDelta - n('Temperatur Offset') : raw;
+      sensor.publish('sensor', 'Hüttentemperatur roh', +raw.toFixed(2), '°C');
+      sensor.publish('sensor', 'Luftfeuchtigkeit roh', 42, '%');
+      sensor.publish('sensor', 'Hüttentemperatur', +corrected.toFixed(2), '°C');
+      sensor.publish('sensor', 'Luftfeuchtigkeit', 48, '%');
+      sensor.publish('sensor', 'Eigenwärme', +box.modelDelta.toFixed(2), 'K');
+      const settled = Math.abs(n('Eigenwärme Endwert') - box.modelDelta) < 0.15;
+      sensor.publish('text_sensor', 'Temperatur Betriebszustand', settled ? 'Stabil' : 'Aufwärmen');
+      const confirmed = sensor.switches.get('Kalibrierung bestätigt');
+      sensor.publish('text_sensor', 'Temperatur Kalibrierung', confirmed ? 'kalibriert' : 'vorläufig');
+      sensor.publish('text_sensor', 'Temperatur Messqualität', confirmed && on ? 'gut' : 'eingeschränkt');
+      sensor.publish('text_sensor', 'Firmware', '3.0.0');
+    }
+  } else if (sim.uptime % 5 === 0 || sim.uptime === 1) {
     sensor.publish('sensor', 'Hüttentemperatur', +sim.temp.toFixed(1), '°C');
     sensor.publish('sensor', 'Luftfeuchtigkeit', 48, '%');
   }
@@ -141,6 +186,7 @@ http
     if (q.has('kickr')) sim.kickrRefused = q.get('kickr') === 'refused';
     if (q.has('wifi') && Number.isFinite(Number(q.get('wifi')))) sim.wifi = Number(q.get('wifi'));
     if (q.get('sensor') === 'drop') sensor.drop();
+    if (q.get('box') === 'cold') box.trueDelta = box.modelDelta = 0;
     if (q.get('fan') === 'drop') fan.drop();
     if (q.has('fan')) fan.silent = q.get('fan') === 'silent';
     res.writeHead(200, {'Content-Type': 'application/json'});

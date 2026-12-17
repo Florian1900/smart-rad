@@ -26,6 +26,7 @@ export const MODULES = [
   'training',
   'cooling',
   'system',
+  'climate',
 ];
 
 /** @type {Record<string, import('../http/respond.js').StaticFile>} */

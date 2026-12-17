@@ -15,6 +15,7 @@ import {BackupJob} from './backup.js';
 import {AddressBook, mdnsLocator} from './discovery.js';
 import {log as rootLog} from './log.js';
 import {listenWithRetry} from './listen.js';
+import {Calibration} from './calibration.js';
 
 const log = rootLog.child('server');
 /** Spätestens nach dieser Zeit endet der Prozess beim Herunterfahren, auch wenn etwas hängt. */
@@ -155,6 +156,7 @@ function run() {
     cookieSecure: config.server.cookieSecure,
     publicOrigin: config.server.publicOrigin,
     sensor,
+    calibration: new Calibration({db: workouts.db, store, sensor}),
   });
   if (config.server.bind === '0.0.0.0')
     log.warn(

@@ -22,6 +22,8 @@ function parseAuth(header) {
  * @property {string} [realm]
  * @property {string[]} [buttons]
  * @property {string[]} [texts] Text-Entitäten, die per /text/<Name>/set gesetzt werden dürfen
+ * @property {Record<string, number>} [numbers] Zahl-Entitäten (3.0), per /number/<Name>/set setzbar
+ * @property {Record<string, boolean>} [switches] Schalter (3.0), per /switch/<Name>/turn_on|turn_off
  * @property {number} [pingMs]
  * @property {'null' | 'raw'} [nanStyle] 'raw' sendet NaN wie ein echter ESP
  */
@@ -34,6 +36,8 @@ export class FakeEsphome {
     realm = 'Login Required',
     buttons = [],
     texts = [],
+    numbers = {},
+    switches = {},
     pingMs = 10000,
     nanStyle = 'null',
   } = {}) {
@@ -46,6 +50,12 @@ export class FakeEsphome {
     this.buttons = new Set(buttons);
     /** @type {Map<string, string>} Text-Entitäten (Name → Wert) */
     this.texts = new Map(texts.map(n => [n, 'auto']));
+    /** @type {Map<string, number>} */
+    this.numbers = new Map(Object.entries(numbers));
+    /** @type {Map<string, boolean>} */
+    this.switches = new Map(Object.entries(switches));
+    /** @type {[string, string | number | boolean][]} geschriebene Werte (für Tests) */
+    this.writes = [];
     this.states = new Map(); // id -> payload
     this.clients = new Set();
     this.presses = [];
@@ -58,6 +68,9 @@ export class FakeEsphome {
       if (!this.silent) for (const c of this.clients) c.write(`event: ping\ndata: {}\n\n`);
     }, pingMs);
     this.timer.unref?.();
+    // Wie ESPHome: Zahlen und Schalter haben von Anfang an einen Zustand.
+    for (const [name, v] of this.numbers) this.publish('number', name, v);
+    for (const [name, v] of this.switches) this.publish('switch', name, v);
   }
   /**
    * @param {number} [port] 0 = freier Port
@@ -167,6 +180,36 @@ export class FakeEsphome {
       res.end();
       return;
     }
+    const n = /^\/number\/(.+)\/set$/.exec(url.pathname);
+    const sw = /^\/switch\/(.+)\/(turn_on|turn_off)$/.exec(url.pathname);
+    const hit = n ?? sw;
+    if (req.method === 'POST' && hit && req.headers['content-length'] !== undefined) {
+      const name = decodeURIComponent(hit[1]);
+      if (n ? !this.numbers.has(name) : !this.switches.has(name)) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      if (n) {
+        const v = Number(url.searchParams.get('value'));
+        if (!Number.isFinite(v)) {
+          res.writeHead(400);
+          res.end();
+          return;
+        }
+        this.numbers.set(name, v);
+        this.writes.push([name, v]);
+        this.publish('number', name, v);
+      } else {
+        const on = hit[2] === 'turn_on';
+        this.switches.set(name, on);
+        this.writes.push([name, on]);
+        this.publish('switch', name, on);
+      }
+      res.writeHead(200);
+      res.end();
+      return;
+    }
     const m = /^\/button\/(.+)\/press$/.exec(url.pathname);
     // Like ESPHome's ESP-IDF server: POST without Content-Length -> 411.
     if (req.method === 'POST' && req.headers['content-length'] === undefined) {
@@ -198,7 +241,7 @@ export class FakeEsphome {
   publish(domain, name, value, unit = '') {
     const id = `${domain}/${name}`;
     let state;
-    if (domain === 'binary_sensor') state = value ? 'ON' : 'OFF';
+    if (domain === 'binary_sensor' || domain === 'switch') state = value ? 'ON' : 'OFF';
     else if (domain === 'text_sensor' || domain === 'text') state = value;
     else state = value === null ? 'NA' : `${value}${unit ? ` ${unit}` : ''}`;
     const p = {id, value, state};

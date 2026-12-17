@@ -15,6 +15,7 @@ import * as workoutRoutes from './routes/workouts.js';
 import * as exportRoutes from './routes/export.js';
 import * as trainingRoutes from './routes/training.js';
 import * as deviceRoutes from './routes/devices.js';
+import * as climateRoutes from './routes/climate.js';
 
 export {MODULES, SHARED} from './routes/static.js';
 
@@ -29,6 +30,7 @@ const PROTECTED = [
   ...exportRoutes.routes,
   ...trainingRoutes.routes,
   ...deviceRoutes.routes,
+  ...climateRoutes.routes,
   ...staticRoutes.routes,
 ];
 
@@ -47,7 +49,8 @@ const HEARTBEAT_MS = 15000;
  * @property {import('./workouts.js').WorkoutStore | null} [workouts]
  * @property {boolean} [cookieSecure]
  * @property {string | null} [publicOrigin]
- * @property {{setText(name: string, value: string): Promise<boolean>} | null} [sensor] Sensorstation (Geräteauswahl)
+ * @property {import('./http/router.js').SensorWriter | null} [sensor] Sensorstation (Geräteauswahl, Kalibrierung)
+ * @property {import('./calibration.js').Calibration | null} [calibration]
  */
 /**
  * @param {import('./store.js').TelemetryStore} store
@@ -64,6 +67,7 @@ export function createAppServer(
     cookieSecure = false,
     publicOrigin = null,
     sensor = null,
+    calibration = null,
   } = /** @type {any} */ ({}),
 ) {
   if (!auth || typeof auth.check !== 'function' || typeof auth.login !== 'function')
@@ -82,6 +86,7 @@ export function createAppServer(
     publicOrigin,
     clients: new Set(),
     sensor,
+    calibration,
     recording: {error: null},
   };
   const live = startLiveLoop(ctx);
@@ -185,6 +190,11 @@ function startLiveLoop(ctx) {
       controller?.step?.(now);
     } catch (e) {
       log.error('Lüfterregel', {err: e});
+    }
+    try {
+      ctx.calibration?.tick(now);
+    } catch (e) {
+      log.error('Kalibrierung', {err: e});
     }
     const snap = store.snapshot(now);
     try {

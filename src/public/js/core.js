@@ -571,3 +571,41 @@ export function orderSettingWrites(
   for (const k of Object.keys(changes)) if (!done.has(k)) ordered.push(k);
   return {order: ordered};
 }
+
+/**
+ * 3.0/3.1: Anzeige des Raumklimas aus snapshot.climate – Werte als Text, die drei Zustände mit Ton.
+ * @param {any} c snapshot.climate (null bei altem Backend)
+ */
+export function climateView(c) {
+  const val = (m, d) => (m && m.status === 'valid' && Number.isFinite(m.value) ? num(m.value, d) : '—');
+  const tone = {
+    Stabil: 'ok',
+    Aufwärmen: 'info',
+    'Restwärme unbekannt': 'warn',
+    Fehler: 'crit',
+    gut: 'ok',
+    eingeschränkt: 'warn',
+    unbekannt: 'crit',
+    kalibriert: 'ok',
+    vorläufig: 'warn',
+  };
+  const states = c?.firmware
+    ? [
+        ['Betrieb', c.operation],
+        ['Messqualität', c.quality],
+        ['Kalibrierung', c.calibration],
+      ]
+        .filter(([, v]) => typeof v === 'string')
+        .map(([label, value]) => ({label, value, tone: tone[value] ?? 'info'}))
+    : [];
+  return {
+    firmware: c?.firmware ?? null,
+    corrected: Boolean(c?.corrected),
+    room: val(c?.room, 1),
+    raw: val(c?.raw, 1),
+    selfHeat: val(c?.selfHeat, 2),
+    humidity: val(c?.humidity, 0),
+    trust: typeof c?.trust === 'number' ? c.trust : 1,
+    states,
+  };
+}

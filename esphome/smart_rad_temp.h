@@ -2,7 +2,7 @@
 //
 // Der ESP32 (WLAN + Bluetooth) heizt die Box, in der auch der SHT3x sitzt. Gemessen am 17.12.2026:
 // nach 60 min ~+2,7 K gegenüber einem Thermometer daneben, Verlauf passt zu einem Modell 1. Ordnung
-// (τ ≈ 60 min, Endwert ≈ 4,3 K, RMSE 0,042 K über 89 Werte; Raum dabei als konstant angenommen).
+// (τ ≈ 60 min; der erste Fit mit Endwert 4,3 K nahm den Raum als konstant an – falsch, der Raum wurde wärmer). Abgleich am Thermometer: Endwert 1,9 K.
 //
 //   Δ ← Δ + (Δ∞ − Δ)·(1 − e^(−dt/τ))        (exakt auch bei ungleichen Abständen)
 //   T = T_roh − Δ − Offset
@@ -65,7 +65,7 @@ inline float corrected_humidity(float rh_raw, float t_raw, float t_corr) {
 }
 
 struct Params {
-  float delta_end = 4.3f;    // K, Enderwärmung
+  float delta_end = 1.9f;    // K, Enderwärmung (Abgleich 17.12.2026: roh 25,4 °C bei 23,5 °C)
   float tau_min = 60.0f;     // min, Zeitkonstante
   float offset = 0.0f;       // K, Grundabweichung des Sensors
   float airflow = 1.0f;      // Faktor auf Δ∞, solange der Lüfter läuft (nur wenn airflow_enabled)

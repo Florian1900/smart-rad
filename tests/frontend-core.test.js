@@ -253,3 +253,35 @@ test('Kühlung zeigt den zuletzt gesendeten Befehl und einen späteren Fehlversu
   });
   assert.match(failed, /Letzter Versuch Stufe III um .* fehlgeschlagen: Keine Antwort/);
 });
+
+test('3.1: climateView zeigt Werte, Zustände mit Ton und kommt ohne Firmware 3.0 aus', async () => {
+  const {climateView} = await import('../src/public/js/core.js');
+  const m = (value, status = 'valid') => ({value, status});
+  const v = climateView({
+    firmware: '3.0.0',
+    corrected: true,
+    room: m(22.71),
+    raw: m(25.7),
+    selfHeat: m(2.99),
+    humidity: m(48.4),
+    operation: 'Restwärme unbekannt',
+    quality: 'eingeschränkt',
+    calibration: 'vorläufig',
+    trust: 0.25,
+  });
+  assert.equal(v.room, '22,7');
+  assert.equal(v.selfHeat, '2,99');
+  assert.deepEqual(
+    v.states.map(s => [s.label, s.tone]),
+    [
+      ['Betrieb', 'warn'],
+      ['Messqualität', 'warn'],
+      ['Kalibrierung', 'warn'],
+    ],
+  );
+  const old = climateView(null);
+  assert.equal(old.firmware, null);
+  assert.equal(old.room, '—');
+  assert.deepEqual(old.states, []);
+  assert.equal(climateView({firmware: '3.0.0', room: m(null, 'stale')}).room, '—');
+});

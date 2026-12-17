@@ -249,7 +249,7 @@ script:
           if (id(temp_op).state != op) id(temp_op).publish_state(op);
           if (id(temp_quality).state != q) id(temp_quality).publish_state(q);
 
-# Modellwerte: vorläufig aus der Messung vom 17.12.2026 (τ 60 min, Endwert 4,3 K). Der Kalibrierungsassistent
+# Modellwerte: vorläufig aus der Messung vom 17.12.2026 (τ 60 min) und Abgleich am Thermometer (Endwert 1,9 K: roh 25,4 °C bei 23,5 °C). Der Kalibrierungsassistent
 # in SMART RAD setzt sie, liest sie zurück und schaltet „Kalibrierung bestätigt“ ein.
 number:
   - platform: template
@@ -259,7 +259,7 @@ number:
     min_value: 0
     max_value: 10
     step: 0.05
-    initial_value: 4.3
+    initial_value: 1.9
     restore_value: true
     optimistic: true
     mode: box

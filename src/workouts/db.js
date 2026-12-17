@@ -55,6 +55,24 @@ export function openWorkoutDatabase(file) {
     .all()
     .map(x => x.name);
   if (!athleteColumns.includes('hr_max')) db.exec('ALTER TABLE athlete ADD COLUMN hr_max INTEGER');
+  // 3.1: Kalibrierung der Eigenwärme (eigene Tabellen, ältere Versionen ignorieren sie).
+  db.exec(`CREATE TABLE IF NOT EXISTS calibration_sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      started_at INTEGER NOT NULL, ended_at INTEGER,
+      status TEXT NOT NULL DEFAULT 'running', note TEXT NOT NULL DEFAULT '',
+      fit TEXT, applied_at INTEGER, previous TEXT
+    );
+    CREATE TABLE IF NOT EXISTS calibration_points (
+      session_id INTEGER NOT NULL REFERENCES calibration_sessions(id) ON DELETE CASCADE,
+      at INTEGER NOT NULL, raw REAL, corrected REAL, self_heat REAL, uptime REAL
+    );
+    CREATE INDEX IF NOT EXISTS calibration_points_by_session ON calibration_points(session_id,at);
+    CREATE TABLE IF NOT EXISTS calibration_refs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id INTEGER NOT NULL REFERENCES calibration_sessions(id) ON DELETE CASCADE,
+      at INTEGER NOT NULL, value REAL NOT NULL
+    );
+  `);
   return db;
 }
 

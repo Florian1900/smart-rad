@@ -43,7 +43,7 @@ export async function until(fn, ms = 10000, what = 'Bedingung') {
 /**
  * Startet zwei Fake-ESPs und den echten Server. ride() lässt den KICKR, Puls und Raum laufen.
  * @param {{sensorPassword?: string, env?: Record<string, string>, config?: object, fanButtons?: string[],
- *   sensorTexts?: string[]}} [options]
+ *   sensorTexts?: string[], firmware3?: boolean}} [options] firmware3: Sensorstation mit Eigenwärme-Korrektur
  */
 export async function startRig({
   sensorPassword = 'esp',
@@ -51,6 +51,7 @@ export async function startRig({
   config = null,
   sensorTexts = ['Puls Adresse', 'Trainer Adresse'],
   fanButtons = Object.values(FAN_BUTTONS),
+  firmware3 = false,
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'srad-rig-'));
   const sensor = new FakeEsphome({
@@ -58,6 +59,18 @@ export async function startRig({
     password: sensorPassword,
     pingMs: 200,
     texts: sensorTexts,
+    numbers: firmware3
+      ? {
+          'Eigenwärme Endwert': 4.3,
+          'Eigenwärme Zeitkonstante': 60,
+          'Temperatur Offset': 0,
+          'Luftstrom-Faktor': 1,
+          Referenztemperatur: 0,
+        }
+      : {},
+    switches: firmware3
+      ? {'Eigenwärme-Korrektur': true, 'Luftstrom-Korrektur': false, 'Kalibrierung bestätigt': false}
+      : {},
   });
   const fan = new FakeEsphome({
     auth: 'digest',
@@ -82,6 +95,14 @@ export async function startRig({
     sensor.publish('sensor', 'SMART RAD Puls', sim.pulse ? sim.hr : null, 'bpm');
     sensor.publish('binary_sensor', 'SMART RAD Pulssignal', sim.pulse);
     sensor.publish('sensor', 'Hüttentemperatur', 21, '°C');
+    if (firmware3) {
+      sensor.publish('sensor', 'Hüttentemperatur roh', 23.5, '°C');
+      sensor.publish('sensor', 'Eigenwärme', 2.5, 'K');
+      sensor.publish('text_sensor', 'Firmware', '3.0.0');
+      sensor.publish('text_sensor', 'Temperatur Betriebszustand', 'Stabil');
+      sensor.publish('text_sensor', 'Temperatur Messqualität', 'eingeschränkt');
+      sensor.publish('text_sensor', 'Temperatur Kalibrierung', 'vorläufig');
+    }
     sensor.publish('sensor', 'Laufzeit', (sim.uptime += 0.25), 's');
     if (sim.nearby !== null) sensor.publish('text_sensor', 'BLE Geräte in der Nähe', sim.nearby);
     fan.publish('sensor', 'Funkstation Laufzeit', sim.uptime, 's');
