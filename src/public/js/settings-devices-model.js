@@ -489,16 +489,18 @@ export function nearbyView(snap, {stale = false, busy = false} = {}) {
   } else meta = stale ? 'gesperrt' : `${n.devices?.length ?? 0} gefunden`;
   const list = empty ? [] : (n.devices ?? []);
   const view = slots.map(slot => {
-    const state = n?.[slot] ?? {selected: null, auto: true};
+    const state = n?.[slot] ?? {selected: null, auto: true, unknown: false};
     const chosen = state.auto ? null : state.selected;
     const devices = list.filter((/** @type {any} */ d) => d.kind === slot);
     const known = devices.find((/** @type {any} */ d) => d.mac === chosen);
     return {
       slot,
       title: `${hw[slot].name} (${SLOT_ROLE[slot]})`,
-      status: state.auto
-        ? 'Automatisch'
-        : `Fest: ${known?.name || chosen}${known ? '' : ' (gerade nicht in Reichweite)'}`,
+      status: state.unknown
+        ? 'Wahl unbekannt (nach Neustart) – einmal neu wählen'
+        : state.auto
+          ? 'Automatisch'
+          : `Fest: ${known?.name || chosen}${known ? '' : ' (gerade nicht in Reichweite)'}`,
       auto: Boolean(state.auto),
       autoLocked: locked || Boolean(state.auto),
       devices: devices.map((/** @type {any} */ d) => {

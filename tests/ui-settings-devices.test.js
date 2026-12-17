@@ -438,6 +438,12 @@ test('Bluetooth: Plätze, fest gewähltes Gerät, Sperren und Leerzustände', ()
   const away = snap();
   away.nearby.heartRate = {selected: 'AA:BB:CC:DD:EE:FF', auto: false};
   assert.equal(nearbyView(away).slots[0].status, 'Fest: AA:BB:CC:DD:EE:FF (gerade nicht in Reichweite)');
+  // Nach einem Neustart der Sensorstation: Wahl unbekannt, nicht „Automatisch“
+  const lost = snap();
+  lost.nearby.trainer = {selected: null, auto: false, unknown: true};
+  const lt = nearbyView(lost).slots[1];
+  assert.match(lt.status, /^Wahl unbekannt/);
+  assert.deepEqual([lt.auto, lt.autoLocked], [false, false], '„Automatisch“ bleibt wählbar');
   // Leerzustände.
   const noScan = snap();
   noScan.nearby = {available: false, devices: [], heartRate: {auto: true}, trainer: {auto: true}};

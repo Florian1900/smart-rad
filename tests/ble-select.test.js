@@ -31,8 +31,12 @@ test('Store: Geräteliste wird gelesen, kaputte Einträge verworfen, Slots erkan
     ageSeconds: 1,
   });
   assert.equal(n.devices[2].kind, 'trainer');
-  assert.deepEqual(n.heartRate, {selected: 'AA:BB:CC:DD:EE:02', auto: false});
-  assert.deepEqual(n.trainer, {selected: null, auto: true});
+  assert.deepEqual(n.heartRate, {selected: 'AA:BB:CC:DD:EE:02', auto: false, unknown: false});
+  assert.deepEqual(n.trainer, {selected: null, auto: true, unknown: false});
+  // Nach einem Neustart der Sensorstation ist der Text leer: unbekannt, nicht „auto“
+  store.ingest('sensor', 'trainerAddress', {state: ''}, now);
+  assert.deepEqual(store.nearby().trainer, {selected: null, auto: false, unknown: true});
+  store.ingest('sensor', 'trainerAddress', {state: 'auto'}, now);
   store.ingest('sensor', 'nearby', {state: '{kein json'}, now);
   assert.deepEqual(store.nearby().devices, []);
 });

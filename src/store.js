@@ -518,10 +518,16 @@ export class TelemetryStore {
       } catch {
         // Kaputte Liste: wie keine Geräte behandeln.
       }
+    // Leerer Text = unbekannt: Nach einem Neustart meldet die Sensorstation den Text leer, nutzt aber weiter
+    // das fest gewählte Gerät aus ihrem Speicher – „auto“ anzuzeigen wäre dann falsch.
     const slot = (/** @type {string} */ key) => {
       const v = this.raw(key)?.value;
       const text = typeof v === 'string' ? v.trim() : '';
-      return {selected: text && text !== 'auto' ? text.toUpperCase() : null, auto: !text || text === 'auto'};
+      return {
+        selected: text && text !== 'auto' ? text.toUpperCase() : null,
+        auto: text === 'auto',
+        unknown: !text,
+      };
     };
     return {
       available: this.links.sensor.connected && this.seen.sensor.has('nearby'),
