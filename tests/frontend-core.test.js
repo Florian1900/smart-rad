@@ -354,6 +354,48 @@ test('3.3: smartPanelView – Schatten, Freigabe, Empfehlung, Fakten', async () 
     'nur mit drei Stufen',
   );
   assert.equal(smartPanelView({mode: 'Manuell'}), null);
+  // 4.1: Raum, Wärmestau und Mindestwind als Fakten – nur, wenn sie etwas beitragen.
+  const parts = smartPanelView({
+    mode: 'Automatik',
+    algorithm: 'smart',
+    smart: {...smart, room: -40, heat: 12.6, warmFloor: false},
+  }).facts;
+  assert.deepEqual(
+    parts.find(f => f[0] === 'Raum'),
+    ['Raum', '-40 %'],
+  );
+  assert.deepEqual(
+    parts.find(f => f[0] === 'Wärmestau'),
+    ['Wärmestau', '+13 %'],
+  );
+  assert.equal(
+    parts.find(f => f[0] === 'Mindestwind'),
+    undefined,
+  );
+  const warm = smartPanelView({
+    mode: 'Automatik',
+    algorithm: 'smart',
+    smart: {...smart, room: 15.6, heat: 0.3, warmFloor: true},
+  }).facts;
+  assert.deepEqual(
+    warm.find(f => f[0] === 'Raum'),
+    ['Raum', '+16 %'],
+  );
+  assert.equal(
+    warm.find(f => f[0] === 'Wärmestau'),
+    undefined,
+    'unter 1 % nicht erwähnt',
+  );
+  assert.deepEqual(
+    warm.find(f => f[0] === 'Mindestwind'),
+    ['Mindestwind', 'warmer Raum: mindestens I'],
+  );
+  const neutral = smartPanelView({mode: 'Automatik', algorithm: 'smart', smart: {...smart, room: 0.2}}).facts;
+  assert.equal(
+    neutral.find(f => f[0] === 'Raum'),
+    undefined,
+    'neutraler Raum ohne Eintrag',
+  );
 });
 
 test('3.4: coolbarView – angefordert vs. gesendet, Aufwärmen, Empfehlung, Tasten', async () => {

@@ -1764,6 +1764,10 @@ export class FanController {
       comfort: this.comfort ? {label: this.comfort.label, bias: Math.round(this.comfortBias(t))} : null,
       demand: st?.demand ?? null,
       load: st?.load ?? null,
+      // ganze Prozentpunkte: reicht für die Anzeige und hält den Live-Strom ruhig
+      room: st ? Math.round(st.room) : null,
+      heat: st ? Math.round(st.heat) : null,
+      warmFloor: st?.warmFloor ?? false,
       phase: st?.phase ?? null,
       level: st ? this.smartLabel(st.level) : null,
       warmupLeftSeconds: st?.warmupLeftSeconds ?? 0,

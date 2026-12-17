@@ -5,8 +5,15 @@
 // 1. Belastungsspeicher (0–100 %): geschätzter Kühlbedarf, KEINE Körpertemperatur. Schneller Aufbau, langsamer
 //    Abbau. Quelle: Leistung relativ zur FTP (15 s und 3 min, kurze Spitzen zählen nicht) und Puls (relativ zur
 //    HFmax, sonst feste Werte). Beide messen dieselbe Belastung → es zählt das Stärkere, nie die Summe.
-// 2. Raum wirkt stufenlos: wärmer → früher Wind, kälter → später; Feuchte ab 60 % etwas mehr. Bei geringem
-//    Vertrauen in die Temperatur (Restwärme unbekannt, Sensorfehler) entsprechend weniger Einfluss.
+// 2. Raum wirkt stufenlos: wärmer → früher Wind, kälter → später; Feuchte ab 60 % etwas mehr. 4.1: unter 16 °C
+//    halb so stark weiter bis 0 °C (kalte Hütte ≠ 16 °C). Bei geringem Vertrauen in die Temperatur (Restwärme
+//    unbekannt, Sensorfehler) entsprechend weniger Einfluss.
+// 2a. 4.1 Wärmestau: Was die ruhende Luft nicht abführt, staut sich über die Fahrt langsam auf (~25 min) und baut
+//    sich in Pausen ab (~15 min). Quelle ist die Leistung (Wärme entsteht aus Arbeit), nicht der Puls – der steigt
+//    selbst mit der Wärme und zählt schon im Belastungsspeicher. Kalte Luft führt viel ab: dort staut sich nur
+//    harte Arbeit, im warmen Raum schon Grundlage.
+// 2b. 4.1 Mindestwind: ab 23 °C beim Treten mindestens Stufe I (abschalten erst unter 22 °C). Persönlicher Regler
+//    und Komfort verschieben die Grenze (4 Punkte = 1 °C).
 // 3. Aufwärmen ohne Wind: Dauer nach Raumtemperatur, hohe Belastung verkürzt. Danach entscheidet die Belastung.
 // 4. Stufen mit eigenen Schwellen und Haltezeiten, nie Takten; runter immer nur eine Stufe auf einmal.
 
@@ -33,6 +40,23 @@ export const SMART_DEFAULTS = Object.freeze({
 export const SPIKE_CAP = 0.8;
 /** Grenzen für den persönlichen Regler. */
 export const PERSONAL_BIAS_LIMIT = 20;
+/** 4.1: Raum. Höchster Zuschlag im Warmen; unter COLD_KNEE (°C unter neutral) wirkt jedes Grad halb so stark,
+ * bis COLD_FLOOR °C. Mit den Standardwerten: 16 °C −16, 4 °C −40, 0 °C −48, 26 °C +24 Prozentpunkte. */
+export const ROOM = Object.freeze({warmMax: 24, coldKnee: 4, coldFactor: 0.5, coldFloor: 0});
+/** 4.1: Wärmestau. gain: Prozentpunkte je Anstrengung über dem, was ruhende Luft abführt (eingeschwungen);
+ * stillAir: so viel Anstrengung führt ruhende Luft je °C unter neutral zusätzlich ab (höchstens stillAirMax). */
+export const HEAT = Object.freeze({
+  gain: 30,
+  riseTau: 25 * 60,
+  fallTau: 15 * 60,
+  stillAir: 0.02,
+  stillAirMax: 0.4,
+});
+/** 4.1: Mindestwind ab dieser Raumtemperatur (°C) beim Treten; aus erst WARM_FLOOR_HYST darunter. */
+export const WARM_FLOOR_TEMP = 23;
+export const WARM_FLOOR_HYST = 1;
+/** Mindestwind nur, wenn der Temperatur so weit vertraut wird. */
+const WARM_FLOOR_TRUST = 0.5;
 
 /** Schwellen (Kühlbedarf %) und Haltezeiten (s) je Übergang. Index = Stufe (0 = Aus). */
 export const UP = Object.freeze([null, {at: 30, hold: 30}, {at: 65, hold: 30}, {at: 88, hold: 15}]);
@@ -72,12 +96,12 @@ const clamp = (/** @type {number} */ v, /** @type {number} */ lo, /** @type {num
   Math.min(hi, Math.max(lo, v));
 
 /**
- * Momentane Anstrengung 0…1,2 aus Leistung und Puls (das Stärkere zählt).
+ * Anstrengung je Quelle (0…1,2), null = Quelle fehlt.
  * @param {{power?: number | null, power3m?: number | null, hr?: number | null}} inputs
  * @param {{ftp?: number | null, hrMax?: number | null}} athlete
- * @returns {number | null} null = keine Anstrengungsdaten
+ * @returns {{power: number | null, hr: number | null}}
  */
-export function effort(inputs, {ftp = null, hrMax = null} = {}) {
+export function effortParts(inputs, {ftp = null, hrMax = null} = {}) {
   const rel = (/** @type {number} */ watt) =>
     ftp && ftp > 0 ? (watt / ftp - 0.45) / (1.05 - 0.45) : (watt - 100) / (270 - 100);
   let pe = null;
@@ -97,8 +121,19 @@ export function effort(inputs, {ftp = null, hrMax = null} = {}) {
     he = hrMax && hrMax > 0 ? (inputs.hr / hrMax - 0.62) / (0.92 - 0.62) : (inputs.hr - 115) / (175 - 115);
     he = clamp(he, 0, 1.2);
   }
-  if (pe === null && he === null) return null;
-  return Math.max(pe ?? 0, he ?? 0);
+  return {power: pe, hr: he};
+}
+
+/**
+ * Momentane Anstrengung 0…1,2 aus Leistung und Puls (das Stärkere zählt).
+ * @param {{power?: number | null, power3m?: number | null, hr?: number | null}} inputs
+ * @param {{ftp?: number | null, hrMax?: number | null}} athlete
+ * @returns {number | null} null = keine Anstrengungsdaten
+ */
+export function effort(inputs, athlete = {}) {
+  const {power, hr} = effortParts(inputs, athlete);
+  if (power === null && hr === null) return null;
+  return Math.max(power ?? 0, hr ?? 0);
 }
 
 /**
@@ -110,10 +145,27 @@ export function effort(inputs, {ftp = null, hrMax = null} = {}) {
  */
 export function roomShift(temp, humidity, trust, s = SMART_DEFAULTS) {
   if (typeof temp !== 'number' || !Number.isFinite(temp)) return 0;
-  const t = clamp((temp - s.neutralTemp) * s.perDegree, -16, 24);
+  const knee = s.neutralTemp - ROOM.coldKnee;
+  const t =
+    temp >= knee
+      ? Math.min(ROOM.warmMax, (temp - s.neutralTemp) * s.perDegree)
+      : -ROOM.coldKnee * s.perDegree -
+        (knee - Math.max(temp, ROOM.coldFloor)) * s.perDegree * ROOM.coldFactor;
   const h =
     typeof humidity === 'number' && humidity > 60 && temp > 18 ? Math.min(6, (humidity - 60) * 0.3) : 0;
   return (t + h) * clamp(trust, 0, 1);
+}
+
+/**
+ * 4.1: So viel Anstrengung (0…1) führt ruhende Luft im Raum ab, ohne dass sich Wärme staut – kalt viel, ab
+ * neutral nichts. Bei geringem Vertrauen in die Temperatur entsprechend weniger (sicher: eher mehr Wind).
+ * @param {number | null | undefined} temp
+ * @param {number} trust 0…1
+ * @param {SmartSettings} s
+ */
+export function stillAirCapacity(temp, trust, s = SMART_DEFAULTS) {
+  if (typeof temp !== 'number' || !Number.isFinite(temp)) return 0;
+  return clamp((s.neutralTemp - temp) * HEAT.stillAir, 0, HEAT.stillAirMax) * clamp(trust, 0, 1);
 }
 
 /**
@@ -129,6 +181,9 @@ export function roomShift(temp, humidity, trust, s = SMART_DEFAULTS) {
  * @property {number} level gewünschter Zustand: 0 = Aus, 1…3 = Stufe
  * @property {number} demand Kühlbedarf 0…100 %
  * @property {number} load Belastungsspeicher 0…100 %
+ * @property {number} room Raumeinfluss in Prozentpunkten (4.1)
+ * @property {number} heat Wärmestau in Prozentpunkten (4.1)
+ * @property {boolean} warmFloor Mindestwind im warmen Raum greift (4.1)
  * @property {'Aufwärmen ohne Wind' | 'Kühlen' | 'Datenlücke' | 'Bereit'} phase
  * @property {number} warmupLeftSeconds
  * @property {{level: number, inSeconds: number} | null} next anstehender Wechsel
@@ -142,7 +197,9 @@ export function roomShift(temp, humidity, trust, s = SMART_DEFAULTS) {
 export function createSmartAuto({ftp = null, hrMax = null, settings = {}} = {}) {
   const s = {...SMART_DEFAULTS, ...settings};
   let level = 0,
-    load = 0;
+    load = 0,
+    heat = 0,
+    warmFloor = false;
   /** @type {number | null} */
   let lastT = null,
     riding = null,
@@ -157,6 +214,9 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}} = {}) 
     level: 0,
     demand: 0,
     load: 0,
+    room: 0,
+    heat: 0,
+    warmFloor: false,
     phase: 'Bereit',
     warmupLeftSeconds: 0,
     next: null,
@@ -181,6 +241,8 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}} = {}) 
     reset(startLevel = 0) {
       level = startLevel;
       load = 0;
+      heat = 0;
+      warmFloor = false;
       lastT = riding = lastRideT = null;
       warmDone = 0;
       candidate = null;
@@ -210,7 +272,8 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}} = {}) 
     step(t, inputs) {
       const dt = lastT === null ? 1 : clamp((t - lastT) / 1000, 0, 10);
       lastT = t;
-      const e = effort(inputs, {ftp, hrMax});
+      const parts = effortParts(inputs, {ftp, hrMax});
+      const e = parts.power === null && parts.hr === null ? null : Math.max(parts.power ?? 0, parts.hr ?? 0);
       if (e === null) {
         // Datenverlust: nichts lernen, Stufe halten.
         candidate = null;
@@ -230,6 +293,7 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}} = {}) 
         // (Trainer aus): frisch aufwärmen, Belastung über die Pause abklingen lassen.
         if (lastRideT !== null && t - lastRideT > 300_000) {
           load *= Math.exp(-(t - lastRideT) / 1000 / s.fallTau);
+          heat *= Math.exp(-(t - lastRideT) / 1000 / HEAT.fallTau);
           riding = null;
           warmDone = 0;
           level = 0;
@@ -246,14 +310,29 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}} = {}) 
         candidate = null;
         floorUntil = null;
       }
-      const rideMin = riding === null ? 0 : (t - riding) / 60_000;
-      // Belastungsspeicher: schnell rauf, langsam runter; lange Fahrten tragen etwas mehr Wärme.
-      const target = 100 * e + (e > 0.3 ? Math.min(8, rideMin * 0.15) : 0);
+      // Belastungsspeicher: schnell rauf, langsam runter.
+      const target = 100 * e;
       const tau = target > load ? s.riseTau : s.fallTau;
       load += (target - load) * (1 - Math.exp(-dt / tau));
       load = clamp(load, 0, 110);
-      const room = roomShift(inputs.temp, inputs.humidity, inputs.trust ?? 1, s);
-      const demand = clamp(load + room + (inputs.bias ?? 0) + s.personalBias, 0, 100);
+      const trust = clamp(inputs.trust ?? 1, 0, 1);
+      // Wärmestau: Arbeit (Leistung, sonst Puls) über dem, was die ruhende Luft im Raum abführt.
+      const heatIn = parts.power ?? parts.hr ?? 0;
+      const heatTarget = HEAT.gain * Math.max(0, heatIn - stillAirCapacity(inputs.temp, trust, s));
+      heat += (heatTarget - heat) * (1 - Math.exp(-dt / (heatTarget > heat ? HEAT.riseTau : HEAT.fallTau)));
+      const room = roomShift(inputs.temp, inputs.humidity, trust, s);
+      const comfort = (inputs.bias ?? 0) + s.personalBias;
+      const raw = clamp(load + room + heat + comfort, 0, 100);
+      // Mindestwind im warmen Raum (mit Abstand beim Abschalten); Regler und Komfort verschieben die Grenze.
+      const felt =
+        typeof inputs.temp === 'number' && Number.isFinite(inputs.temp) && trust >= WARM_FLOOR_TRUST
+          ? inputs.temp + comfort / s.perDegree
+          : null;
+      if (felt === null) warmFloor = false;
+      else if (felt >= WARM_FLOOR_TEMP) warmFloor = true;
+      else if (felt < WARM_FLOOR_TEMP - WARM_FLOOR_HYST) warmFloor = false;
+      const floorNow = warmFloor && pedaling && riding !== null;
+      const demand = floorNow ? Math.max(raw, /** @type {{at: number}} */ (UP[1]).at) : raw;
       // Aufwärmen ohne Wind: hohe Belastung lässt die Zeit schneller laufen (bis 3×).
       const need =
         warmupMinutes(inputs.trust !== undefined && inputs.trust < 0.2 ? null : inputs.temp) *
@@ -304,11 +383,16 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}} = {}) 
       else if (next) reason = `Kühlbedarf ${pct} % → ${name(next.level)} in ${next.inSeconds} s`;
       else if (floorUntil !== null && demand < /** @type {{at: number}} */ (UP[1]).at)
         reason = `Kühlung angefordert – mindestens I noch ${Math.ceil((floorUntil - t) / 60_000)} min · Kühlbedarf ${pct} %`;
+      else if (floorNow && raw < /** @type {{at: number}} */ (UP[1]).at)
+        reason = `Warmer Raum (${/** @type {number} */ (inputs.temp).toFixed(1).replace('.', ',')} °C): beim Treten mindestens I`;
       else reason = `Kühlbedarf ${pct} % → ${name(level)}`;
       state = {
         level,
         demand: Math.round(demand * 10) / 10,
         load: Math.round(load * 10) / 10,
+        room: Math.round(room * 10) / 10,
+        heat: Math.round(heat * 10) / 10,
+        warmFloor: floorNow,
         phase: warming ? 'Aufwärmen ohne Wind' : riding === null && level === 0 ? 'Bereit' : 'Kühlen',
         warmupLeftSeconds: warming ? warmupLeftSeconds : 0,
         next,

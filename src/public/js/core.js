@@ -692,6 +692,12 @@ export function smartPanelView(c) {
       : ['Klassisch sendet', (c.mode === 'Simulation' ? c.simLevel : c.sentLevel) ?? '—'],
     ['Lüfter', fanText],
   ];
+  // 4.1: woraus der Kühlbedarf besteht – Raum (kalt −, warm +), Wärmestau langer Fahrten, Mindestwind.
+  const pp = (/** @type {number} */ v) => `${v > 0 ? '+' : ''}${v} %`;
+  if (typeof s.room === 'number' && Math.round(s.room) !== 0) facts.push(['Raum', pp(Math.round(s.room))]);
+  if (typeof s.heat === 'number' && Math.round(s.heat) >= 1)
+    facts.push(['Wärmestau', pp(Math.round(s.heat))]);
+  if (s.warmFloor) facts.push(['Mindestwind', 'warmer Raum: mindestens I']);
   if (s.warmupLeftSeconds > 0) facts.push(['Aufwärmen', `noch ${Math.ceil(s.warmupLeftSeconds / 60)} min`]);
   if (s.next) facts.push(['Nächster Wechsel', `${s.next.level} in ${s.next.inSeconds} s`]);
   if (s.comfort)

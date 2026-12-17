@@ -2,7 +2,27 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
-## [Unveröffentlicht]
+## [4.1.0] – 2026-12-17
+
+Smart Auto für kalte Hütten, Heizung und lange Fahrten; Firmware 3.1 erkennt Geräte besser.
+
+### Smart Auto
+
+- **Kälte zählt bis 0 °C:** Unter 16 °C wirkt jedes Grad halb so stark weiter (4 °C: −40 statt −16 Prozentpunkte
+  Kühlbedarf). In der kalten Hütte bleibt Grundlage ohne Wind; an der Schwelle kommt erst Stufe I, Stufe II erst
+  nach gut einer halben Stunde (vorher nach 7 min). Heizt die Hütte auf, kommt der Wind stufenlos mit der Wärme.
+- **Wärmestau:** Was die ruhende Luft im Raum nicht abführt, staut sich über die Fahrt langsam auf (~25 min) und
+  baut sich in Pausen wieder ab (~15 min) – aus der Leistung, nicht dem Puls (der zählt schon in der Belastung).
+  Kalte Luft führt viel ab: dort staut sich nur harte Arbeit, im warmen Raum schon Grundlage. Bei 24 °C und 70 %
+  FTP kommt Stufe II nach ~25 statt ~53 min. Ersetzt den kleinen Zuschlag für lange Fahrten.
+- **Mindestwind ab 23 °C:** Beim Treten mindestens Stufe I, auch ganz locker (vorher bei 24 °C unter ~54 % FTP nie
+  Wind); aus erst unter 22 °C. Persönlicher Regler und „zu kalt/zu warm“ verschieben die Grenze (4 Punkte = 1 °C),
+  bei unsicherer Temperatur gilt er nicht.
+- **Anzeige:** _Kühlung_ zeigt, woraus der Kühlbedarf besteht – Raum, Wärmestau, Mindestwind.
+
+### Doku
+
+- HTTPS per `tailscale serve`: Ziel ist die LAN-Adresse, `COOKIE_SECURE` nur ohne Zugang per http im Heimnetz.
 
 ### Firmware 3.1 (beide ESP32)
 

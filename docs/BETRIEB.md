@@ -165,6 +165,17 @@ Smart Auto ist die adaptive Lüfterregel für „Aus + drei Stufen“. „Klassi
    beider Algorithmen (Wechsel, Zeit je Stufe, Reaktion auf Intervalle).
 5. **Zurück:** _Klassisch_ wählen – wirkt sofort, auch während die Automatik läuft, und bleibt über Neustarts.
    Ein Wechsel des Algorithmus oder des Reglers mitten in der Fahrt behält Stufe und Aufwärmen.
+6. **So rechnet Smart Auto (4.1):** Kühlbedarf = Belastung (Leistung zur FTP, Puls zur HFmax – das Stärkere) +
+   Raum + Wärmestau + persönlicher Regler/Komfort. Stufe I ab 30 %, II ab 65 %, III ab 88 %, mit Haltezeiten.
+   - **Raum:** 20 °C neutral, je Grad 4 Punkte (bis +24 bei 26 °C), unter 16 °C je Grad 2 Punkte bis 0 °C
+     (−48). Feuchte über 60 % gibt im Warmen bis zu 6 Punkte mehr.
+   - **Aufwärmen ohne Wind:** je nach Raum 15 min (bis 10 °C) bis sofort (ab 22 °C); harte Arbeit und ein
+     aufheizender Raum verkürzen es.
+   - **Wärmestau:** baut sich über die Fahrt auf (~25 min) und in Pausen ab (~15 min), aus der Leistung über dem,
+     was die ruhende Luft im Raum abführt – in der kalten Hütte nur bei harter Arbeit.
+   - **Mindestwind:** ab 23 °C beim Treten mindestens Stufe I (aus unter 22 °C); der Regler verschiebt die Grenze.
+   - _Fahren → Kühlung_ zeigt die Anteile (Belastung, Raum, Wärmestau). Passt es dir nicht, „zu warm“/„zu kalt“
+     drücken: nach drei Fahrten mit derselben Tendenz schlägt SMART RAD eine Anpassung des Reglers vor.
 
 ## Temperatur kalibrieren (Firmware 3.0)
 
