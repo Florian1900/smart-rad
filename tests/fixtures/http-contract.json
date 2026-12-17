@@ -373,7 +373,7 @@
     }
   },
   {
-    "request": "GET /js/overview.js",
+    "request": "GET /js/store.js",
     "status": 200,
     "type": "text/javascript; charset=utf-8",
     "location": null,
@@ -387,7 +387,7 @@
     }
   },
   {
-    "request": "GET /js/ride.js",
+    "request": "GET /js/nav.js",
     "status": 200,
     "type": "text/javascript; charset=utf-8",
     "location": null,
@@ -401,7 +401,7 @@
     }
   },
   {
-    "request": "GET /js/hud.js",
+    "request": "GET /js/session.js",
     "status": 200,
     "type": "text/javascript; charset=utf-8",
     "location": null,
@@ -415,7 +415,7 @@
     }
   },
   {
-    "request": "GET /js/training.js",
+    "request": "GET /js/views/ride.js",
     "status": 200,
     "type": "text/javascript; charset=utf-8",
     "location": null,
@@ -429,7 +429,7 @@
     }
   },
   {
-    "request": "GET /js/cooling.js",
+    "request": "GET /js/views/history.js",
     "status": 200,
     "type": "text/javascript; charset=utf-8",
     "location": null,
@@ -443,7 +443,7 @@
     }
   },
   {
-    "request": "GET /js/system.js",
+    "request": "GET /js/views/settings.js",
     "status": 200,
     "type": "text/javascript; charset=utf-8",
     "location": null,

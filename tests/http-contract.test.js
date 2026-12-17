@@ -155,7 +155,7 @@ test('HTTP-Vertrag: alle Routen antworten wie in der Referenz', async () => {
 
     for (const path of ['/', '/login', '/app.js', '/style.css', '/js/core.js', '/js/charts.js', '/js/ui.js'])
       await get(path);
-    for (const name of ['overview', 'ride', 'hud', 'training', 'cooling', 'system'])
+    for (const name of ['store', 'nav', 'session', 'views/ride', 'views/history', 'views/settings'])
       await get(`/js/${name}.js`);
     await get('/fonts/barlow-semi-condensed-700.woff2');
     for (const name of ['zones', 'efforts', 'settings']) await get(`/shared/${name}.js`);

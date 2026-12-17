@@ -616,11 +616,6 @@
     text-transform: uppercase;
     color: var(--text-3);
   }
-  .panel {
-    background: var(--surface);
-    border-radius: var(--r-lg);
-    padding: var(--s4);
-  }
   .list {
     background: var(--surface);
     border-radius: var(--r-lg);

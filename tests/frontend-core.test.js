@@ -238,23 +238,6 @@ test('zone timeline and lap comparison skip gaps and missing data', () => {
   );
 });
 
-test('Kühlung zeigt den zuletzt gesendeten Befehl und einen späteren Fehlversuch getrennt', async () => {
-  const {lastCommandText} = await import('../src/public/js/cooling.js');
-  assert.equal(lastCommandText({lastCommandTime: null, lastAttempt: null}), 'Noch nichts gesendet');
-  const at = '2026-11-03T18:00:05Z';
-  const ok = lastCommandText({
-    lastCommandTime: at,
-    lastAttempt: {label: 'Stufe I', at, ok: true, error: null},
-  });
-  assert.match(ok, /von der Funkstation gesendet/);
-  assert.doesNotMatch(ok, /fehlgeschlagen/);
-  const failed = lastCommandText({
-    lastCommandTime: at,
-    lastAttempt: {label: 'Stufe III', at: '2026-11-03T18:01:00Z', ok: false, error: 'Keine Antwort'},
-  });
-  assert.match(failed, /Letzter Versuch Stufe III um .* fehlgeschlagen: Keine Antwort/);
-});
-
 test('3.1: climateView zeigt Werte, Zustände mit Ton und kommt ohne Firmware 3.0 aus', async () => {
   const {climateView} = await import('../src/public/js/core.js');
   const m = (value, status = 'valid') => ({value, status});
