@@ -7,7 +7,8 @@ Jeden Punkt abhaken; bei einem Fehler das Log des ESP32 (`esphome logs sensorsta
 ## Vorher
 
 - [ ] `esphome config sensorstation.yaml` und `esphome config funkstation.yaml` melden „Configuration is valid“.
-- [ ] `secrets.yaml` enthält `web_password` und `ota_password` (Vorlage: `secrets.example.yaml`).
+- [ ] `secrets.yaml` enthält `web_password` und `api_encryption_key` (Vorlage: `secrets.example.yaml`; ein
+      `ota_password` gibt es nicht mehr, Updates über WLAN sind mit dem API-Schlüssel verschlüsselt).
 - [ ] Alte Firmware gesichert (ESPHome-Dashboard → Download) – für den Notfall.
 
 ## Funkstation

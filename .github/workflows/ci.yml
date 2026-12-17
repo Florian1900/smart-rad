@@ -1,4 +1,5 @@
-# Prüft jeden Push und Pull Request: Formatierung, Lint, Typen, Tests, Docker-Build und Browser-Test.
+# Prüft jeden Push und Pull Request: Formatierung, Lint, ShellCheck, Typen, Tests, Firmware-Tests (C++),
+# Docker-Build und Browser-Test – also alles aus ./dev.sh all plus Docker-Build und Browser-Test.
 name: CI
 
 on:
@@ -33,6 +34,19 @@ jobs:
         run: node --test tests/*.test.js
         env:
           LOG_LEVEL: silent
+
+  firmware:
+    name: Firmware-Tests (C++)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # Dasselbe wie ./dev.sh firmware, nur mit dem g++ des Runners statt aus dem ESPHome-Image.
+      - name: Eigenwärme-Korrektur (esphome/tests)
+        working-directory: esphome
+        run: |
+          g++ --version
+          g++ -std=c++17 -Wall -Wextra -Werror -O1 -o "$RUNNER_TEMP/temp_test" tests/temp_test.cpp
+          "$RUNNER_TEMP/temp_test"
 
   docker:
     name: Docker-Image bauen

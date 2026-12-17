@@ -1,8 +1,11 @@
-# SMART RAD 2.1 – liest Sensorstation und Funkstation direkt (ESPHome-Webserver), ohne Home Assistant.
+# SMART RAD – liest Sensorstation und Funkstation direkt (ESPHome-Webserver), ohne Home Assistant.
 # Einstellungen in .env (legt install.sh an), Details in data/config.json (siehe config.example.json):
 #   SMART_RAD_BIND=192.168.1.10   LAN-Adresse des Servers, an die SMART RAD bindet (Standard 127.0.0.1)
 #   SMART_RAD_PORT=3000           Port im LAN
 #   SENSOR_URL= / FAN_URL=        nur, wenn mDNS im Netz nicht geht (sonst leer: Suche per Name)
+#   ALLOWED_HOSTS=rad.fritz.box   weitere Host-Namen für den Aufruf (IP, localhost, Rechnername gehen immer)
+#   TRUST_PROXY=1                 nur hinter einem Reverse-Proxy (X-Forwarded-For für die PIN-Sperre)
+# Projektname bewusst unverändert: Image smart-rad-v12-backend und die Rollback-Tags von update.sh hängen daran.
 name: smart-rad-v12
 services:
   backend:
@@ -27,6 +30,8 @@ services:
       CONFIG_FILE: /app/data/config.json
       COOKIE_SECURE: '${COOKIE_SECURE:-0}'
       PUBLIC_ORIGIN: '${PUBLIC_ORIGIN:-}'
+      ALLOWED_HOSTS: '${ALLOWED_HOSTS:-}'
+      TRUST_PROXY: '${TRUST_PROXY:-0}'
       LOG_FORMAT: '${LOG_FORMAT:-json}'
       TZ: '${TZ:-Europe/Berlin}'
     secrets:
@@ -41,6 +46,16 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    # Grenzen mit viel Luft (Node + SQLite brauchen im Betrieb unter 256 MB), damit ein Fehler nicht den
+    # ganzen Server (Pi/Kleinrechner) mitreißt.
+    mem_limit: 512m
+    pids_limit: 256
+    # Logs rotieren, statt die Platte zu füllen (docker compose logs funktioniert weiter).
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: '5'
     healthcheck:
       test: ['CMD', 'node', 'src/healthcheck.js']
       interval: 20s

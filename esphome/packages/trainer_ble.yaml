@@ -228,7 +228,8 @@ sensor:
       if (!std::isnan(power)) id(kickr_power).publish_state(power < 0 ? 0 : power);
       return power;
 
-  # Werte höchstens 1x pro Sekunde (SMART RAD rechnet mit 1-Hz-Werten).
+  # Werte höchstens 1x pro Sekunde (SMART RAD rechnet mit 1-Hz-Werten). NaN (Trainer getrennt/still) geht sofort
+  # durch – ein einfaches throttle verwürfe es, und der letzte Wert bliebe stehen.
   - platform: template
     id: kickr_power
     name: "KICKR BLE Leistung"
@@ -238,7 +239,10 @@ sensor:
     accuracy_decimals: 0
     update_interval: never
     filters:
-      - throttle: 1s
+      - throttle_with_priority:
+          timeout: 1s
+          value:
+            - nan
   - platform: template
     id: kickr_cadence
     name: "KICKR BLE Kadenz"
@@ -248,7 +252,10 @@ sensor:
     accuracy_decimals: 0
     update_interval: never
     filters:
-      - throttle: 1s
+      - throttle_with_priority:
+          timeout: 1s
+          value:
+            - nan
   - platform: template
     id: kickr_speed
     name: "KICKR BLE Geschwindigkeit"
@@ -258,7 +265,10 @@ sensor:
     accuracy_decimals: 1
     update_interval: never
     filters:
-      - throttle: 1s
+      - throttle_with_priority:
+          timeout: 1s
+          value:
+            - nan
 
   # Lebenszeichen: zählt empfangene Pakete. Ändert sich nur, solange Daten fließen.
   - platform: template

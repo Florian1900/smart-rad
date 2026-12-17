@@ -203,7 +203,11 @@ sensor:
     accuracy_decimals: 0
     update_interval: never
     filters:
-      - throttle: 1s
+      # NaN (Pulsgurt weg) sofort durchlassen – ein einfaches throttle verwürfe es, der alte Puls bliebe stehen.
+      - throttle_with_priority:
+          timeout: 1s
+          value:
+            - nan
 
 binary_sensor:
   - platform: template

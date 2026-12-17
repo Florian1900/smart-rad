@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join, dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createServer} from 'node:net';
+import {once} from 'node:events';
 import {FakeEsphome} from '../../scripts/fake-esphome.mjs';
 import {hashPin} from '../../src/auth.js';
 import {FAN_BUTTONS} from '../../src/devices.js';
@@ -161,9 +162,14 @@ export async function startRig({
     status: () => rig.get('/api/status'),
     async stop() {
       clearInterval(timer);
-      rig.proc?.kill('SIGKILL');
-      await Promise.allSettled([sensor.close(), fan.close()]);
-      rmSync(dir, {recursive: true, force: true});
+      // Erst auf das Prozessende warten, dann löschen: Solange server.js lebt, hält er die SQLite-Datei
+      // offen (Windows: EPERM beim Löschen, Linux: neue Dateien im halb gelöschten Ordner).
+      const proc = rig.proc;
+      const running = proc && proc.exitCode === null && proc.signalCode === null;
+      const exited = running ? once(proc, 'exit') : Promise.resolve();
+      proc?.kill('SIGKILL');
+      await Promise.allSettled([exited, sensor.close(), fan.close()]);
+      rmSync(dir, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
     },
   };
   return rig;

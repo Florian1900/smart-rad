@@ -21,12 +21,15 @@ Danke für dein Interesse! SMART RAD ist ein kleines Projekt mit klaren Regeln �
 ./dev.sh test     # alle Tests (Node-Testrunner)
 ./dev.sh lint     # Prettier, ESLint, ShellCheck
 ./dev.sh check    # Typprüfung: tsc --checkJs mit JSDoc, Server mit strictNullChecks
+./dev.sh firmware # C++-Tests der ESP-Firmware (esphome/tests, g++ aus dem ESPHome-Image)
+./dev.sh all      # lint + check + test + firmware
 ./dev.sh smoke    # Browser-Test (Playwright) gegen den Simulator
 ./dev.sh mock     # Simulator zum Ausprobieren: http://127.0.0.1:3100, PIN 135790
 ```
 
-Vor einem Pull Request muss `./dev.sh all` grün sein; die GitHub Actions prüfen dasselbe plus Docker-Build und
-Browser-Test.
+Vor einem Pull Request muss `./dev.sh all` grün sein. Die GitHub Actions prüfen dasselbe (Prettier, ESLint,
+ShellCheck, Typprüfung, Node-Tests, Firmware-Tests mit dem g++ des Ubuntu-Runners) und zusätzlich, ob das
+Docker-Image baut und seine Module lädt, sowie den Browser-Test (Playwright).
 
 - Reine Formatierung immer als eigener Commit.
 - Änderungen an der API: der Vertragstest `tests/http-contract.test.js` vergleicht alle Routen mit einer

@@ -48,28 +48,71 @@ secret_twice() { # secret_twice "Bezeichnung" → Wert (nicht sichtbar eingegebe
   done
 }
 
+env_value() { # env_value NAME Standard → Wert aus .env (ohne die Datei auszuführen; fehlt er: Standard)
+  local v
+  v=$(sed -n "s/^$1=//p" .env 2>/dev/null | tail -n 1 || true)
+  v=${v%\"}; v=${v#\"}; v=${v%\'}; v=${v#\'}
+  printf '%s' "${v:-$2}"
+}
+
 command -v docker >/dev/null || { echo "Docker fehlt. Anleitung: docs/NACHBAU.md, Abschnitt Server." >&2; exit 1; }
 docker compose version >/dev/null 2>&1 || { echo "Docker Compose v2 fehlt (Befehl: docker compose)." >&2; exit 1; }
+
+# SMART RAD läuft im Container nie als root. Bei sudo ./install.sh bekommt der aufrufende Benutzer (SUDO_UID)
+# .env, secrets/ und data/, ohne sudo-Benutzer UID 1000.
+OWNER_UID=$(id -u)
+OWNER_GID=$(id -g)
+if [ "$OWNER_UID" = 0 ]; then
+  OWNER_UID=${SUDO_UID:-0}
+  OWNER_GID=${SUDO_GID:-0}
+  if [ "$OWNER_UID" = 0 ]; then
+    OWNER_UID=1000
+    OWNER_GID=1000
+  fi
+  echo "Läuft als root: SMART RAD läuft trotzdem unter UID $OWNER_UID, die Dateien gehören diesem Benutzer."
+fi
+owner_from_env() { # bestehende .env bestimmt, unter welcher UID der Container läuft
+  OWNER_UID=$(env_value SMART_RAD_UID 1000)
+  OWNER_GID=$(env_value SMART_RAD_GID 1000)
+  if [ "$OWNER_UID" = 0 ]; then
+    echo ".env enthält SMART_RAD_UID=0 – der Container liefe als root. Abhilfe: Ordner übergeben" \
+      "(sudo chown -R \"\$(id -u):\$(id -g)\" data secrets) und ./install.sh ohne sudo erneut ausführen," \
+      ".env dabei neu schreiben lassen." >&2
+    exit 1
+  fi
+}
+hand_over() { # hand_over Pfad… – als root angelegte Dateien dem Benutzer übergeben, unter dem SMART RAD läuft
+  [ "$(id -u)" = 0 ] || return 0
+  chown "$OWNER_UID:$OWNER_GID" "$@"
+}
 
 mkdir -p secrets data
 chmod 700 secrets
 
 set_pin() {
   say "PIN für die Oberfläche (6–12 Ziffern, 8 oder mehr empfohlen)"
-  local pin hash
+  local pin hash rc
   while true; do
     pin=$(secret_twice "Neue PIN")
-    if hash=$(printf '%s\n' "$pin" | docker run --rm -i -v "$PWD:/app:ro" -w /app "$IMAGE" node scripts/hash-pin.mjs); then
-      break
+    rc=0
+    hash=$(printf '%s\n' "$pin" | docker run --rm -i -v "$PWD:/app:ro" -w /app "$IMAGE" node scripts/hash-pin.mjs) ||
+      rc=$?
+    [ "$rc" = 0 ] && break
+    # Exit-Code 2: PIN ungültig (Meldung steht schon da) → neu fragen. Alles andere: Docker/Node selbst gescheitert.
+    if [ "$rc" != 2 ]; then
+      echo "PIN konnte nicht verarbeitet werden (docker run, Exit-Code $rc). Läuft Docker, ist $IMAGE ladbar?" >&2
+      exit 1
     fi
   done
   umask 077
   printf '%s\n' "$hash" > secrets/pin_hash.tmp
   mv secrets/pin_hash.tmp secrets/pin_hash
+  hand_over secrets secrets/pin_hash
   echo "PIN gespeichert (nur als scrypt-Hash in secrets/pin_hash)."
 }
 
 if [ "$ONLY_PIN" = 1 ]; then
+  [ ! -f .env ] || owner_from_env
   set_pin
   if docker compose ps -q backend 2>/dev/null | grep -q .; then
     echo "Neue PIN gilt nach einem Neustart: docker compose restart backend (laufendes Training bleibt erhalten)."
@@ -83,6 +126,7 @@ echo "Fragen mit Vorschlag in [Klammern]: Eingabetaste übernimmt den Vorschlag.
 # --- Netzwerk -------------------------------------------------------------------------------------
 if [ -f .env ] && ! yes_no ".env gibt es schon. Neu schreiben?"; then
   echo ".env bleibt unverändert."
+  owner_from_env
 else
   guess=$(hostname -I 2>/dev/null | awk '{print $1}')
   bind=$(ask "LAN-Adresse dieses Servers (Fire TV, Handy und Browser erreichen SMART RAD darüber)" "${guess:-127.0.0.1}")
@@ -99,8 +143,8 @@ else
 # SMART RAD – lokale Einstellungen (nicht ins Git, siehe .gitignore). Details: config.example.json
 SMART_RAD_BIND=$bind
 SMART_RAD_PORT=$port
-SMART_RAD_UID=$(id -u)
-SMART_RAD_GID=$(id -g)
+SMART_RAD_UID=$OWNER_UID
+SMART_RAD_GID=$OWNER_GID
 SENSOR_URL=$sensor_url
 FAN_URL=$fan_url
 TZ=${TZ:-Europe/Berlin}
@@ -142,6 +186,12 @@ EOF
   echo "data/config.json angelegt (Gerätenamen dort anpassen)."
 fi
 
+# Was der Container lesen oder schreiben muss, gehört dem Benutzer, unter dem er läuft (nur bei sudo nötig).
+hand_over secrets data
+for f in .env secrets/esp_password secrets/pin_hash data/config.json; do
+  [ ! -e "$f" ] || hand_over "$f"
+done
+
 # --- Prüfen und starten --------------------------------------------------------------------------
 say "Konfiguration prüfen …"
 docker run --rm -u "$(id -u):$(id -g)" --env-file .env -e CONFIG_FILE=/app/data/config.json -v "$PWD:/app:ro" -w /app "$IMAGE" \
@@ -158,10 +208,9 @@ for _ in $(seq 1 30); do
   [ "$state" = healthy ] && break
   sleep 2
 done
-# shellcheck disable=SC1091
-. ./.env
+# .env nur lesen, nicht ausführen: ältere Dateien haben nicht alle Einträge (set -u bräche sonst ab).
 if [ "${state:-}" = healthy ]; then
-  say "SMART RAD läuft: http://${SMART_RAD_BIND}:${SMART_RAD_PORT:-3000}"
+  say "SMART RAD läuft: http://$(env_value SMART_RAD_BIND 127.0.0.1):$(env_value SMART_RAD_PORT 3000)"
 else
   echo "SMART RAD meldet sich noch nicht gesund. Log: docker compose logs --tail=50 backend" >&2
   exit 1

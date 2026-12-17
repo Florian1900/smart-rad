@@ -1,9 +1,15 @@
-tests
-scripts
+# Build-Kontext klein halten und nie Trainingsdaten, Passwörter oder Firmware-Geheimnisse an Docker schicken.
+# Das Image braucht nur package.json und src/ (siehe Dockerfile).
+data
 secrets
+.env
+esphome
+tests
+tests/browser/screenshots
+scripts
 README.md
 .git
 .gitignore
+.update-previous
 *.zip
 node_modules
-.env

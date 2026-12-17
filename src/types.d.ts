@@ -52,11 +52,6 @@ export interface EsphomeStateEvent {
   [key: string]: unknown;
 }
 
-export interface EntitySpec {
-  domain: 'sensor' | 'binary_sensor' | 'text_sensor' | 'text';
-  name: string;
-}
-
 export interface ControlView {
   mode: 'Manuell' | 'Automatik' | 'Simulation';
   autoArmed: boolean;
@@ -97,19 +92,6 @@ export interface ControlView {
     warmupLeftSeconds: number;
     activeSeconds: number;
   } | null;
-}
-
-export interface Snapshot {
-  version: string;
-  timestamp: string;
-  links: {sensor: LinkStatus; fan: LinkStatus};
-  devices: Record<string, any>;
-  measurements: Record<string, Measurement>;
-  hardware: Record<'trainer' | 'heartRate' | 'room' | 'fan', {present: boolean; name: string}>;
-  readiness: Readiness;
-  /** Was gerade nicht stimmt, mit Ursache und Abhilfe (wichtigstes zuerst). */
-  diagnosis: import('./diagnosis.js').Problem[];
-  control: ControlView | null;
 }
 
 /** Zeile der Tabelle workouts. */

@@ -72,7 +72,8 @@ docker run --rm -v "$PWD:/config" ghcr.io/esphome/esphome:2026.10.0 config senso
 - `wifi_ssid`, `wifi_password`: dein WLAN (2,4 GHz – ESP32 können kein 5 GHz),
 - `web_password`: ein langes, zufälliges Passwort für den Webserver beider ESP32. Dasselbe Passwort gibst du
   später bei `./install.sh` ein,
-- `ota_password`: Passwort für Updates über WLAN.
+- `api_encryption_key`: ein Schlüssel für die ESPHome-API **und** die verschlüsselten Updates über WLAN (OTA)
+  aller ESP32-Firmwares, erzeugen mit `openssl rand -base64 32`. Ein `ota_password` gibt es nicht mehr.
 
 `secrets.yaml` nie veröffentlichen. Sie steht in `.gitignore`, ebenso der Build-Ordner `.esphome/`, in dem die
 Passwörter beim Kompilieren ebenfalls landen.
@@ -120,6 +121,10 @@ docker run --rm -it --device=/dev/ttyUSB0 -v "$PWD:/config" ghcr.io/esphome/esph
 - Danach sind die ESP32 im WLAN als `smart-rad-sensor.local` und `smart-rad-fan.local` erreichbar.
   Test im Browser: `http://smart-rad-fan.local` (Benutzer `smart-rad`, Passwort `web_password`) – dort kannst
   du die Lüfter-Tasten schon ausprobieren.
+- **Updates über WLAN** sind verschlüsselt (`ota: encryption:` mit `api_encryption_key`, ab ESPHome 2026.9).
+  Läuft auf einem ESP32 noch eine ältere Firmware mit `ota: password:`, geht der Umstieg in zwei Updates: erst
+  mit dem alten `password:` (und dem `api_encryption_key`) auf ESPHome 2026.10 flashen, dann mit `encryption:`
+  ([ESPHome: OTA-Verschlüsselung](https://esphome.io/components/ota/esphome/)) – oder einmal per USB flashen.
 
 ## 6. Bluetooth-Geräte
 

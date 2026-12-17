@@ -62,6 +62,43 @@ test('nächtliche Sicherung: ab 03:30 einmal pro Tag, lesbare Kopie, 14 Tage auf
   }
 });
 
+test('Sicherungen von update.sh: nur die neuesten bleiben, fremde Dateien nie', () => {
+  const dir = tmp();
+  try {
+    const now = local(2026, 11, 5, 4, 0);
+    const w = new WorkoutStore(join(dir, 'workouts.sqlite'), {clock: () => now});
+    const backups = join(dir, 'backups');
+    mkdirSync(backups, {recursive: true});
+    const updates = [
+      'vor-update-2026-09-30-235959.sqlite',
+      'vor-update-2026-10-01-080000.sqlite',
+      'vor-update-2026-10-01-200000.sqlite',
+      'vor-update-2026-10-15-120000.sqlite',
+      'vor-update-2026-11-02-070000.sqlite',
+      'vor-update-2026-11-04-213000.sqlite',
+    ];
+    for (const name of updates) writeFileSync(join(backups, name), 'x');
+    // Ähnliche Namen, die nicht von update.sh stammen, bleiben.
+    writeFileSync(join(backups, 'vor-update-notiz.sqlite'), 'bleibt');
+    writeFileSync(join(backups, 'vor-update-2026-01-01-000000.sqlite.bak'), 'bleibt');
+    const job = new BackupJob({workouts: w, dir: backups, clock: () => now, keepUpdates: 3});
+    assert.match(String(job.check()), /workouts-2026-11-05\.sqlite$/);
+    assert.deepEqual(readdirSync(backups).sort(), [
+      'vor-update-2026-01-01-000000.sqlite.bak',
+      'vor-update-2026-10-15-120000.sqlite',
+      'vor-update-2026-11-02-070000.sqlite',
+      'vor-update-2026-11-04-213000.sqlite',
+      'vor-update-notiz.sqlite',
+      'workouts-2026-11-05.sqlite',
+    ]);
+    // Standard: die neuesten 5.
+    assert.equal(new BackupJob({workouts: w, dir: backups}).keepUpdates, 5);
+    w.close();
+  } finally {
+    rmSync(dir, {recursive: true, force: true});
+  }
+});
+
 test('Sicherung wartet, solange eine Aufzeichnung läuft, und holt sie danach nach', () => {
   const dir = tmp();
   try {

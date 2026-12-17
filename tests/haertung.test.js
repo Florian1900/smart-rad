@@ -46,22 +46,35 @@ test('ESP pingt nur noch, schickt aber keine Messwerte: Messwert-Wächter verbin
   const url = await esp.listen();
   const links = [];
   const activity = [];
+  /** @type {number | null} Lebenszeichen bis zum ersten Abbruch durch den Messwert-Wächter */
+  let activityBeforeStale = null;
+  // Wächter 1 s bei Pings alle 20 ms: auch unter Last (verzögerte Timer) kommen bis zum Abbruch
+  // Dutzende Pings an. Der Verbindungs-Wächter (watchdogMs) liegt bewusst darüber, damit nur der
+  // Messwert-Wächter abbrechen kann.
   const dev = new EsphomeDevice({
     label: 'S',
     url,
     password: 'geheim',
-    watchdogMs: 1000,
-    stateWatchdogMs: 200,
+    watchdogMs: 5000,
+    stateWatchdogMs: 1000,
     retryMaxMs: 40,
-    onLink: (c, s) => links.push([c, s.error]),
+    onLink: (c, s) => {
+      links.push([c, s.error]);
+      if (!c && activityBeforeStale === null && /Keine Messwerte mehr/.test(s.error ?? ''))
+        activityBeforeStale = activity.length;
+    },
     onActivity: at => activity.push(at),
   });
   try {
     dev.start();
     await wait(() => dev.connected);
-    await wait(() => links.some(([c, e]) => !c && /Keine Messwerte mehr/.test(e ?? '')), 3000);
-    assert.ok(activity.length > 3, 'Pings zählen als Lebenszeichen (für „letztes Ereignis“)');
-    await wait(() => dev.connected, 3000);
+    await wait(() => links.some(([c, e]) => !c && /Keine Messwerte mehr/.test(e ?? '')), 8000);
+    assert.equal(dev.lastStateAt, null, 'bis zum Abbruch kamen nur Pings, keine Messwerte');
+    assert.ok(
+      (activityBeforeStale ?? 0) > 3,
+      `Pings zählen als Lebenszeichen (für „letztes Ereignis“): ${activityBeforeStale}`,
+    );
+    await wait(() => dev.connected, 5000);
   } finally {
     await dev.stop();
     await esp.close();

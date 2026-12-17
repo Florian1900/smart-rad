@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {hashPin, PinAuth} from '../src/auth.js';
 import {TelemetryStore} from '../src/store.js';
 import {createAppServer} from '../src/http.js';
@@ -81,4 +83,19 @@ test('FEHLER A5: erfolgreiche Anmeldungen zählen nicht zur globalen Sperre', as
   const other = {headers: {}, socket: {remoteAddress: '192.0.2.6'}};
   for (let i = 0; i < 5; i++) await auth.login('000000', other);
   assert.equal((await auth.login('48151623', other)).limited, true, 'nach 5 Fehlversuchen gesperrt');
+});
+
+test('scripts/hash-pin.mjs (install.sh): Hash für gültige PIN, Exit-Code 2 für ungültige', () => {
+  const run = (/** @type {string} */ input) =>
+    spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/hash-pin.mjs', import.meta.url))], {
+      input,
+      encoding: 'utf8',
+    });
+  const ok = run('52780439\n');
+  assert.equal(ok.status, 0);
+  assert.match(ok.stdout, /^scrypt\$[a-f0-9]{32}\$[a-f0-9]{128}\n$/);
+  // Nur „PIN ungültig“ heißt: neu fragen. Andere Fehler (Docker, Node) sollen install.sh abbrechen.
+  const bad = run('12\n');
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /6 bis 12 Ziffern/);
 });

@@ -1,5 +1,5 @@
 // Tests für smart_rad_temp.h (Eigenwärme-Korrektur), ohne ESP.
-// Lauf: ./dev.sh firmware-test   (g++ im ESPHome-Container oder gcc-Image)
+// Lauf: ./dev.sh firmware   (g++ im ESPHome-Container; ohne Docker: g++ -std=c++17 -Wall -Wextra -Werror -O1)
 #include <cstdio>
 #include <cstdlib>
 

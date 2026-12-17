@@ -220,10 +220,12 @@ test('HTTP-Vertrag: alle Routen antworten wie in der Referenz', async () => {
     workouts.close();
   }
 
-  if (process.env.UPDATE_CONTRACT === '1' || !existsSync(FIXTURE)) {
+  if (process.env.UPDATE_CONTRACT === '1') {
     mkdirSync(dirname(FIXTURE), {recursive: true});
     writeFileSync(FIXTURE, JSON.stringify(results, null, 2) + '\n');
   }
+  // Fehlt die Referenz, ist das ein Fehler (sonst wäre der Test still grün und prüfte nichts).
+  assert.ok(existsSync(FIXTURE), `Referenz fehlt: ${FIXTURE} – bewusst anlegen mit UPDATE_CONTRACT=1`);
   const expected = JSON.parse(readFileSync(FIXTURE, 'utf8'));
   assert.equal(results.length, expected.length, 'Anzahl der Anfragen');
   for (let i = 0; i < expected.length; i++) assert.deepEqual(results[i], expected[i], expected[i].request);

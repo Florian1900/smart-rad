@@ -2,12 +2,15 @@
 // Nächtliche Sicherung der Trainingsdatenbank: einmal pro Tag ab einer Uhrzeit (Standard 03:30),
 // nie während einer Aufzeichnung, als konsistente Kopie (VACUUM INTO). Ältere Sicherungen als
 // keepDays werden gelöscht – nur Dateien, die SMART RAD selbst angelegt hat (workouts-JJJJ-MM-TT.sqlite).
+// Von den Sicherungen, die update.sh vor jedem Update anlegt (vor-update-JJJJ-MM-TT-HHMMSS.sqlite),
+// bleiben die neuesten keepUpdates.
 import {mkdirSync, readdirSync, renameSync, rmSync, existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {log as rootLog} from './log.js';
 
 const log = rootLog.child('sicherung');
 const NAME = /^workouts-(\d{4}-\d{2}-\d{2})\.sqlite$/;
+const UPDATE_NAME = /^vor-update-\d{4}-\d{2}-\d{2}-\d{6}\.sqlite$/;
 const pad = (/** @type {number} */ n) => String(n).padStart(2, '0');
 /** @param {Date} d Lokales Datum als JJJJ-MM-TT */
 const day = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -19,9 +22,10 @@ export class BackupJob {
    * @param {string} options.dir
    * @param {() => number} [options.clock]
    * @param {number} [options.keepDays]
+   * @param {number} [options.keepUpdates] so viele vor-update-Sicherungen bleiben (die neuesten)
    * @param {string} [options.at] lokale Uhrzeit HH:MM
    */
-  constructor({workouts, dir, clock = () => Date.now(), keepDays = 14, at = '03:30'}) {
+  constructor({workouts, dir, clock = () => Date.now(), keepDays = 14, keepUpdates = 5, at = '03:30'}) {
     const m = /^(\d{1,2}):(\d{2})$/.exec(at);
     if (!m || Number(m[1]) > 23 || Number(m[2]) > 59)
       throw new Error(`Ungültige Sicherungszeit „${at}“ (HH:MM)`);
@@ -29,6 +33,7 @@ export class BackupJob {
     this.dir = dir;
     this.clock = clock;
     this.keepDays = keepDays;
+    this.keepUpdates = keepUpdates;
     this.minuteOfDay = Number(m[1]) * 60 + Number(m[2]);
     /** @type {ReturnType<typeof setInterval> | null} */
     this.timer = null;
@@ -65,9 +70,13 @@ export class BackupJob {
     const oldest = new Date(now);
     oldest.setDate(oldest.getDate() - (this.keepDays - 1));
     const limit = day(oldest);
-    for (const name of readdirSync(this.dir)) {
+    const names = readdirSync(this.dir);
+    // Zeitstempel im Namen: alphabetisch sortiert = zeitlich sortiert, die ältesten stehen vorn.
+    const updates = names.filter(n => UPDATE_NAME.test(n)).sort();
+    const stale = new Set(updates.slice(0, Math.max(0, updates.length - this.keepUpdates)));
+    for (const name of names) {
       const m = NAME.exec(name);
-      if (m && m[1] < limit) {
+      if ((m && m[1] < limit) || stale.has(name)) {
         rmSync(join(this.dir, name), {force: true});
         log.info('Alte Sicherung gelöscht', {datei: name});
       }
