@@ -4,6 +4,13 @@
 #   Trainer per Bluetooth (FTMS, nur lesen)   → packages/trainer_ble.yaml
 #   Pulsgurt per Bluetooth (Heart Rate)        → packages/heartrate_ble.yaml
 #   SHT31 Temperatur/Feuchte an I²C            → SDA GPIO21, SCL GPIO22, 3,3 V
+#   Eigenwärme-Korrektur (3.0)                 → smart_rad_temp.h
+#
+# Firmware 3.0: Sitzt der SHT31 mit dem ESP32 in einer Box, misst er dessen Abwärme
+# mit (gemessen bis +4 K). „Hüttentemperatur“ und „Luftfeuchtigkeit“ sind deshalb
+# korrigierte Werte; die Rohwerte, die Eigenwärme und drei Zustände (Kalibrierung,
+# Betriebszustand, Messqualität) stehen als Diagnose daneben. Die Modellwerte sind
+# vorläufig, bis sie der Kalibrierungsassistent in SMART RAD bestätigt.
 #
 # Die Geräte werden NICHT per fester MAC eingetragen: Die Sensorstation sucht
 # Pulsgurte und Trainer selbst und meldet sie an SMART RAD („BLE Geräte in der
@@ -19,8 +26,16 @@
 esphome:
   name: smart-rad-sensor
   friendly_name: SMART RAD Sensor
+  project:
+    name: florian1900.smart-rad-sensor
+    version: "3.0.0"
   includes:
     - smart_rad_ble.h
+    - smart_rad_temp.h
+  on_boot:
+    priority: 600
+    then:
+      - lambda: smart_rad_temp::begin(millis());
 
 esp32:
   board: esp32dev
@@ -32,7 +47,17 @@ logger:
 
 ota:
   - platform: esphome
-    password: !secret ota_password
+    encryption: # gleicher Schlüssel wie die API (Updates über WLAN)
+
+# Nur für ESPHome-Dashboard/Logs. SMART RAD liest über den Webserver (/events) und ist kein API-Client:
+# ohne reboot_timeout: 0s startet ESPHome den ESP alle 15 min neu, wenn sich niemand per API verbindet.
+api:
+  encryption:
+    key: !secret api_encryption_key
+  reboot_timeout: 0s
+
+# Nach mehreren gescheiterten Starts hintereinander nur WLAN + OTA starten (Rettungsweg ohne USB).
+safe_mode:
 
 # Keine feste IP: SMART RAD findet die Sensorstation per mDNS (smart-rad-sensor.local).
 wifi:
@@ -79,13 +104,63 @@ i2c:
   scl: GPIO22
 
 sensor:
+  # Rohwerte: Unplausibles verwerfen, Median über 3 gegen Ausreißer. send_every: 1, sonst käme nur jeder
+  # dritte Wert (alle 30 s) – SMART RAD hält Werte nach 30 s für veraltet.
   - platform: sht3xd
     address: 0x44
     update_interval: 10s
     temperature:
-      name: "Hüttentemperatur"
+      id: temp_raw
+      name: "Hüttentemperatur roh"
+      entity_category: diagnostic
+      filters:
+        - lambda: |-
+            if (!smart_rad_temp::plausible_temp(x)) return {};
+            return x;
+        - median: {window_size: 3, send_every: 1, send_first_at: 1}
+      on_value:
+        - lambda: |-
+            auto &c = smart_rad_temp::corrector;
+            id(temp_room).publish_state(c.on_raw(x, millis(), false));
+            id(self_heat).publish_state(c.delta());
+            smart_rad_temp::save();
+            id(publish_temp_state).execute();
     humidity:
-      name: "Luftfeuchtigkeit"
+      id: hum_raw
+      name: "Luftfeuchtigkeit roh"
+      entity_category: diagnostic
+      filters:
+        - lambda: |-
+            if (!smart_rad_temp::plausible_humidity(x)) return {};
+            return x;
+        - median: {window_size: 3, send_every: 1, send_first_at: 1}
+      on_value:
+        - lambda: id(hum_room).publish_state(smart_rad_temp::corrector.humidity(x));
+
+  # Korrigierte Werte unter den bisherigen Namen: SMART RAD und die Lüfterregel lesen diese.
+  - platform: template
+    id: temp_room
+    name: "Hüttentemperatur"
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    id: hum_room
+    name: "Luftfeuchtigkeit"
+    unit_of_measurement: "%"
+    device_class: humidity
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: never
+  - platform: template
+    id: self_heat
+    name: "Eigenwärme"
+    unit_of_measurement: "K"
+    accuracy_decimals: 2
+    entity_category: diagnostic
+    update_interval: never
 
   - platform: wifi_signal
     name: "WLAN Signal"
@@ -109,6 +184,26 @@ text_sensor:
     reset_reason:
       name: "Neustartgrund"
   - platform: template
+    id: fw_version
+    name: "Firmware"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: temp_calibration
+    name: "Temperatur Kalibrierung"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: temp_op
+    name: "Temperatur Betriebszustand"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: temp_quality
+    name: "Temperatur Messqualität"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
     id: ble_nearby
     name: "BLE Geräte in der Nähe"
     icon: mdi:bluetooth-audio
@@ -120,6 +215,137 @@ interval:
     then:
       - lambda: |-
           id(ble_nearby).publish_state(smart_rad::json());
+  # Modell weiterrechnen und einen stummen Sensor erkennen (> 30 s ohne gültigen Wert → NaN = Sensorfehler).
+  - interval: 10s
+    then:
+      - lambda: |-
+          auto &c = smart_rad_temp::corrector;
+          auto &p = c.params;
+          p.delta_end = id(heat_end).state;
+          p.tau_min = id(heat_tau).state;
+          p.offset = id(temp_offset).state;
+          p.airflow = id(airflow_factor).state;
+          p.enabled = id(heat_correction).state;
+          p.airflow_enabled = id(airflow_correction).state;
+          p.calibrated = id(calibration_confirmed).state;
+          c.tick(millis(), false);
+          smart_rad_temp::save();
+          if (c.op() == smart_rad_temp::Op::ERROR) {
+            if (!std::isnan(id(temp_room).state)) id(temp_room).publish_state(NAN);
+            if (!std::isnan(id(hum_room).state)) id(hum_room).publish_state(NAN);
+          }
+          id(publish_temp_state).execute();
+          if (id(fw_version).state != ESPHOME_PROJECT_VERSION) id(fw_version).publish_state(ESPHOME_PROJECT_VERSION);
+
+script:
+  - id: publish_temp_state
+    then:
+      - lambda: |-
+          auto &c = smart_rad_temp::corrector;
+          const std::string cal = c.calibration_text();
+          const std::string op = smart_rad_temp::Corrector::op_text(c.op());
+          const std::string q = smart_rad_temp::Corrector::quality_text(c.quality());
+          if (id(temp_calibration).state != cal) id(temp_calibration).publish_state(cal);
+          if (id(temp_op).state != op) id(temp_op).publish_state(op);
+          if (id(temp_quality).state != q) id(temp_quality).publish_state(q);
+
+# Modellwerte: vorläufig aus der Messung vom 17.12.2026 (τ 60 min, Endwert 4,3 K). Der Kalibrierungsassistent
+# in SMART RAD setzt sie, liest sie zurück und schaltet „Kalibrierung bestätigt“ ein.
+number:
+  - platform: template
+    id: heat_end
+    name: "Eigenwärme Endwert"
+    unit_of_measurement: "K"
+    min_value: 0
+    max_value: 10
+    step: 0.05
+    initial_value: 4.3
+    restore_value: true
+    optimistic: true
+    mode: box
+    entity_category: config
+  - platform: template
+    id: heat_tau
+    name: "Eigenwärme Zeitkonstante"
+    unit_of_measurement: "min"
+    min_value: 5
+    max_value: 240
+    step: 1
+    initial_value: 60
+    restore_value: true
+    optimistic: true
+    mode: box
+    entity_category: config
+  - platform: template
+    id: temp_offset
+    name: "Temperatur Offset"
+    unit_of_measurement: "K"
+    min_value: -3
+    max_value: 3
+    step: 0.05
+    initial_value: 0
+    restore_value: true
+    optimistic: true
+    mode: box
+    entity_category: config
+  # Wirkt nur mit „Luftstrom-Korrektur“ (aus): der Lüfter kühlt auch die Box. Erst nach einer
+  # Vergleichsmessung einschalten – sonst droht eine Rückkopplung (weniger Wind → wärmer → …).
+  - platform: template
+    id: airflow_factor
+    name: "Luftstrom-Faktor"
+    min_value: 0.2
+    max_value: 1
+    step: 0.05
+    initial_value: 1
+    restore_value: true
+    optimistic: true
+    mode: box
+    entity_category: config
+
+  # Abgleich mit einem Thermometer daneben: Wert eintragen → Eigenwärme wird so gesetzt, dass die
+  # Hüttentemperatur jetzt genau diesen Wert zeigt (beendet „Restwärme unbekannt“). Merkt sich nichts.
+  - platform: template
+    id: temp_reference
+    name: "Referenztemperatur"
+    unit_of_measurement: "°C"
+    min_value: -20
+    max_value: 50
+    step: 0.1
+    mode: box
+    entity_category: config
+    lambda: return NAN;
+    set_action:
+      - lambda: |-
+          auto &c = smart_rad_temp::corrector;
+          if (c.set_reference(x)) {
+            ESP_LOGI("temp", "Abgleich auf %.1f °C, Eigenwärme jetzt %.2f K", x, c.delta());
+            id(temp_room).publish_state(c.corrected());
+            id(self_heat).publish_state(c.delta());
+            smart_rad_temp::save();
+            id(publish_temp_state).execute();
+          } else {
+            ESP_LOGW("temp", "Abgleich abgelehnt (kein gültiger Rohwert oder Wert unplausibel)");
+          }
+
+switch:
+  - platform: template
+    id: heat_correction
+    name: "Eigenwärme-Korrektur"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    entity_category: config
+  - platform: template
+    id: airflow_correction
+    name: "Luftstrom-Korrektur"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    entity_category: config
+  - platform: template
+    id: calibration_confirmed
+    name: "Kalibrierung bestätigt"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    entity_category: config
 
 button:
   - platform: restart

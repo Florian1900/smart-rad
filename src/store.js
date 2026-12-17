@@ -14,6 +14,10 @@ const NUMERIC = {
   heartRate: {unit: 'bpm', min: 30, max: 230, maxAge: 6, device: 'sensor', pulse: true},
   temperature: {unit: '°C', min: -25, max: 65, maxAge: 30, device: 'sensor'},
   humidity: {unit: '%', min: 0, max: 100, maxAge: 30, device: 'sensor'},
+  // 3.0: Rohwerte und Eigenwärme der Sensorstation (Diagnose, Klimaansicht, Kalibrierung).
+  temperatureRaw: {unit: '°C', min: -25, max: 65, maxAge: 30, device: 'sensor'},
+  humidityRaw: {unit: '%', min: 0, max: 100, maxAge: 30, device: 'sensor'},
+  selfHeat: {unit: 'K', min: -1, max: 20, maxAge: 30, device: 'sensor'},
   sensorWifi: {unit: 'dBm', min: -120, max: 0, maxAge: 180, device: 'sensor'},
   fanWifi: {unit: 'dBm', min: -120, max: 0, maxAge: 180, device: 'fan'},
 };
@@ -31,8 +35,22 @@ const REASON_WINDOW_MS = 30_000;
 /** Statuswechsel der Bluetooth-Slots, die ins Protokoll gehören (mit Ton). */
 const BLE_SLOT = {trainerStatus: 'trainer', hrStatus: 'heartRate'};
 
+/**
+ * Wie sehr die Lüfterregel der Raumtemperatur trauen darf (0…1), aus den Zuständen der Firmware 3.0.
+ * Ältere Firmware meldet keine Zustände: dann wie bisher voll (1).
+ * @param {string | null} operation Betriebszustand
+ * @param {string | null} quality Messqualität
+ */
+export function temperatureTrust(operation, quality) {
+  if (operation === null && quality === null) return 1;
+  if (operation === 'Fehler' || quality === 'unbekannt') return 0;
+  if (operation === 'Restwärme unbekannt') return 0.25;
+  if (quality === 'gut') return 1;
+  return 0.6; // eingeschränkt: vorläufige Kalibrierung oder Korrektur aus
+}
+
 function readValue(domain, event) {
-  if (domain === 'binary_sensor') {
+  if (domain === 'binary_sensor' || domain === 'switch') {
     if (typeof event.value === 'boolean') return event.value;
     const s = String(event.state ?? '').toUpperCase();
     return s === 'ON' ? true : s === 'OFF' ? false : null;
@@ -344,6 +362,52 @@ export class TelemetryStore {
     };
   }
 
+  /**
+   * Klima der Sensorstation (3.0): korrigierte und Rohwerte, Eigenwärme, die drei getrennten Zustände
+   * (Kalibrierung, Betriebszustand, Messqualität), Modellwerte und wie sehr die Regel der Temperatur traut.
+   * @param {number} [now]
+   */
+  climate(now = this.clock()) {
+    const on = this.links.sensor.connected;
+    const text = (/** @type {string} */ k) => {
+      const v = on ? this.raw(k)?.value : null;
+      return typeof v === 'string' ? v : null;
+    };
+    const num = (/** @type {string} */ k) => {
+      const v = on ? this.raw(k)?.value : null;
+      return typeof v === 'number' ? v : null;
+    };
+    const flag = (/** @type {string} */ k) => {
+      const v = on ? this.raw(k)?.value : null;
+      return typeof v === 'boolean' ? v : null;
+    };
+    const operation = text('tempOperation');
+    const quality = text('tempQuality');
+    return {
+      firmware: text('firmware'),
+      /** Firmware rechnet die Eigenwärme heraus (ab 3.0, Schalter an). */
+      corrected: text('firmware') !== null && flag('heatCorrection') !== false,
+      room: this.measurement('temperature', now),
+      humidity: this.measurement('humidity', now),
+      raw: this.measurement('temperatureRaw', now),
+      humidityRaw: this.measurement('humidityRaw', now),
+      selfHeat: this.measurement('selfHeat', now),
+      calibration: text('tempCalibration'),
+      operation,
+      quality,
+      trust: temperatureTrust(operation, quality),
+      params: {
+        end: num('heatEnd'),
+        tau: num('heatTau'),
+        offset: num('tempOffset'),
+        airflow: num('airflowFactor'),
+        correction: flag('heatCorrection'),
+        airflowCorrection: flag('airflowCorrection'),
+        confirmed: flag('calibrationConfirmed'),
+      },
+    };
+  }
+
   /** The single answer to "can we trust the data?" - used by the fan rule, its arming check and the UI. */
   readiness(now = this.clock()) {
     const s = this.links.sensor,
@@ -392,7 +456,9 @@ export class TelemetryStore {
       ? absent(hw.room.name)
       : t.status === 'valid'
         ? {ok: true, reason: `Raum ${t.value} °C`}
-        : {ok: false, reason: 'Keine aktuelle Raumtemperatur'};
+        : s.connected && this.raw('tempOperation')?.value === 'Fehler'
+          ? {ok: false, reason: 'Temperatursensor meldet keine gültigen Werte (Sensorfehler)'}
+          : {ok: false, reason: 'Keine aktuelle Raumtemperatur'};
     const fan = !hw.fan.present
       ? absent(hw.fan.name)
       : f.connected
@@ -514,6 +580,7 @@ export class TelemetryStore {
           trainerStatus: this.links.sensor.connected ? (this.raw('trainerStatus')?.value ?? null) : null,
           resetReason: this.links.sensor.connected ? (this.raw('resetReason')?.value ?? null) : null,
           hrStatus: this.links.sensor.connected ? (this.raw('hrStatus')?.value ?? null) : null,
+          firmware: this.links.sensor.connected ? (this.raw('firmware')?.value ?? null) : null,
         },
         funkstation: {
           online: this.links.fan.connected,
@@ -523,6 +590,7 @@ export class TelemetryStore {
           restarts3h: this.recent(this.restartTimes.fan, HISTORY_MS, now),
           hangs3h: this.recent(this.hangs.fan, HISTORY_MS, now),
           resetReason: this.links.fan.connected ? (this.raw('fanResetReason')?.value ?? null) : null,
+          firmware: this.links.fan.connected ? (this.raw('fanFirmware')?.value ?? null) : null,
         },
         pulsePresent:
           this.links.sensor.connected &&
@@ -531,6 +599,7 @@ export class TelemetryStore {
         activeCoros: this.links.sensor.connected ? (this.raw('activeCoros')?.value ?? null) : null,
       },
       measurements,
+      climate: this.climate(now),
       hardware: this.hardware,
       nearby: this.nearby(),
       readiness: this.readiness(now),

@@ -26,12 +26,30 @@ export const SENSOR_ENTITIES = Object.freeze({
   sensorHeap: {domain: 'sensor', name: 'Freier Speicher'},
   // 2.3: Grund des letzten Neustarts (ESPHome debug: reset_reason), z. B. „Brownout“ oder „Task Watchdog“.
   resetReason: {domain: 'text_sensor', name: 'Neustartgrund'},
+  // 3.0: Eigenwärme-Korrektur. „Hüttentemperatur“/„Luftfeuchtigkeit“ sind ab Firmware 3.0 korrigiert,
+  // die Rohwerte, die Eigenwärme und drei getrennte Zustände stehen daneben.
+  firmware: {domain: 'text_sensor', name: 'Firmware'},
+  temperatureRaw: {domain: 'sensor', name: 'Hüttentemperatur roh'},
+  humidityRaw: {domain: 'sensor', name: 'Luftfeuchtigkeit roh'},
+  selfHeat: {domain: 'sensor', name: 'Eigenwärme'},
+  tempCalibration: {domain: 'text_sensor', name: 'Temperatur Kalibrierung'},
+  tempOperation: {domain: 'text_sensor', name: 'Temperatur Betriebszustand'},
+  tempQuality: {domain: 'text_sensor', name: 'Temperatur Messqualität'},
+  heatEnd: {domain: 'number', name: 'Eigenwärme Endwert'},
+  heatTau: {domain: 'number', name: 'Eigenwärme Zeitkonstante'},
+  tempOffset: {domain: 'number', name: 'Temperatur Offset'},
+  airflowFactor: {domain: 'number', name: 'Luftstrom-Faktor'},
+  tempReference: {domain: 'number', name: 'Referenztemperatur'},
+  heatCorrection: {domain: 'switch', name: 'Eigenwärme-Korrektur'},
+  airflowCorrection: {domain: 'switch', name: 'Luftstrom-Korrektur'},
+  calibrationConfirmed: {domain: 'switch', name: 'Kalibrierung bestätigt'},
 });
 
 export const FAN_ENTITIES = Object.freeze({
   fanWifi: {domain: 'sensor', name: 'Funkstation WLAN Signal'},
   fanUptime: {domain: 'sensor', name: 'Funkstation Laufzeit'},
   fanResetReason: {domain: 'text_sensor', name: 'Funkstation Neustartgrund'},
+  fanFirmware: {domain: 'text_sensor', name: 'Funkstation Firmware'},
 });
 
 // Standard-Tasten der Funkstation (ESPHome-Namen). Stufen und Power-Taste sind konfigurierbar (fan.levels).

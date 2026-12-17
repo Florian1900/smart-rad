@@ -17,6 +17,9 @@
 esphome:
   name: smart-rad-fan
   friendly_name: SMART RAD Funkstation
+  project:
+    name: florian1900.smart-rad-fan
+    version: "3.0.0"
 
 esp32:
   board: esp32dev
@@ -28,7 +31,17 @@ logger:
 
 ota:
   - platform: esphome
-    password: !secret ota_password
+    encryption: # gleicher Schlüssel wie die API (Updates über WLAN)
+
+# Nur für ESPHome-Dashboard/Logs. SMART RAD nutzt den Webserver und ist kein API-Client:
+# reboot_timeout: 0s, sonst Neustart alle 15 min ohne API-Verbindung.
+api:
+  encryption:
+    key: !secret api_encryption_key
+  reboot_timeout: 0s
+
+# Nach mehreren gescheiterten Starts nur WLAN + OTA (Rettungsweg ohne USB).
+safe_mode:
 
 # Keine feste IP: SMART RAD findet die Funkstation per mDNS (smart-rad-fan.local).
 # Kein Bluetooth auf diesem ESP, daher ist power_save_mode: none hier richtig (schnellere Antwort).
@@ -107,6 +120,12 @@ text_sensor:
   - platform: debug
     reset_reason:
       name: "Funkstation Neustartgrund"
+  - platform: template
+    id: fw_version
+    name: "Funkstation Firmware"
+    entity_category: diagnostic
+    lambda: return {ESPHOME_PROJECT_VERSION};
+    update_interval: 60s
 
 sensor:
   - platform: wifi_signal

@@ -307,21 +307,49 @@ export class EsphomeDevice {
   }
 
   /**
-   * Setzt eine Text-Entität (ESPHome „text“), z. B. die Adresse eines Bluetooth-Slots.
-   * @param {string} name
-   * @param {string} value
+   * Schreibender Aufruf an eine Entität; Fehler lesbar (Passwort, Firmware zu alt, HTTP).
+   * @param {string} path z. B. /text/Name/set?value=…
+   * @param {string} name Entität für die Fehlermeldung
    */
-  async setText(name, value) {
-    const res = await this.command(
-      'POST',
-      `/text/${encodeURIComponent(name)}/set?value=${encodeURIComponent(value)}`,
-    );
+  async write(path, name) {
+    const res = await this.command('POST', path);
     await res.body?.cancel?.().catch(() => {});
     if (res.status === 401)
       throw new Error(this.password === null ? 'Passwort fehlt (secrets/esp_password)' : 'Passwort falsch');
     if (res.status === 404) throw new Error(`„${name}“ gibt es auf dem ESP nicht – Firmware aktualisieren`);
     if (!res.ok) throw new Error(`ESP antwortet mit HTTP ${res.status}`);
     return true;
+  }
+
+  /**
+   * Setzt eine Text-Entität (ESPHome „text“), z. B. die Adresse eines Bluetooth-Slots.
+   * @param {string} name
+   * @param {string} value
+   */
+  async setText(name, value) {
+    return this.write(`/text/${encodeURIComponent(name)}/set?value=${encodeURIComponent(value)}`, name);
+  }
+
+  /**
+   * Setzt eine Zahl-Entität (ESPHome „number“), z. B. die Modellwerte der Eigenwärme (3.0).
+   * @param {string} name
+   * @param {number} value
+   */
+  async setNumber(name, value) {
+    if (!Number.isFinite(value)) throw new Error(`„${name}“: kein gültiger Zahlenwert`);
+    return this.write(
+      `/number/${encodeURIComponent(name)}/set?value=${encodeURIComponent(String(value))}`,
+      name,
+    );
+  }
+
+  /**
+   * Schaltet eine Schalter-Entität (ESPHome „switch“).
+   * @param {string} name
+   * @param {boolean} on
+   */
+  async setSwitch(name, on) {
+    return this.write(`/switch/${encodeURIComponent(name)}/${on ? 'turn_on' : 'turn_off'}`, name);
   }
 
   start() {

@@ -5,7 +5,8 @@
 #   ./dev.sh lint              Formatierung (Prettier) und ESLint prüfen
 #   ./dev.sh format            Formatierung anwenden
 #   ./dev.sh check             Typprüfung (tsc --noEmit)
-#   ./dev.sh all               lint + check + test
+#   ./dev.sh all               lint + check + test + firmware
+#   ./dev.sh firmware          C++-Tests der ESP-Firmware (Eigenwärme-Korrektur, esphome/tests)
 #   ./dev.sh mock              Simulator mit zwei ESP32: http://127.0.0.1:3100 (PIN 135790), Szenarien auf :3101
 #   ./dev.sh smoke             Browser-Test (Playwright/Chromium) gegen den Simulator, Screenshots in tests/browser/
 #   ./dev.sh deploy            Container neu bauen und starten (fragt nach, prüft laufendes Training)
@@ -45,6 +46,13 @@ cmd_mock() {
     "$IMAGE" node scripts/dev-mock.mjs
 }
 
+# g++ aus dem ESPHome-Image (liegt für die Firmware ohnehin auf dem Server).
+ESPHOME_IMAGE=ghcr.io/esphome/esphome:2026.10.0
+cmd_firmware() {
+  docker run --rm -u "$(id -u):$(id -g)" --entrypoint sh -v "$PWD/esphome:/src:ro" -w /src "$ESPHOME_IMAGE" -c \
+    'g++ -std=c++17 -Wall -Wextra -Werror -O1 -o /tmp/temp_test tests/temp_test.cpp && /tmp/temp_test'
+}
+
 PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.55.0-noble
 cmd_smoke() {
   deps
@@ -73,9 +81,10 @@ case "${1:-}" in
   lint) cmd_lint ;;
   format) cmd_format ;;
   check) cmd_check ;;
-  all) cmd_lint && cmd_check && cmd_test ;;
+  all) cmd_lint && cmd_check && cmd_test && cmd_firmware ;;
+  firmware) cmd_firmware ;;
   mock) cmd_mock ;;
   smoke) cmd_smoke ;;
   deploy) cmd_deploy ;;
-  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

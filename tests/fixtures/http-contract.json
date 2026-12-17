@@ -557,7 +557,8 @@
           "hangs3h": 0,
           "trainerStatus": null,
           "resetReason": null,
-          "hrStatus": null
+          "hrStatus": null,
+          "firmware": null
         },
         "funkstation": {
           "online": false,
@@ -566,7 +567,8 @@
           "drops30m": 0,
           "restarts3h": 0,
           "hangs3h": 0,
-          "resetReason": null
+          "resetReason": null,
+          "firmware": null
         },
         "pulsePresent": false,
         "activeCoros": null
@@ -626,6 +628,33 @@
           "ageSeconds": null,
           "entityId": "sensor/Luftfeuchtigkeit"
         },
+        "temperatureRaw": {
+          "value": null,
+          "unit": "°C",
+          "status": "disconnected",
+          "source": "esp",
+          "updatedAt": null,
+          "ageSeconds": null,
+          "entityId": "sensor/Hüttentemperatur roh"
+        },
+        "humidityRaw": {
+          "value": null,
+          "unit": "%",
+          "status": "disconnected",
+          "source": "esp",
+          "updatedAt": null,
+          "ageSeconds": null,
+          "entityId": "sensor/Luftfeuchtigkeit roh"
+        },
+        "selfHeat": {
+          "value": null,
+          "unit": "K",
+          "status": "disconnected",
+          "source": "esp",
+          "updatedAt": null,
+          "ageSeconds": null,
+          "entityId": "sensor/Eigenwärme"
+        },
         "sensorWifi": {
           "value": null,
           "unit": "dBm",
@@ -679,6 +708,68 @@
           "updatedAt": null,
           "ageSeconds": null,
           "entityId": "15-s-Mittel der Leistung"
+        }
+      },
+      "climate": {
+        "firmware": null,
+        "corrected": false,
+        "room": {
+          "value": null,
+          "unit": "°C",
+          "status": "disconnected",
+          "source": "esp",
+          "updatedAt": null,
+          "ageSeconds": null,
+          "entityId": "sensor/Hüttentemperatur"
+        },
+        "humidity": {
+          "value": null,
+          "unit": "%",
+          "status": "disconnected",
+          "source": "esp",
+          "updatedAt": null,
+          "ageSeconds": null,
+          "entityId": "sensor/Luftfeuchtigkeit"
+        },
+        "raw": {
+          "value": null,
+          "unit": "°C",
+          "status": "disconnected",
+          "source": "esp",
+          "updatedAt": null,
+          "ageSeconds": null,
+          "entityId": "sensor/Hüttentemperatur roh"
+        },
+        "humidityRaw": {
+          "value": null,
+          "unit": "%",
+          "status": "disconnected",
+          "source": "esp",
+          "updatedAt": null,
+          "ageSeconds": null,
+          "entityId": "sensor/Luftfeuchtigkeit roh"
+        },
+        "selfHeat": {
+          "value": null,
+          "unit": "K",
+          "status": "disconnected",
+          "source": "esp",
+          "updatedAt": null,
+          "ageSeconds": null,
+          "entityId": "sensor/Eigenwärme"
+        },
+        "calibration": null,
+        "operation": null,
+        "quality": null,
+        "trust": 1,
+        "params": {
+          "end": null,
+          "tau": null,
+          "offset": null,
+          "airflow": null,
+          "correction": null,
+          "airflowCorrection": null,
+          "confirmed": null
         }
       },
       "hardware": {
@@ -891,7 +982,8 @@
           "hangs3h": 0,
           "trainerStatus": null,
           "resetReason": null,
-          "hrStatus": null
+          "hrStatus": null,
+          "firmware": null
         },
         "funkstation": {
           "online": false,
@@ -900,7 +992,8 @@
           "drops30m": 0,
           "restarts3h": 0,
           "hangs3h": 0,
-          "resetReason": null
+          "resetReason": null,
+          "firmware": null
         },
         "pulsePresent": false,
         "activeCoros": null
