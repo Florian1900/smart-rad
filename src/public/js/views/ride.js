@@ -1,13 +1,429 @@
 // @ts-check
-// 4.0: Ansicht „Fahren“ – Platzhalter im Fundament, wird in der nächsten Phase gebaut.
-import {h} from '../dom.js';
+// 4.0: Ansicht „Fahren“ (#/). Passt sich dem Zustand an:
+//   Bereit    – Raumklima, ein Satz zur Kühlung, Geräte-Ampel, großer Startknopf, letzte Einheit
+//   Unterwegs – Watt riesig mit Zone, Puls, Kadenz, Zeit und Runde, Kühlleiste, Runde/Stopp, Verlaufskurven
+import {FIELDS, fieldValue, isLive, num} from '../core.js';
+import {ChartGroup, TimeChart} from '../charts.js';
+import {icon, prefs} from '../ui.js';
+import {h, text, data, show, swap} from '../dom.js';
+import {
+  isRiding,
+  moving,
+  powerView,
+  hrView,
+  valueView,
+  sessionView,
+  fanLine,
+  lastRide,
+  rideFields,
+} from '../model.js';
+import {metric, coolbar, deviceRow, openCoolSheet} from './parts.js';
+
+/** @typedef {import('../../app.js').Ctx} Ctx */
+
+const CHANNELS = [
+  {
+    key: 'power',
+    label: 'Leistung',
+    unit: 'W',
+    color: '--ch-power',
+    height: 150,
+    minRange: 100,
+    floor: 0,
+    ceilAtLeast: 150,
+  },
+  {key: 'heartRate', label: 'Puls', unit: 'bpm', color: '--ch-hr', height: 110, minRange: 30},
+  {
+    key: 'cadence',
+    label: 'Kadenz',
+    unit: 'rpm',
+    color: '--ch-cad',
+    height: 100,
+    minRange: 40,
+    floor: 0,
+    ceilAtLeast: 100,
+  },
+  {key: 'temperature', label: 'Raum', unit: '°C', color: '--ch-temp', height: 90, minRange: 2, decimals: 1},
+];
+const WINDOWS = [1, 5, 15];
+const CHART_MS = 2000;
 
 /**
  * @param {HTMLElement} main
- * @param {any} _ctx
+ * @param {Ctx} ctx
  * @param {import('../nav.js').Route} _route
  */
-export function mount(main, _ctx, _route) {
-  main.append(h('p.placeholder', null, 'Fahren – folgt'));
-  return {unmount() {}};
+export function mount(main, ctx, _route) {
+  const st = ctx.st;
+  const root = h('div.ride');
+  main.append(root);
+  /** @type {'ready' | 'riding' | null} */
+  let mode = null;
+  /** @type {number | null} */
+  let lastMoveAt = null;
+  /** @type {{render: (topics: Set<string>) => void, destroy?: () => void} | null} */
+  let part = null;
+
+  function render(/** @type {Set<string>} */ topics) {
+    if (moving(ctx.measurements())) lastMoveAt = Date.now();
+    const next = isRiding({active: st.active, control: st.snap?.control, lastMoveAt, now: Date.now()})
+      ? 'riding'
+      : 'ready';
+    if (next !== mode) {
+      part?.destroy?.();
+      mode = next;
+      root.dataset.state = mode;
+      swap(root);
+      part = mode === 'riding' ? riding(root, ctx) : ready(root, ctx);
+      topics = new Set(['all']);
+    }
+    part?.render(topics);
+  }
+  const off = ctx.store.on(
+    ['live', 'state', 'tick', 'workouts', 'analysis', 'athlete', 'busy', 'buffer'],
+    render,
+  );
+  render(new Set(['all']));
+  return {
+    unmount() {
+      off();
+      part?.destroy?.();
+    },
+  };
+}
+
+// ---------- Bereit ----------
+/**
+ * @param {HTMLElement} root
+ * @param {Ctx} ctx
+ */
+function ready(root, ctx) {
+  const st = ctx.st;
+  const temp = h('span.num', null, '—');
+  const hum = h('span.num', null, '—');
+  const room = h(
+    'section.ready-room',
+    {attrs: {'aria-label': 'Raumklima'}},
+    h('span.metric-label', null, 'Raum'),
+    h(
+      'p.ready-climate',
+      null,
+      h('span.ready-temp', null, temp, h('small.unit', null, '°C')),
+      h('span.ready-hum', null, hum, h('small.unit', null, '%')),
+    ),
+  );
+  const fanDot = h('i.dot');
+  const fanText = h('span');
+  const fan = h(
+    'button.fanline',
+    {type: 'button', data: {k: 'fanline'}, onclick: () => openCoolSheet(ctx)},
+    fanDot,
+    h('span.fanline-text', null, fanText),
+    h('span.fanline-more', null, 'Kühlung', icon('chevron')),
+  );
+  const devices = deviceRow(ctx);
+  const title = /** @type {HTMLInputElement} */ (
+    h('input.input', {
+      id: 'rideTitle',
+      name: 'title',
+      maxLength: 80,
+      value: prefs.get('srad.title', 'Indoor Cycling'),
+      autocomplete: 'off',
+    })
+  );
+  const startBtn = h(
+    'button.btn.primary.xl.block',
+    {type: 'submit', data: {k: 'start'}},
+    icon('play', {solid: true}),
+    h('span', null, 'Training starten'),
+  );
+  const form = h(
+    'form.start',
+    {
+      onsubmit: (/** @type {Event} */ e) => {
+        e.preventDefault();
+        const t = title.value.trim() || 'Indoor Cycling';
+        prefs.set('srad.title', t);
+        ctx.session.start(t);
+      },
+    },
+    startBtn,
+    h(
+      'details.more.title-edit',
+      null,
+      h('summary', null, icon('edit'), h('span', null, 'Titel'), h('span.faint', {data: {title: ''}})),
+      h('label.field', {attrs: {for: 'rideTitle'}}, h('span', null, 'Titel der Einheit'), title),
+    ),
+  );
+  const titleShown = /** @type {HTMLElement} */ (form.querySelector('[data-title]'));
+  const last = h('div.ready-last');
+  const full = h(
+    'a.btn.ghost',
+    {href: '#/full', data: {k: 'full'}},
+    icon('race'),
+    h('span', null, 'Vollbild'),
+  );
+  root.append(room, fan, devices.node, form, last, h('div.ready-links', null, full));
+
+  return {
+    render(/** @type {Set<string>} */ topics) {
+      const m = ctx.measurements();
+      text(temp, isLive(m?.temperature) ? num(m.temperature.value, 1) : '—');
+      text(hum, isLive(m?.humidity) ? num(m.humidity.value) : '—');
+      const fl = ctx.stale ? {tone: 'warn', text: 'Keine Live-Daten'} : fanLine(st.snap);
+      show(fan, Boolean(fl));
+      if (fl) {
+        data(fan, 'tone', fl.tone);
+        text(fanText, fl.text);
+      }
+      devices.render();
+      text(titleShown, title.value.trim() || 'Indoor Cycling');
+      /** @type {HTMLButtonElement} */ (startBtn).disabled = ctx.session.busy;
+      if (topics.has('all') || topics.has('workouts')) {
+        const l = lastRide(st.latest, ctx.now());
+        swap(
+          last,
+          l
+            ? h(
+                'a.row',
+                {href: `#/history/${l.id}`, data: {k: 'last'}},
+                h(
+                  'span.row-main',
+                  null,
+                  h('span.row-sub', null, 'Letzte Einheit'),
+                  h('span.row-title', null, l.title),
+                  h('span.row-sub', null, l.text),
+                ),
+                icon('chevron'),
+              )
+            : null,
+        );
+      }
+    },
+  };
+}
+
+// ---------- Unterwegs ----------
+/**
+ * @param {HTMLElement} root
+ * @param {Ctx} ctx
+ */
+function riding(root, ctx) {
+  const st = ctx.st;
+  // Kopf: Aufzeichnung und Runde
+  const recPill = h('span.pill.rec', null, h('i.rec-dot'), h('span.num'));
+  const notRec = h('span.pill', null, 'Nicht aufgezeichnet');
+  const lapNum = h('span.num');
+  const lapTime = h('span.num');
+  const lapCmp = h('span.faint');
+  const lapBox = h('span.ride-lap', null, 'Runde ', lapNum, ' · ', lapTime, ' ', lapCmp);
+  const fullBtn = h(
+    'a.btn.icon-btn.ghost',
+    {href: '#/full', data: {k: 'full'}, attrs: {'aria-label': 'Vollbild', title: 'Vollbild (F)'}},
+    icon('race'),
+  );
+  const head = h('header.ride-head', null, recPill, notRec, lapBox, h('span.spacer'), fullBtn);
+  // Leistung
+  const watts = h('span.power-value.num', null, '—');
+  const zone = h('span.zone-chip');
+  const pct = h('span.faint');
+  const marker = h('span.ruler-marker');
+  const ruler = h('div.ruler', {attrs: {'aria-hidden': 'true'}}, h('span.ruler-track'), marker);
+  const power = h(
+    'section.ride-power',
+    {attrs: {'aria-label': 'Leistung'}},
+    h('span.metric-label', null, 'Leistung'),
+    h('p.power-line', null, watts, h('small.unit', null, 'W')),
+    h('p.power-sub', null, zone, pct),
+    ruler,
+  );
+  // Puls, Kadenz, Speed
+  const hr = metric('Puls', 'bpm', 'big');
+  const cad = metric('Kadenz', 'rpm', 'big');
+  const speed = metric('Speed', 'km/h');
+  const vitals = h('section.ride-vitals', null, hr.node, cad.node, speed.node);
+  // Zusatzfelder (unter Einstellungen → Anzeige wählbar)
+  const keys = rideFields(prefs.get('srad.fields4', null));
+  const fields = keys.map(k => ({key: k, m: metric(FIELDS[k].label, FIELDS[k].unit)}));
+  const fieldRow = h(
+    'section.ride-fields',
+    {attrs: {'aria-label': 'Einheit'}},
+    fields.map(f => f.m.node),
+  );
+  // Kühlleiste
+  const cool = coolbar(ctx);
+  // Aktionen
+  const lapBtn = h(
+    'button.btn.xl.strong',
+    {type: 'button', data: {k: 'lap'}, onclick: () => ctx.session.lap()},
+    icon('flag'),
+    h('span', null, 'Runde'),
+  );
+  const stopBtn = h(
+    'button.btn.xl.danger',
+    {type: 'button', data: {k: 'stop'}, onclick: () => ctx.session.stop()},
+    icon('stop', {solid: true}),
+    h('span', null, 'Beenden'),
+  );
+  const startBtn = h(
+    'button.btn.xl.primary',
+    {
+      type: 'button',
+      data: {k: 'start'},
+      onclick: () => ctx.session.start(prefs.get('srad.title', 'Indoor Cycling')),
+    },
+    icon('play', {solid: true}),
+    h('span', null, 'Training starten'),
+  );
+  const actions = h('div.ride-actions', null, lapBtn, stopBtn, startBtn);
+  // Verlauf (einklappbar, Diagramme erst beim Öffnen)
+  const chartHost = h('div.chart-stack');
+  const winSeg = h('div.seg', {attrs: {role: 'group', 'aria-label': 'Zeitfenster'}});
+  let windowMin = WINDOWS.includes(prefs.get('srad.window', 5)) ? prefs.get('srad.window', 5) : 5;
+  const details = /** @type {HTMLDetailsElement} */ (
+    h(
+      'details.more.ride-charts',
+      {open: prefs.get('srad.chartsOpen', false)},
+      h('summary', {data: {k: 'charts'}}, icon('chevron'), h('span', null, 'Verlauf')),
+      winSeg,
+      chartHost,
+    )
+  );
+  root.append(head, power, vitals, fieldRow, cool.node, actions, details);
+
+  /** @type {ChartGroup | null} */
+  let group = null;
+  /** @type {Record<string, TimeChart>} */
+  const charts = {};
+  let lastChartAt = 0;
+  function renderWindows() {
+    swap(
+      winSeg,
+      WINDOWS.map(w =>
+        h(
+          'button',
+          {
+            type: 'button',
+            data: {k: `win${w}`},
+            attrs: {'aria-pressed': String(w === windowMin)},
+            onclick: () => {
+              windowMin = w;
+              prefs.set('srad.window', w);
+              renderWindows();
+              drawCharts(true);
+            },
+          },
+          `${w} min`,
+        ),
+      ),
+    );
+  }
+  function buildCharts() {
+    if (group) return;
+    group = new ChartGroup({minSpanMs: 60000});
+    for (const ch of CHANNELS) {
+      const readout = h('span.chart-readout');
+      const host = h('div.chart-host');
+      chartHost.append(
+        h(
+          'div.chart-block',
+          null,
+          h(
+            'div.chart-head',
+            null,
+            h('i.key', {style: {'--c': `var(${ch.color})`}}),
+            h('span', null, ch.label),
+            h('span.faint', null, ch.unit),
+            readout,
+          ),
+          host,
+        ),
+      );
+      charts[ch.key] = /** @type {TimeChart} */ (
+        group.add(
+          new TimeChart(host, {
+            key: ch.key,
+            label: ch.label,
+            unit: ch.unit,
+            color: ch.color,
+            height: ch.height,
+            minRange: ch.minRange,
+            floor: ch.floor,
+            ceilAtLeast: ch.ceilAtLeast,
+            decimals: ch.decimals ?? 0,
+            gapMs: 5000,
+            readout,
+            live: true,
+            sticky: true,
+            xMode: 'relative',
+          }),
+        )
+      );
+    }
+  }
+  function destroyCharts() {
+    group?.destroy();
+    group = null;
+    swap(chartHost);
+  }
+  /** @param {boolean} [force] */
+  function drawCharts(force = false) {
+    if (!details.open) return;
+    const t = Date.now();
+    if (!force && t - lastChartAt < CHART_MS) return;
+    lastChartAt = t;
+    buildCharts();
+    if (!group) return;
+    const now = ctx.now(),
+      laps = st.analysis?.laps ?? st.active?.laps ?? [];
+    charts.power.setFtp(ctx.ftp());
+    for (const c of Object.values(charts)) c.setData(st.buffer, {laps});
+    group.setFull(now - windowMin * 60000, now);
+  }
+  details.addEventListener('toggle', () => {
+    prefs.set('srad.chartsOpen', details.open);
+    if (details.open) drawCharts(true);
+    else destroyCharts();
+  });
+  renderWindows();
+
+  return {
+    render(/** @type {Set<string>} */ topics) {
+      const m = ctx.measurements();
+      const lc = ctx.liveCtx();
+      const s = sessionView({active: st.active, analysis: st.analysis, now: ctx.now()});
+      show(recPill, s.recording);
+      show(notRec, !s.recording);
+      show(lapBox, s.recording);
+      text(/** @type {Element} */ (recPill.lastChild), s.time);
+      text(lapNum, String(s.lap));
+      text(lapTime, s.lapTime);
+      text(lapCmp, s.compare);
+      const p = powerView(m, ctx.ftp());
+      text(watts, p.text);
+      data(power, 'z', p.zone ? String(p.zone) : null);
+      data(power, 'missing', p.ok ? null : 'true');
+      text(zone, p.zoneText || p.note || '—');
+      text(pct, p.pct);
+      show(ruler, p.ruler !== null);
+      if (p.ruler !== null) marker.style.setProperty('--pos', `${(p.ruler * 100).toFixed(1)}%`);
+      const hv = hrView(m, ctx.hrMax(), st.snap?.hardware?.heartRate?.present !== false);
+      hr.set({...hv, note: hv.ok ? hv.zoneText : hv.note});
+      data(hr.node, 'z', hv.zone ? String(hv.zone) : null);
+      cad.set(valueView(m, 'cadence'));
+      speed.set(valueView(m, 'speed', 1));
+      for (const f of fields) f.m.set(fieldValue(f.key, lc));
+      cool.render();
+      const busy = ctx.session.busy;
+      show(lapBtn, s.recording);
+      show(stopBtn, s.recording);
+      show(startBtn, !s.recording);
+      for (const b of [lapBtn, stopBtn, startBtn]) /** @type {HTMLButtonElement} */ (b).disabled = busy;
+      if (topics.has('all') || topics.has('buffer') || topics.has('analysis') || topics.has('live'))
+        drawCharts(!topics.has('live'));
+    },
+    destroy() {
+      destroyCharts();
+    },
+  };
 }

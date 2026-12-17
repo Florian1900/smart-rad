@@ -6,6 +6,8 @@
 
 /** Mindestabstand zwischen zwei „live“-Ereignissen je Browser. */
 export const LIVE_MS = 1000;
+/** Toleranz für den Takt der Live-Schleife (ms). */
+export const LIVE_SLACK_MS = 100;
 /** Volles Bild spätestens nach dieser Zeit, auch ohne Änderung (Uhren, Laufzeiten, Klimawerte). */
 export const STATE_MS = 15_000;
 /** Mindestabstand zwischen zwei „state“-Ereignissen, wenn sich etwas ändert. */
@@ -44,6 +46,23 @@ const SMART_LIVE = [
   'autoStarted',
 ];
 
+/**
+ * Messwerte, die sich während der Fahrt laufend ändern. Die übrigen (Rohwerte, Funkstärke, Eigenwärme)
+ * kommen mit dem vollen Bild – höchstens 15 s alt, für Einstellungen und Diagnose genau genug.
+ */
+const MEASUREMENTS_LIVE = [
+  'power',
+  'cadence',
+  'speed',
+  'heartRate',
+  'temperature',
+  'humidity',
+  'avg3',
+  'avg15',
+  'avg30',
+  'rulePower',
+];
+
 /** @param {Record<string, any>} obj @param {string[]} keys */
 const pick = (obj, keys) => Object.fromEntries(keys.filter(k => k in obj).map(k => [k, obj[k]]));
 
@@ -55,8 +74,12 @@ const pick = (obj, keys) => Object.fromEntries(keys.filter(k => k in obj).map(k 
 export function liveOf(snap) {
   /** @type {Record<string, {value: any, status: string, ageSeconds: number | null}>} */
   const measurements = {};
-  for (const [k, m] of Object.entries(snap.measurements ?? {}))
-    measurements[k] = {value: m?.value ?? null, status: m?.status, ageSeconds: m?.ageSeconds ?? null};
+  for (const k of MEASUREMENTS_LIVE) {
+    const m = snap.measurements?.[k];
+    if (!m) continue;
+    const age = typeof m.ageSeconds === 'number' ? Math.round(m.ageSeconds * 10) / 10 : null;
+    measurements[k] = {value: m.value ?? null, status: m.status, ageSeconds: age};
+  }
   const c = snap.control;
   return {
     timestamp: snap.timestamp,
@@ -66,11 +89,13 @@ export function liveOf(snap) {
 }
 
 /**
- * Nur Wahrheitswerte und Texte – Zahlen (Alter, Laufzeiten, Funkstärke) lösen kein neues Bild aus.
+ * Nur Wahrheitswerte und Texte – Zahlen (Alter, Laufzeiten, Funkstärke) lösen kein neues Bild aus. Auch
+ * Zahlen in Texten nicht: Zeitstempel („…T16:17:20.002Z“) und Sätze wie „Puls 146 bpm“ ändern sich jede
+ * Sekunde; ohne Maske ginge sonst alle 2 s das volle Bild (~8 KB) raus.
  * @param {unknown} v
  * @returns {unknown}
  */
-function discrete(v) {
+export function discrete(v) {
   if (Array.isArray(v)) return v.map(discrete);
   if (v && typeof v === 'object')
     return Object.fromEntries(
@@ -78,6 +103,7 @@ function discrete(v) {
         .filter(([, x]) => typeof x !== 'number')
         .map(([k, x]) => [k, discrete(x)]),
     );
+  if (typeof v === 'string') return v.replace(/\d+(?:[.,]\d+)?/g, '#');
   return v;
 }
 
@@ -121,7 +147,27 @@ export function fingerprint(snap) {
 }
 
 /**
- * Entscheidet je Browser, was gesendet wird.
+ * Nur die Felder, die sich seit dem letzten Senden geändert haben (merkt sich den gesendeten Stand).
+ * @param {Record<string, any>} obj
+ * @param {Map<string, string>} sent
+ */
+function changedOnly(obj, sent) {
+  /** @type {Record<string, any>} */
+  const out = {};
+  for (const [k, v] of Object.entries(obj)) {
+    const j = JSON.stringify(v);
+    if (sent.get(k) !== j) {
+      out[k] = v;
+      sent.set(k, j);
+    }
+  }
+  return out;
+}
+
+/**
+ * Entscheidet je Browser, was gesendet wird. Lüfterfelder im „live“ nur, wenn sie sich seit dem letzten
+ * Ereignis geändert haben – die Oberfläche führt sie fort (js/stream.js). Nach jedem „state“ beginnt der
+ * Vergleich neu, ein Neuverbinden bekommt einen neuen Streamer und zuerst ein volles Bild.
  * @returns {{next(snap: any, now: number): Array<['live' | 'state', any]>}}
  */
 export function createStreamer() {
@@ -129,6 +175,9 @@ export function createStreamer() {
     lastState = -Infinity;
   /** @type {string | null} */
   let lastPrint = null;
+  /** @type {Map<string, string>} */
+  const sentControl = new Map(),
+    sentSmart = new Map();
   return {
     next(snap, now) {
       /** @type {Array<['live' | 'state', any]>} */
@@ -139,10 +188,31 @@ export function createStreamer() {
         out.push(['state', snap]);
         lastState = lastLive = now;
         lastPrint = print;
+        sentControl.clear();
+        sentSmart.clear();
+        const c = snap.control;
+        if (c) {
+          changedOnly(pick(c, CONTROL_LIVE), sentControl);
+          if (c.smart) changedOnly(pick(c.smart, SMART_LIVE), sentSmart);
+        }
         return out;
       }
-      if (now - lastLive >= LIVE_MS) {
-        out.push(['live', liveOf(snap)]);
+      // Kleine Toleranz: die 1-Hz-Schleife schwankt (SQLite, Regel), sonst fällt ab und zu ein „live“ aus.
+      if (now - lastLive >= LIVE_MS - LIVE_SLACK_MS) {
+        /** @type {Record<string, any>} */
+        const live = liveOf(snap);
+        if (live.control) {
+          const {smart, ...rest} = live.control;
+          /** @type {Record<string, any>} */
+          const control = changedOnly(rest, sentControl);
+          if (smart) {
+            const s = changedOnly(smart, sentSmart);
+            if (Object.keys(s).length) control.smart = s;
+          }
+          if (Object.keys(control).length) live.control = control;
+          else delete live.control;
+        }
+        out.push(['live', live]);
         lastLive = now;
       }
       return out;

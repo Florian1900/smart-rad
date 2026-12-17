@@ -4,7 +4,15 @@ import assert from 'node:assert/strict';
 import {TelemetryStore} from '../src/store.js';
 import {createAppServer} from '../src/http.js';
 import {WorkoutStore} from '../src/workouts.js';
-import {liveOf, fingerprint, createStreamer, LIVE_MS, STATE_MS, STATE_MIN_MS} from '../src/live-stream.js';
+import {
+  liveOf,
+  fingerprint,
+  discrete,
+  createStreamer,
+  LIVE_MS,
+  STATE_MS,
+  STATE_MIN_MS,
+} from '../src/live-stream.js';
 
 const T0 = Date.parse('2026-12-17T18:00:00Z');
 const snap = (over = {}) => ({
@@ -90,6 +98,127 @@ test('Streamer: zuerst state, dann höchstens 1×/s live, state bei Änderung (g
     names = names.concat(s.next(off, t).map(([n]) => n));
   assert.equal(names.filter(n => n === 'state').length, 1, 'ohne Änderung alle 15 s');
   assert.ok(names.filter(n => n === 'live').length >= 13);
+});
+
+test('Streamer: ein Takt, der ein paar ms zu früh kommt, lässt kein live ausfallen', () => {
+  const s = createStreamer();
+  s.next(snap(), 0);
+  // Schleife schwankt: 1000, 1950, 2990 … – jedes Mal ein live
+  const names = [1000, 1950, 2990, 3960].flatMap(t => s.next(snap(), t).map(([n]) => n));
+  assert.deepEqual(names, ['live', 'live', 'live', 'live']);
+  assert.deepEqual(s.next(snap(), 4400), [], 'deutlich zu früh bleibt still');
+});
+
+/** Bild wie aus dem Simulator: Zeitstempel und Texte mit Zahlen ändern sich jede Sekunde. */
+function realistic(sec) {
+  const at = new Date(T0 + sec * 1000).toISOString();
+  const m = (value, unit, source = 'esp') => ({
+    value,
+    unit,
+    status: 'valid',
+    source,
+    updatedAt: at,
+    ageSeconds: 0.2984904170000227 + (sec % 3) / 10,
+    entityId: `sensor/${unit}`,
+  });
+  return snap({
+    timestamp: at,
+    links: {
+      sensor: {
+        label: 'Sensorstation',
+        connected: true,
+        since: new Date(T0).toISOString(),
+        lastEventAt: at,
+        lastStateAt: at,
+        error: null,
+      },
+      fan: {
+        label: 'Funkstation',
+        connected: true,
+        since: new Date(T0).toISOString(),
+        lastEventAt: at,
+        error: null,
+      },
+    },
+    readiness: {
+      heartRate: {ok: true, reason: `Puls ${120 + sec} bpm`},
+      room: {ok: true, reason: `Raum ${(21 + sec / 100).toFixed(2)} °C`},
+    },
+    climate: {calibration: 'vorläufig', room: m(21 + sec / 100, '°C'), selfHeat: m(0.79, 'K')},
+    measurements: {
+      power: m(160 + sec, 'W', 'ble'),
+      cadence: m(90, 'rpm', 'ble'),
+      speed: m(26.8, 'km/h', 'ble'),
+      heartRate: m(120 + sec, 'bpm'),
+      temperature: m(21.42, '°C'),
+      humidity: m(48, '%'),
+      temperatureRaw: m(22.21, '°C'),
+      humidityRaw: m(42, '%'),
+      selfHeat: m(0.79, 'K'),
+      sensorWifi: m(-63, 'dBm'),
+      fanWifi: m(-60, 'dBm'),
+      avg3: m(161, 'W', 'derived'),
+      avg15: m(158, 'W', 'derived'),
+      avg30: m(157, 'W', 'derived'),
+      rulePower: m(158, 'W', 'derived'),
+    },
+  });
+}
+
+test('FEHLER: Zeitstempel und Zahlen in Texten lösen kein volles Bild aus', () => {
+  assert.equal(discrete('Puls 146 bpm'), 'Puls # bpm');
+  assert.equal(discrete('2026-12-17T16:17:20.002Z'), '#-#-#T#:#:#Z');
+  assert.equal(fingerprint(realistic(1)), fingerprint(realistic(7)));
+  const s = createStreamer();
+  const names = [];
+  for (let sec = 0; sec < 14; sec++) names.push(...s.next(realistic(sec), sec * 1000).map(([n]) => n));
+  assert.deepEqual(
+    names.filter(n => n === 'state'),
+    ['state'],
+    'nur das erste Bild ist voll',
+  );
+  assert.equal(names.filter(n => n === 'live').length, 13);
+  // Bedeutung zählt weiter: anderer Text (nicht nur andere Zahl) → neues Bild
+  const refused = realistic(20);
+  refused.readiness.heartRate.reason = 'Pulsgurt getrennt';
+  assert.notEqual(fingerprint(refused), fingerprint(realistic(20)));
+});
+
+test('live: unter 1 KB, nur laufende Messwerte, Alter auf 0,1 s gerundet', () => {
+  const l = liveOf(realistic(3));
+  const size = JSON.stringify(l).length;
+  assert.ok(size < 1024, `live ist ${size} Byte`);
+  assert.equal(l.measurements.sensorWifi, undefined, 'Funkstärke kommt mit dem vollen Bild');
+  assert.equal(l.measurements.selfHeat, undefined);
+  assert.equal(l.measurements.power.ageSeconds, 0.3);
+  assert.equal(l.measurements.rulePower.value, 158);
+});
+
+test('Streamer: Lüfterfelder im live nur bei Änderung; die Oberfläche führt sie fort', async () => {
+  const {mergeLive} = await import('../src/public/js/stream.js');
+  const s = createStreamer();
+  const a = realistic(0);
+  a.control.reason = 'Kühlbedarf 40 % → I';
+  const [[, state]] = s.next(a, 0);
+  const b = realistic(1);
+  b.control.reason = 'Kühlbedarf 40 % → I';
+  const [[name, quiet]] = s.next(b, 1000);
+  assert.equal(name, 'live');
+  assert.equal(quiet.control, undefined, 'nichts geändert: keine Lüfterfelder');
+  const c = realistic(2);
+  c.control.reason = 'Kühlbedarf 55 % → II';
+  c.control.smart.level = 'Stufe II';
+  const [[, loud]] = s.next(c, 2000);
+  assert.deepEqual(loud.control, {reason: 'Kühlbedarf 55 % → II', smart: {level: 'Stufe II'}});
+  // Oberfläche: fortschreiben ergibt denselben Stand wie das volle Bild
+  let base = state;
+  for (const l of [quiet, loud]) base = mergeLive(base, l);
+  assert.equal(base.control.reason, 'Kühlbedarf 55 % → II');
+  assert.equal(base.control.smart.level, 'Stufe II');
+  assert.equal(base.control.smart.demand, 40, 'unverändertes Feld bleibt');
+  assert.equal(base.control.settings.watt2, 185, 'Einstellungen aus dem vollen Bild bleiben');
+  assert.equal(base.measurements.power.value, 162);
+  assert.equal(base.measurements.power.unit, 'W');
 });
 
 async function server(opts = {}) {

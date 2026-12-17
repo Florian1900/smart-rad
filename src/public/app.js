@@ -112,6 +112,12 @@ const ctx = {
   toast,
   awake,
   now: () => Date.now() + st.offset,
+  /** Geräteprofil (phone, tablet, tv, desktop), siehe js/device.js. */
+  get device() {
+    return document.documentElement.dataset.device ?? 'desktop';
+  },
+  sheetOpen: () => $('#sheet').dataset.open === 'true',
+  dialogOpen: () => Boolean(/** @type {HTMLDialogElement} */ ($('#dialog')).open),
   get stale() {
     return !st.snap || Date.now() - st.snapAt > STALE_MS;
   },

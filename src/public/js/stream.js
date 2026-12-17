@@ -1,5 +1,5 @@
 // @ts-check
-// 4.0: Live-Strom (SSE, ?v=2). „state“ bringt das volle Bild, „live“ 1×/s Messwerte und Lüfterstand;
+// 4.0: Live-Strom (SSE, ?v=2). „state“ bringt das volle Bild, „live“ 1×/s Messwerte und geänderte Lüfterfelder;
 // beides wird hier zu einem Bild zusammengeführt (state.snap) – die Ansichten sehen keinen Unterschied.
 // Wächter: kommt 10 s nichts, wird neu verbunden (Fire TV im Standby, schwaches WLAN).
 import {api} from './ui.js';
@@ -81,9 +81,12 @@ export function createStream(store, {log}) {
       base = s;
       accept(s, 'state');
     });
+    // Live-Teile bringen Lüfterfelder nur bei Änderung: deshalb fortschreiben statt nur einsetzen.
     listen('live', l => {
       const s = mergeLive(base, l);
-      if (s) accept(s, 'live');
+      if (!s) return;
+      base = s;
+      accept(s, 'live');
     });
     listen('telemetry', s => {
       base = s;

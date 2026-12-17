@@ -4,6 +4,7 @@
 // Aktionen: Training starten (mit Automatik), Runde, beenden, Lüfter-Aktionen, Sperren.
 import {api, confirmDialog} from './ui.js';
 import {duration} from './core.js';
+import {fanAsk, serverAction} from './model.js';
 
 /**
  * @param {ReturnType<typeof import('./store.js').createStore>} store
@@ -189,46 +190,17 @@ export function createSession(store, {go, toast}) {
   }
 
   /**
-   * Lüfter-Aktion über /api/action. Power und Boost bei unklarem Lüfterzustand nur nach Rückfrage.
-   * @param {string} action
-   * @param {string} [confirm]
+   * Lüfter-Aktion über /api/action. Rückfragen kommen aus model.fanAsk (für alle Ansichten gleich).
+   * @param {string} action auch auto_start_on / auto_start_off (Start mit Angabe, ob der Lüfter läuft)
    */
-  async function fan(action, confirm = '') {
+  async function fan(action) {
     if (busy || !action) return false;
-    const c = st.snap?.control;
-    if (action === 'fan_power_on' || action === 'fan_power_off' || action === 'toggle_power') {
-      const ok = await confirmDialog({
-        title:
-          action === 'fan_power_on'
-            ? 'Lüfter einschalten?'
-            : action === 'fan_power_off'
-              ? 'Lüfter ausschalten?'
-              : 'Power-Taste senden?',
-        tone: 'warn',
-        confirmLabel: 'Power-Taste senden',
-        body: [
-          'Sendet einmal die Power-Taste. Der Lüfter meldet nichts zurück – kurz hinschauen, ob er umgeschaltet hat.',
-        ],
-      });
-      if (!ok) return false;
-      if (action !== 'toggle_power') confirm = 'POWER_TOGGLE';
-    }
-    if (action === 'boost_start' && c?.smart?.fanPower !== 'an') {
-      const ok = await confirmDialog({
-        title: 'Boost senden?',
-        tone: 'warn',
-        confirmLabel: 'Boost',
-        body: [
-          'Der Lüfter ist laut SMART RAD nicht sicher an. Boost sendet die höchste Stufe, aber nie Power.',
-        ],
-      });
-      if (!ok) return false;
-      confirm = 'BOOST';
-    }
+    const ask = fanAsk(action, st.snap?.control);
+    if (ask.dialog && !(await confirmDialog(ask.dialog))) return false;
     busy = true;
     store.emit('busy');
     try {
-      const r = await api.post('/api/action', {action, confirm});
+      const r = await api.post('/api/action', {action: serverAction(action), confirm: ask.confirm});
       if (r?.message) toast(r.message, 'ok');
       log(r?.message ?? action, 'ok');
       return true;
@@ -238,6 +210,21 @@ export function createSession(store, {go, toast}) {
     } finally {
       busy = false;
       store.emit('busy');
+    }
+  }
+
+  /**
+   * Selbststart an/aus (Smart Auto startet beim Losfahren, stoppt nach Stillstand).
+   * @param {boolean} on
+   */
+  async function setAutoArm(on) {
+    try {
+      await api.post('/api/control/smart', {autoArm: on});
+      toast(on ? 'Selbststart an' : 'Selbststart aus', 'ok');
+      return true;
+    } catch (e) {
+      toast(/** @type {Error} */ (e).message, 'crit');
+      return false;
     }
   }
 
@@ -263,6 +250,7 @@ export function createSession(store, {go, toast}) {
     lap,
     stop,
     fan,
+    setAutoArm,
     lock,
     log,
     get busy() {

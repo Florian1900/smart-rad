@@ -220,6 +220,45 @@
   .sprite {
     display: none;
   }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .spacer {
+    flex: 1;
+  }
+  /* Zonenfarbe aus data-z (Leistung Z1–Z7; Puls Z1–Z5 nutzt dieselbe Rampe ohne Z4/Z7) */
+  [data-z='1'] {
+    --zc: var(--z1);
+  }
+  [data-z='2'] {
+    --zc: var(--z2);
+  }
+  [data-z='3'] {
+    --zc: var(--z3);
+  }
+  [data-z='4'] {
+    --zc: var(--z4);
+  }
+  [data-z='5'] {
+    --zc: var(--z5);
+  }
+  [data-z='6'] {
+    --zc: var(--z6);
+  }
+  [data-z='7'] {
+    --zc: var(--z7);
+  }
+  .hrz[data-z='4'] {
+    --zc: var(--z5);
+  }
+  .hrz[data-z='5'] {
+    --zc: var(--z6);
+  }
   .icon {
     width: 1.25em;
     height: 1.25em;
@@ -450,6 +489,9 @@
     background: var(--warn-wash);
     color: var(--warn);
   }
+  .btn.strong {
+    background: var(--raised);
+  }
   .btn.ghost {
     background: transparent;
     color: var(--text-2);
@@ -640,8 +682,29 @@
     white-space: nowrap;
   }
   .metric-note {
+    min-height: 1.15em;
     color: var(--text-3);
     font-size: 0.8125rem;
+  }
+  .metric-line {
+    display: flex;
+    align-items: baseline;
+    font-family: var(--font-num);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    font-size: 2rem;
+    line-height: 1.05;
+    white-space: nowrap;
+  }
+  .metric-line .metric-value {
+    font-size: 1em;
+  }
+  .metric.big .metric-line {
+    font-size: clamp(2.5rem, 11vw, 4.5rem);
+  }
+  .metric[data-z] .metric-note {
+    color: var(--zc);
+    font-weight: 600;
   }
   .metric[data-missing='true'] .metric-value {
     color: var(--text-3);
@@ -1020,7 +1083,705 @@
 
 /* ---------- Ansichten ---------- */
 @layer views {
-  /* Fahren, Vollbild, Verlauf und Einstellungen folgen je Phase. */
+  /* ---------- Gemeinsam: Lineal, Zonen-Chip, Geräte, Kühlleiste ---------- */
+  .zone-chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 1.75rem;
+    padding: 0 var(--s3);
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--text-2);
+    font-weight: 700;
+  }
+  [data-z] > * > .zone-chip,
+  [data-z] .power-sub .zone-chip {
+    background: var(--zc);
+    color: var(--text-inv);
+  }
+  .ruler {
+    position: relative;
+    height: 0.625rem;
+    margin-top: var(--s3);
+  }
+  .ruler-track {
+    position: absolute;
+    inset: 0.125rem 0;
+    border-radius: 999px;
+    opacity: 0.55;
+    /* 0–160 % FTP: Zonengrenzen 55/75/90/105/120/150 % */
+    background: linear-gradient(
+      90deg,
+      var(--z1) 0 34.4%,
+      var(--z2) 0 46.9%,
+      var(--z3) 0 56.3%,
+      var(--z4) 0 65.6%,
+      var(--z5) 0 75%,
+      var(--z6) 0 93.8%,
+      var(--z7) 0
+    );
+  }
+  /* 50–100 % HFmax: Grenzen 60/70/80/90 % */
+  .ruler.hr .ruler-track {
+    background: linear-gradient(
+      90deg,
+      var(--z1) 0 20%,
+      var(--z2) 0 40%,
+      var(--z3) 0 60%,
+      var(--z5) 0 80%,
+      var(--z6) 0
+    );
+  }
+  .ruler-marker {
+    position: absolute;
+    top: -0.25rem;
+    bottom: -0.25rem;
+    left: var(--pos, 0%);
+    width: 0.25rem;
+    margin-left: -0.125rem;
+    border-radius: 2px;
+    background: var(--text);
+  }
+  .devices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2) var(--s4);
+    color: var(--text-2);
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+  .device {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+  }
+  .device[data-tone='ok'] .dot {
+    color: var(--ok);
+  }
+  .device[data-tone='warn'] .dot {
+    color: var(--warn);
+  }
+  .device[data-tone='crit'] .dot {
+    color: var(--crit);
+  }
+  .coolbar {
+    display: grid;
+    gap: var(--s3);
+    padding: var(--s3);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+  }
+  .cb-main {
+    display: flex;
+    align-items: center;
+    gap: var(--s4);
+    width: 100%;
+    min-height: var(--tap-ride);
+    padding: var(--s1) var(--s2);
+    border: 0;
+    border-radius: var(--r);
+    background: none;
+    text-align: left;
+  }
+  .cb-main:hover {
+    background: var(--surface-2);
+  }
+  .cb-main > .icon {
+    color: var(--text-3);
+  }
+  .cb-stagebox {
+    display: grid;
+    justify-items: center;
+    min-width: 4.5rem;
+  }
+  .cb-stage {
+    font-size: 2.5rem;
+    line-height: 1;
+  }
+  .cb-note {
+    color: var(--text-3);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+  .coolbar[data-tone='ok'] .cb-stage {
+    color: var(--ok);
+  }
+  .coolbar[data-tone='warn'] .cb-stage {
+    color: var(--warn);
+  }
+  .coolbar[data-tone='info'] .cb-stage {
+    color: var(--info);
+  }
+  .cb-text {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: var(--s1);
+  }
+  .cb-bar > span {
+    background: var(--info);
+  }
+  .cb-reason {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .cb-meta {
+    color: var(--text-3);
+    font-size: 0.8125rem;
+  }
+  .cb-reco {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s3);
+    padding: var(--s3);
+    border-radius: var(--r);
+    background: var(--info-wash);
+    color: var(--info);
+    font-weight: 600;
+  }
+  .cb-reco-text {
+    flex: 1 1 12rem;
+  }
+  .cb-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2);
+  }
+  .cb-actions > .btn {
+    flex: 1 1 6.5rem;
+    padding: 0 var(--s3);
+    font-size: 1rem;
+  }
+
+  /* ---------- Fahren: Bereit ---------- */
+  .ride {
+    display: grid;
+    gap: var(--s5);
+    align-content: start;
+  }
+  .ready-climate {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--s5);
+    font-family: var(--font-num);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    line-height: 1;
+  }
+  .ready-temp {
+    font-size: clamp(4rem, 20vw, 8rem);
+  }
+  .ready-hum {
+    font-size: clamp(2rem, 9vw, 3.5rem);
+    color: var(--text-2);
+  }
+  .fanline {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    width: 100%;
+    min-height: var(--tap-ride);
+    padding: var(--s3) var(--s4);
+    border: 0;
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    text-align: left;
+    font-weight: 600;
+  }
+  .fanline:hover {
+    background: var(--surface-2);
+  }
+  .fanline[data-tone='ok'] .dot {
+    color: var(--ok);
+  }
+  .fanline[data-tone='warn'] .dot {
+    color: var(--warn);
+  }
+  .fanline[data-tone='info'] .dot {
+    color: var(--info);
+  }
+  .fanline[data-tone='idle'] .dot {
+    color: var(--text-3);
+  }
+  .fanline-text {
+    flex: 1;
+  }
+  .fanline-more {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s1);
+    color: var(--text-3);
+  }
+  .start {
+    display: grid;
+    gap: var(--s2);
+  }
+  .title-edit .field {
+    margin-top: var(--s2);
+  }
+  .ready-last .row {
+    border-radius: var(--r-lg);
+    background: var(--surface);
+  }
+  .ready-links {
+    display: flex;
+    justify-content: center;
+  }
+
+  /* ---------- Fahren: Unterwegs ---------- */
+  .ride-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2) var(--s3);
+  }
+  .ride-head .pill.rec {
+    font-size: 1.125rem;
+  }
+  .ride-lap {
+    color: var(--text-2);
+    font-weight: 600;
+  }
+  .power-line {
+    display: flex;
+    align-items: baseline;
+    font-family: var(--font-num);
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    line-height: 0.9;
+    letter-spacing: -0.02em;
+  }
+  .power-value {
+    font-size: clamp(4rem, 18vw, 14rem);
+    color: var(--accent);
+  }
+  [data-missing='true'] .power-value,
+  [data-missing='true'] .hr-value {
+    color: var(--text-3);
+  }
+  .power-line .unit {
+    font-size: clamp(1.25rem, 4vw, 2.5rem);
+  }
+  .power-sub {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s3);
+    margin-top: var(--s2);
+  }
+  .ride-vitals {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: var(--s4);
+    align-items: end;
+  }
+  .ride-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+    gap: var(--s3);
+  }
+  .ride-fields .metric-line {
+    font-size: 1.5rem;
+  }
+  .ride-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+    gap: var(--s3);
+  }
+  /* Quer und breit (Tablet quer, PC, Fernseher): zwei Spalten – Werte links, Kühlung und Knöpfe rechts,
+     alles Wichtige ohne Scrollen. */
+  @media (orientation: landscape) and (min-width: 900px) {
+    .ride[data-state='riding'] {
+      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+      grid-template-areas:
+        'head head'
+        'power cool'
+        'vitals cool'
+        'fields actions'
+        'charts charts';
+      column-gap: var(--s6);
+    }
+    .ride[data-state='riding'] > .ride-head {
+      grid-area: head;
+    }
+    .ride[data-state='riding'] > .ride-power {
+      grid-area: power;
+    }
+    .ride[data-state='riding'] > .ride-vitals {
+      grid-area: vitals;
+    }
+    .ride[data-state='riding'] > .ride-fields {
+      grid-area: fields;
+    }
+    .ride[data-state='riding'] > .coolbar {
+      grid-area: cool;
+      align-self: start;
+    }
+    .ride[data-state='riding'] > .ride-actions {
+      grid-area: actions;
+      align-self: end;
+    }
+    .ride[data-state='riding'] > .ride-charts {
+      grid-area: charts;
+    }
+    .ride[data-state='riding'] .power-value {
+      font-size: clamp(4rem, 24vh, 12rem);
+    }
+    .ride[data-state='ready'] {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-areas:
+        'room fan'
+        'room start'
+        'devices last'
+        'links links';
+      column-gap: var(--s6);
+    }
+    .ride[data-state='ready'] > .ready-room {
+      grid-area: room;
+    }
+    .ride[data-state='ready'] > .fanline {
+      grid-area: fan;
+    }
+    .ride[data-state='ready'] > .devices {
+      grid-area: devices;
+    }
+    .ride[data-state='ready'] > .start {
+      grid-area: start;
+    }
+    .ride[data-state='ready'] > .ready-last {
+      grid-area: last;
+    }
+    .ride[data-state='ready'] > .ready-links {
+      grid-area: links;
+    }
+  }
+  .ride-charts > summary {
+    font-size: 1rem;
+  }
+  .ride-charts .seg {
+    width: max-content;
+    margin-bottom: var(--s3);
+  }
+  .chart-stack {
+    display: grid;
+    gap: var(--s3);
+  }
+  .chart-head {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    padding-left: 2.875rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  .key {
+    width: 0.75rem;
+    height: 0.1875rem;
+    border-radius: 2px;
+    background: var(--c, var(--text-3));
+  }
+  .chart-readout {
+    margin-left: auto;
+    font-family: var(--font-num);
+    font-variant-numeric: tabular-nums;
+  }
+  .chart-canvas {
+    width: 100%;
+    touch-action: pan-y;
+    cursor: crosshair;
+  }
+
+  /* ---------- Kühlung-Blatt ---------- */
+  .cs-status {
+    display: grid;
+    gap: var(--s2);
+  }
+  .cs-mode {
+    font-size: 1.125rem;
+  }
+  .cs-sections {
+    display: grid;
+    gap: var(--s5);
+  }
+  .cs-sec {
+    display: grid;
+    gap: var(--s3);
+  }
+  .cs-sec h3 {
+    color: var(--text-3);
+    font-size: 0.8125rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .stage-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr));
+    gap: var(--s2);
+  }
+  .btn.stage {
+    font-size: 1.5rem;
+  }
+  .btn.stage[data-sent='true'] {
+    box-shadow: inset 0 0 0 2px var(--text-2);
+  }
+  .row.setting {
+    padding-inline: 0;
+    cursor: pointer;
+  }
+  .cs-sections > .row {
+    border-radius: var(--r);
+    background: var(--surface-2);
+  }
+
+  /* ---------- Vollbild-Cockpit ---------- */
+  .full {
+    display: grid;
+    gap: var(--s3) var(--s4);
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: max(var(--s3), env(safe-area-inset-top)) var(--pad) var(--s3);
+    grid-template:
+      'top' auto
+      'power' auto
+      'hr' auto
+      'cad' auto
+      'lap' auto
+      'cool' auto
+      'trace' 14rem
+      'strip' auto / minmax(0, 1fr);
+    align-content: start;
+  }
+  .full:focus {
+    outline: none;
+  }
+  .full-top {
+    grid-area: top;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2) var(--s4);
+  }
+  .full-clock {
+    color: var(--text-2);
+    font-size: 1.25rem;
+  }
+  .full-power {
+    grid-area: power;
+  }
+  .full-hr {
+    grid-area: hr;
+  }
+  .hr-line {
+    display: flex;
+    align-items: baseline;
+    font-family: var(--font-num);
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    line-height: 0.9;
+  }
+  .hr-value {
+    font-size: clamp(3rem, 13vw, 9rem);
+    color: var(--ch-hr);
+  }
+  .full-cad {
+    grid-area: cad;
+    display: flex;
+    gap: var(--s6);
+    align-items: end;
+  }
+  .full-lap {
+    grid-area: lap;
+    display: grid;
+    gap: var(--s1);
+    align-content: start;
+  }
+  .lap-time {
+    font-size: clamp(2.5rem, 10vw, 5rem);
+    line-height: 1;
+  }
+  .full-sub {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s5);
+    margin-top: var(--s2);
+  }
+  .full-sub .metric-line {
+    font-size: 1.5rem;
+  }
+  .full > .coolbar {
+    grid-area: cool;
+  }
+  .full-trace {
+    grid-area: trace;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .trace-legend {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    color: var(--text-3);
+    font-size: 0.8125rem;
+  }
+  .trace-legend .metric-label {
+    margin-right: auto;
+  }
+  .tk {
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 3px;
+    background: linear-gradient(var(--z4), var(--z2));
+  }
+  .tk-hr {
+    height: 0.1875rem;
+    background: var(--ch-hr);
+  }
+  .trace-host {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+  .trace-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .full-strip {
+    grid-area: strip;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+    gap: var(--s3);
+  }
+  .full-strip .metric-line {
+    font-size: 1.375rem;
+  }
+  .full:not([data-bar]) > .coolbar .cb-actions {
+    display: none;
+  }
+  .full-bar {
+    position: fixed;
+    z-index: 30;
+    left: 50%;
+    bottom: max(var(--s4), env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--s2);
+    width: max-content;
+    max-width: calc(100vw - 2 * var(--s4));
+    padding: var(--s2);
+    border-radius: calc(var(--r-lg) + var(--s2));
+    background: var(--raised);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.4);
+  }
+  .full:not([data-bar]) > .full-bar {
+    display: none;
+  }
+  .full-hint {
+    position: fixed;
+    right: var(--pad);
+    bottom: var(--s2);
+    color: var(--text-3);
+    font-size: 0.75rem;
+  }
+  .full[data-bar] > .full-hint {
+    display: none;
+  }
+  /* Quer (Tablet, PC, Fernseher, Handy quer): Cockpit auf einen Blick, ohne Scrollen */
+  @media (orientation: landscape) and (min-width: 700px) {
+    /* Links Leistung über der Kurve, Mitte Puls/Kadenz über der Kühlung, rechts Runde über den Summen.
+       Alles passt in die Bildhöhe; Größen hängen an vh, damit 540 px (Fire TV) wie 1080 px wirken. */
+    .full {
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+      gap: 2vh var(--s4);
+      padding-block: 2vh;
+      grid-template:
+        'top top top' auto
+        'power hr lap' auto
+        'power cad lap' auto
+        'trace cool strip' minmax(0, 1fr) / minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
+    }
+    .full .metric-label {
+      font-size: clamp(0.75rem, 2.6vh, 1rem);
+    }
+    .full .power-value {
+      font-size: clamp(4rem, 22vh, 14rem);
+    }
+    .full .hr-value {
+      font-size: clamp(2.5rem, 12vh, 8rem);
+    }
+    .full .lap-time {
+      font-size: clamp(2rem, 9vh, 5rem);
+    }
+    .full .metric.big .metric-line {
+      font-size: clamp(1.75rem, 7vh, 4.5rem);
+    }
+    .full .metric-line,
+    .full-sub .metric-line,
+    .full-strip .metric-line {
+      font-size: clamp(1rem, 4.4vh, 1.75rem);
+    }
+    .full-sub {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--s2) var(--s3);
+      margin-top: 1vh;
+    }
+    .full-lap .metric-note,
+    .full-strip .metric-note,
+    .full-sub .metric-note {
+      display: none;
+    }
+    .full-strip {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-content: start;
+      gap: 1.5vh var(--s3);
+      overflow: hidden;
+    }
+    .full .metric-note:empty {
+      display: none;
+    }
+    .full > .coolbar {
+      align-self: stretch;
+      align-content: start;
+      overflow: hidden;
+      padding: var(--s2);
+    }
+    .full > .coolbar .cb-main {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: start;
+      gap: var(--s2) var(--s3);
+      padding: 0;
+    }
+    .full > .coolbar .cb-main > .icon,
+    .full > .coolbar .cb-meta {
+      display: none;
+    }
+    .full > .coolbar .cb-stagebox {
+      min-width: 0;
+      justify-items: start;
+    }
+    .full > .coolbar .cb-stage {
+      font-size: clamp(1.75rem, 8vh, 3.5rem);
+    }
+    .full > .coolbar .cb-reason {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 4;
+      overflow: hidden;
+      font-size: clamp(0.8125rem, 3vh, 1.125rem);
+    }
+  }
+
   .placeholder {
     padding: var(--s8) var(--s4);
     text-align: center;
@@ -1074,13 +1835,18 @@
     position: static;
     padding-left: var(--pad);
   }
+  /* Kopf und Tabs teilen sich eine Zeile: Logo ohne Schriftzug, Tabs kompakt */
+  :root[data-device='tv'] .brand > span {
+    display: none;
+  }
   :root[data-device='tv'] .tabs {
     grid-area: tabs;
     position: static;
+    min-width: 0;
     background: none;
     justify-content: flex-end;
     align-items: center;
-    gap: var(--s2);
+    gap: var(--s1);
     padding: 0 var(--pad) 0 0;
   }
   :root[data-device='tv'] .tab {
@@ -1088,9 +1854,9 @@
     flex-direction: row;
     gap: var(--s2);
     min-height: var(--tap);
-    padding: 0 var(--s4);
+    padding: 0 var(--s3);
     border-radius: 999px;
-    font-size: 0.875rem;
+    font-size: 0.8125rem;
   }
   :root[data-device='tv'] .tab[aria-current='page'] {
     background: var(--surface-2);
@@ -1107,8 +1873,29 @@
     outline: 0.2rem solid var(--focus);
     outline-offset: 0.15rem;
   }
+  /* Programmatischer Fokus auf Inhalt/Vollbild (Seitenwechsel) ohne Rahmen */
+  :root[data-device='tv'] #main:focus,
+  :root[data-device='tv'] .full:focus {
+    outline: none;
+  }
+  /* Vollbild am Fernseher: ohne den Overscan-Rand der Hülle, das Cockpit bringt eigenen Rand mit */
+  :root[data-device='tv'][data-area='full'] .app {
+    grid-template: 'main' 1fr / minmax(0, 1fr);
+    padding: 0;
+  }
+  :root[data-device='tv'][data-area='full'] main {
+    padding: 0;
+  }
   :root[data-device='tv'] .toasts {
     bottom: 4vh;
+  }
+  /* Vollbild: Meldungen oben, die Bedienleiste unten bleibt frei */
+  :root[data-area='full'] .toasts {
+    top: max(var(--s4), env(safe-area-inset-top));
+    bottom: auto;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
   }
 
   @media (prefers-reduced-motion: reduce) {
