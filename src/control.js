@@ -300,6 +300,10 @@ export class FanController {
       activeSeconds: 0,
     };
     this.log = [];
+    /** @type {Record<string, number> | null} 3.3: Einstellungen von Smart Auto (null = Standard) */
+    this.smartSettings = null;
+    /** @type {((action: string, status: string) => void) | null} 3.2: Ereignisse in die Aufzeichnung */
+    this.onRecord = null;
     store.controlView = now => this.view(now);
   }
   entries() {
@@ -308,6 +312,11 @@ export class FanController {
   record(action, status) {
     this.log.push({at: new Date(this.clock()).toISOString(), action, status});
     if (this.log.length > 200) this.log.shift();
+    try {
+      this.onRecord?.(action, status);
+    } catch {
+      // Die Aufzeichnung darf die Regel nie stören.
+    }
   }
   /** Wartet, bis alle eingereihten Funkbefehle erledigt sind. */
   idle() {
@@ -659,6 +668,10 @@ export class FanController {
       powerButton: Boolean(this.powerButton),
       // Was eine Aufzeichnung als Lüfterstufe speichert: simuliert oder zuletzt bestätigt gesendet.
       recordLevel: this.mode === 'Simulation' ? this.label(this.sim) : this.label(this.lastSentLevel),
+      // 3.2: getrennt gespeichert – wirklich gesendet (bestätigt von der Funkstation) und simuliert.
+      sentLevel: this.label(this.lastSentLevel),
+      simLevel: this.mode === 'Simulation' ? this.label(this.sim) : null,
+      algorithm: 'klassisch',
       // 2.2: wirksame Schwellen (nach Raumtemperatur) und Aufwärmzeit des Pulses.
       effectiveThresholds: d.effective ? {...d.effective} : null,
       adaptation: d.adapt

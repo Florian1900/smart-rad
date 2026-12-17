@@ -80,6 +80,12 @@ export interface ControlView {
   levels: string[];
   signals: ('power' | 'hr' | 'temp')[];
   powerButton: boolean;
+  sentLevel?: string | null;
+  simLevel?: string | null;
+  shadowLevel?: string | null;
+  algorithm?: string;
+  demand?: number | null;
+  smart?: unknown;
   recordLevel: string | null;
   /** Schwellen nach Raumtemperatur (Schlüssel wie settings: watt2, hr2 …). */
   effectiveThresholds: Record<string, number> | null;
@@ -118,6 +124,9 @@ export type WorkoutRow = {
   weight_at_start: number | null;
   sample_interval_ms: number | null;
   hr_max_at_start: number | null;
+  algorithm?: string | null;
+  app_version?: string | null;
+  settings_snapshot?: string | null;
 };
 
 export type LapRow = {

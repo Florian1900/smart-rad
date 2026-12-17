@@ -25,6 +25,7 @@ import {
   METRIC_STATUS,
   extent,
 } from './core.js';
+import {fanEvalView} from './core.js';
 import {ChartGroup, TimeChart, LaneChart, renderBars, tok, nearest} from './charts.js';
 import {$, $$, el, api, feedback, confirmDialog, prefs, setText, icon} from './ui.js';
 import {zoneStrip, renderBests} from './overview.js';
@@ -627,6 +628,7 @@ function renderDetail(app, {workout: w, points, analysis}) {
     },
   });
   renderCooling(points, gapMs, labels);
+  loadFanEval(w.id);
   $('#dNotes').value = w.notes ?? '';
   setText($('#dNotesCount'), `${(w.notes ?? '').length} / 2000`);
 }
@@ -683,6 +685,50 @@ function replay(t) {
  * @param {number} gapMs
  * @param {string[] | null} labels
  */
+/** 3.2: Lüfter-Auswertung – aufgezeichnet gegen die Wiedergabe jedes Algorithmus (ohne Funk). */
+async function loadFanEval(id) {
+  $('#dFanTable').replaceChildren();
+  setText($('#dFanNote'), 'Lade Auswertung …');
+  try {
+    const r = await api.get(`/api/workouts/${id}/fan`);
+    if (detail?.w.id !== id) return;
+    const v = fanEvalView(r);
+    setText($('#dFanMeta'), v.meta);
+    $('#dFanTable').replaceChildren(
+      el(
+        'thead',
+        {},
+        el(
+          'tr',
+          {},
+          el('th', {attrs: {scope: 'col'}, text: ''}),
+          ...v.columns.map(c => el('th', {attrs: {scope: 'col'}, class: 'r', text: c})),
+        ),
+      ),
+      el(
+        'tbody',
+        {},
+        ...v.rows.map(([label, ...cells]) =>
+          el(
+            'tr',
+            {},
+            el('th', {attrs: {scope: 'row'}, text: label}),
+            ...cells.map(c => el('td', {class: 'r', text: c})),
+          ),
+        ),
+      ),
+    );
+    setText($('#dFanNote'), v.note);
+    setText($('#dFanEventsSummary'), `Ereignisse (${r.events.length})`);
+    $('#dFanEvents').replaceChildren(
+      ...r.events.map(e =>
+        el('li', {}, el('time', {text: new Date(e.at).toLocaleTimeString('de-DE')}), ` ${e.detail}`),
+      ),
+    );
+  } catch (e) {
+    setText($('#dFanNote'), `Auswertung nicht verfügbar: ${e.message}`);
+  }
+}
 function renderCooling(points, gapMs, labels) {
   const temps = points.map(p => p.temperature).filter(Number.isFinite),
     hums = points.map(p => p.humidity).filter(Number.isFinite);

@@ -2,6 +2,7 @@
 import {analyzeSamples, orderedSamples} from './analytics.js';
 import {openWorkoutDatabase} from './workouts/db.js';
 import {log as rootLog} from './log.js';
+import {VERSION} from './version.js';
 import {SUMMARY_SQL, emptyLiveStats, addPoint, formatSummary} from './workouts/stats.js';
 
 const log = rootLog.child('aufzeichnung');
@@ -18,8 +19,36 @@ const FAN_LEVELS = new Map([
  * Was die Aufzeichnung aus einer Momentaufnahme liest (Store-Snapshot oder Test-Ersatz).
  * @typedef {{measurements?: Record<string, {status: string, value: number | null}>,
  *   control?: {mode?: string, lastCommand?: string | null, simulatedLevel?: string | null,
- *     recordLevel?: string | null} | null}} SampleSnapshot
+ *     recordLevel?: string | null, sentLevel?: string | null, simLevel?: string | null,
+ *     shadowLevel?: string | null, demand?: number | null} | null}} SampleSnapshot
  */
+/**
+ * Welcher Algorithmus beim Start regelte.
+ * @param {any} snapshot
+ */
+function algorithmOf(snapshot) {
+  const c = snapshot?.control;
+  if (!c) return null;
+  if (c.mode === 'Manuell') return 'manuell';
+  return c.algorithm ?? 'klassisch';
+}
+/**
+ * Einstellungs-Schnappschuss beim Start: Lüfterregel, Modus, Kalibrierung der Temperatur.
+ * @param {any} snapshot
+ */
+function settingsSnapshot(snapshot) {
+  const c = snapshot?.control ?? null,
+    k = snapshot?.climate ?? null;
+  return {
+    mode: c?.mode ?? null,
+    levels: c?.levels ?? null,
+    signals: c?.signals ?? null,
+    settings: c?.settings ?? null,
+    smart: c?.smart ?? null,
+    climate: k ? {firmware: k.firmware, calibration: k.calibration, params: k.params} : null,
+  };
+}
+
 export class WorkoutStore {
   /**
    * @param {string} [file]
@@ -95,8 +124,9 @@ export class WorkoutStore {
       'INSERT OR REPLACE INTO workout_summaries(workout_id,summary) VALUES(?,?)',
     );
     this.stmtInsertSample = this.db
-      .prepare(`INSERT INTO samples(workout_id,at,power,cadence,speed,heart_rate,temperature,humidity,fan_level)
-      VALUES(?,?,?,?,?,?,?,?,?)`);
+      .prepare(`INSERT INTO samples(workout_id,at,power,cadence,speed,heart_rate,temperature,humidity,fan_level,
+      fan_sent,fan_simulated,fan_shadow,temp_raw,demand) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+    this.stmtEvent = this.db.prepare('INSERT INTO workout_events(workout_id,at,kind,detail) VALUES(?,?,?,?)');
     this.stmtPoints = this.db
       .prepare(`SELECT at,power,cadence,speed,heart_rate AS heartRate,temperature,humidity,fan_level AS fanLevel
       FROM samples WHERE workout_id=? ORDER BY at,id LIMIT ?`);
@@ -191,9 +221,18 @@ export class WorkoutStore {
     try {
       const r = this.db
         .prepare(
-          'INSERT INTO workouts(started_at,title,ftp_at_start,weight_at_start,hr_max_at_start,sample_interval_ms) VALUES(?,?,?,?,?,1000)',
+          'INSERT INTO workouts(started_at,title,ftp_at_start,weight_at_start,hr_max_at_start,sample_interval_ms,algorithm,app_version,settings_snapshot) VALUES(?,?,?,?,?,1000,?,?,?)',
         )
-        .run(now, title.trim(), user.ftp, user.weightKg, user.hrMax ?? null);
+        .run(
+          now,
+          title.trim(),
+          user.ftp,
+          user.weightKg,
+          user.hrMax ?? null,
+          algorithmOf(snapshot),
+          VERSION,
+          JSON.stringify(settingsSnapshot(snapshot)),
+        );
       this.activeId = Number(r.lastInsertRowid);
       this.lastSampleAt = null;
       this.lastActivityAt = now;
@@ -321,6 +360,13 @@ export class WorkoutStore {
       get('temperature'),
       get('humidity'),
       fan,
+      // 3.2: getrennt, was wirklich gesendet wurde, was die Simulation wollte und was Smart Auto im
+      // Schattenbetrieb gewählt hätte; dazu der Rohwert der Temperatur und der Kühlbedarf (0–100 %).
+      c.sentLevel ?? null,
+      c.simLevel ?? null,
+      c.shadowLevel ?? null,
+      get('temperatureRaw'),
+      typeof c.demand === 'number' ? c.demand : null,
     ];
     // Start, Runde und Stopp schreiben in einer Transaktion: dort bleibt ein Fehler ein Fehler (Rollback).
     // Im 1-Hz-Takt wird bei einem Schreibfehler gepuffert und später nachgeschrieben.
@@ -547,6 +593,62 @@ export class WorkoutStore {
     }
     return result;
   }
+  /**
+   * Ereignis zur laufenden Einheit (Funkbefehl, Moduswechsel, Verbindung, Komfort …). Ohne Aufzeichnung
+   * nichts. Fehler beim Schreiben brechen nie die Regel oder die Aufzeichnung ab.
+   * @param {string} kind
+   * @param {string} detail
+   */
+  event(kind, detail) {
+    if (this.activeId === null) return false;
+    try {
+      this.stmtEvent.run(
+        this.activeId,
+        this.recordingNow(),
+        String(kind).slice(0, 40),
+        String(detail).slice(0, 300),
+      );
+      return true;
+    } catch (e) {
+      log.warn('Ereignis nicht gespeichert', {err: e});
+      return false;
+    }
+  }
+  /** @param {number} id */
+  events(id) {
+    if (!isId(id)) return [];
+    return /** @type {{at: number, kind: string, detail: string}[]} */ (
+      this.db.prepare('SELECT at,kind,detail FROM workout_events WHERE workout_id=? ORDER BY at,id').all(id)
+    );
+  }
+  /**
+   * Lüfterspur einer Einheit für Auswertung und Wiedergabe (alte Einheiten: nur fan_level).
+   * @param {number} id
+   */
+  fanTrace(id) {
+    if (!isId(id)) return [];
+    const rows = this.db
+      .prepare(
+        `SELECT at,power,heart_rate AS heartRate,temperature,humidity,fan_level AS fanLevel,fan_sent AS fanSent,
+          fan_simulated AS fanSimulated,fan_shadow AS fanShadow,temp_raw AS tempRaw,demand
+          FROM samples WHERE workout_id=? ORDER BY at,id`,
+      )
+      .all(id);
+    return /** @type {import('./replay.js').TracePoint[]} */ (rows);
+  }
+  /**
+   * Gespeicherte Einstellungen einer Einheit (null bei Einheiten vor 3.2).
+   * @param {number} id
+   */
+  settingsOf(id) {
+    const r = /** @type {any} */ (this.stmtHeader.get(id));
+    if (!r?.settings_snapshot) return null;
+    try {
+      return {algorithm: r.algorithm, version: r.app_version, ...JSON.parse(r.settings_snapshot)};
+    } catch {
+      return null;
+    }
+  }
   delete(id) {
     if (!isId(id)) return {ok: false, code: 400, error: 'Ungültige Trainings-ID'};
     if (id === this.activeId) return {ok: false, code: 409, error: 'Aktives Training zuerst beenden'};
@@ -558,6 +660,7 @@ export class WorkoutStore {
         return {ok: false, code: 404, error: 'Training nicht gefunden'};
       }
       this.db.prepare('DELETE FROM samples WHERE workout_id=?').run(id);
+      this.db.prepare('DELETE FROM workout_events WHERE workout_id=?').run(id);
       this.db.prepare('DELETE FROM laps WHERE workout_id=?').run(id);
       this.db.prepare('DELETE FROM workout_summaries WHERE workout_id=?').run(id);
       this.db.prepare('DELETE FROM workouts WHERE id=?').run(id);

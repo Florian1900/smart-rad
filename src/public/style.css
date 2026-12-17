@@ -3766,3 +3766,28 @@ button.best:hover {
 [data-tone='info'] .dot {
   background: var(--info);
 }
+
+/* 3.2 Lüfter-Auswertung */
+.table-fan-eval th[scope='row'] {
+  font-weight: 500;
+  color: var(--text-2);
+}
+.fan-events summary {
+  cursor: pointer;
+  color: var(--text-2);
+  margin-top: 0.5rem;
+}
+.fan-event-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 0;
+  max-height: 16rem;
+  overflow: auto;
+  font-size: 0.85rem;
+  display: grid;
+  gap: 0.2rem;
+}
+.fan-event-list time {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}

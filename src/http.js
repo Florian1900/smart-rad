@@ -16,6 +16,7 @@ import * as exportRoutes from './routes/export.js';
 import * as trainingRoutes from './routes/training.js';
 import * as deviceRoutes from './routes/devices.js';
 import * as climateRoutes from './routes/climate.js';
+import * as replayRoutes from './routes/replay.js';
 
 export {MODULES, SHARED} from './routes/static.js';
 
@@ -31,6 +32,7 @@ const PROTECTED = [
   ...trainingRoutes.routes,
   ...deviceRoutes.routes,
   ...climateRoutes.routes,
+  ...replayRoutes.routes,
   ...staticRoutes.routes,
 ];
 

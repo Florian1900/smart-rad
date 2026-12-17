@@ -609,3 +609,52 @@ export function climateView(c) {
     states,
   };
 }
+
+/**
+ * 3.2: Tabelle „aufgezeichnet gegen Wiedergabe“ aus /api/workouts/:id/fan.
+ * @param {any} r
+ */
+export function fanEvalView(r) {
+  const NAMES = {klassisch: 'Klassisch', smart: 'Smart Auto'};
+  const cols = [
+    ['aufgezeichnet', r.recorded],
+    ...Object.entries(r.replay ?? {}).map(([k, m]) => [`${NAMES[k] ?? k} (Wiedergabe)`, m]),
+  ];
+  const levelNames = [...new Set(cols.flatMap(([, m]) => Object.keys(m?.secondsPerLevel ?? {})))].sort(
+    (a, b) =>
+      a === 'Aus'
+        ? -1
+        : b === 'Aus'
+          ? 1
+          : a === 'unbekannt'
+            ? 1
+            : b === 'unbekannt'
+              ? -1
+              : a.localeCompare(b, 'de'),
+  );
+  const min = s => (typeof s === 'number' ? `${num(s / 60, s < 600 ? 1 : 0)} min` : '—');
+  const rows = [
+    ['Stufenwechsel', ...cols.map(([, m]) => String(m?.changes ?? '—'))],
+    ['Sofortige Rückwechsel (< 60 s)', ...cols.map(([, m]) => String(m?.quickReversals ?? '—'))],
+    [
+      'Reaktion auf Intervalle',
+      ...cols.map(([, m]) =>
+        !m?.intervals
+          ? 'keine Intervalle'
+          : m.reactionSeconds === null
+            ? `keine (${m.intervals}×)`
+            : `Ø ${m.reactionSeconds} s · ${m.intervals - m.intervalsWithoutReaction}/${m.intervals}`,
+      ),
+    ],
+    ...levelNames.map(l => [`Zeit ${l}`, ...cols.map(([, m]) => min(m?.secondsPerLevel?.[l]))]),
+  ];
+  const ALG = {klassisch: 'Klassisch', smart: 'Smart Auto', manuell: 'Manuell'};
+  return {
+    meta: r.algorithm
+      ? `${ALG[r.algorithm] ?? r.algorithm}${r.version ? ` · SMART RAD ${r.version}` : ''}`
+      : 'vor 3.2 aufgezeichnet',
+    columns: cols.map(([name]) => name),
+    rows,
+    note: `${r.note}. Die Wiedergabe rechnet die Fahrt nach, ohne etwas zu senden; „aufgezeichnet“ sind die gesendeten (oder simulierten) Stufen.`,
+  };
+}

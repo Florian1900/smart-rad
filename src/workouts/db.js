@@ -55,6 +55,32 @@ export function openWorkoutDatabase(file) {
     .all()
     .map(x => x.name);
   if (!athleteColumns.includes('hr_max')) db.exec('ALTER TABLE athlete ADD COLUMN hr_max INTEGER');
+  // 3.2: Algorithmus, Version und Einstellungen je Einheit; gesendete, simulierte und Schatten-Stufe je
+  // Messpunkt getrennt; Ereignisse (Funkbefehle, Moduswechsel, Verbindungen). Nur neue Spalten/Tabellen.
+  for (const [col, type] of [
+    ['algorithm', 'TEXT'],
+    ['app_version', 'TEXT'],
+    ['settings_snapshot', 'TEXT'],
+  ])
+    if (!columns.includes(col)) db.exec(`ALTER TABLE workouts ADD COLUMN ${col} ${type}`);
+  const sampleColumns = db
+    .prepare('PRAGMA table_info(samples)')
+    .all()
+    .map(x => x.name);
+  for (const [col, type] of [
+    ['fan_sent', 'TEXT'],
+    ['fan_simulated', 'TEXT'],
+    ['fan_shadow', 'TEXT'],
+    ['temp_raw', 'REAL'],
+    ['demand', 'REAL'],
+  ])
+    if (!sampleColumns.includes(col)) db.exec(`ALTER TABLE samples ADD COLUMN ${col} ${type}`);
+  db.exec(`CREATE TABLE IF NOT EXISTS workout_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      workout_id INTEGER NOT NULL REFERENCES workouts(id) ON DELETE CASCADE,
+      at INTEGER NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS workout_events_by_workout ON workout_events(workout_id,at);`);
   // 3.1: Kalibrierung der Eigenwärme (eigene Tabellen, ältere Versionen ignorieren sie).
   db.exec(`CREATE TABLE IF NOT EXISTS calibration_sessions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

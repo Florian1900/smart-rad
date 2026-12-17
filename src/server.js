@@ -136,6 +136,9 @@ function run() {
   } catch (e) {
     return fail(`PIN/Trainingsdatenbank nicht bereit: ${e.message}`);
   }
+  // 3.2: Funkbefehle, Moduswechsel und Verbindungen gehören zur laufenden Einheit.
+  if (controller) controller.onRecord = (action, status) => workouts.event('luefter', `${action}: ${status}`);
+  store.onEvent(e => workouts.event('geraet', e.text));
   const backups = new BackupJob({
     workouts,
     dir: config.paths.backups ?? join(dirname(config.paths.db), 'backups'),

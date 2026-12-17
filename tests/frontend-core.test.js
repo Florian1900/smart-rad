@@ -285,3 +285,29 @@ test('3.1: climateView zeigt Werte, Zustände mit Ton und kommt ohne Firmware 3.
   assert.deepEqual(old.states, []);
   assert.equal(climateView({firmware: '3.0.0', room: m(null, 'stale')}).room, '—');
 });
+
+test('3.2: fanEvalView baut die Vergleichstabelle aus aufgezeichnet und Wiedergabe', async () => {
+  const {fanEvalView} = await import('../src/public/js/core.js');
+  const m = (changes, sec) => ({
+    changes,
+    quickReversals: 0,
+    intervals: 2,
+    reactionSeconds: 40,
+    intervalsWithoutReaction: 1,
+    secondsPerLevel: sec,
+  });
+  const v = fanEvalView({
+    algorithm: 'klassisch',
+    version: '3.0.0',
+    note: 'Einstellungen dieser Einheit verwendet',
+    recorded: m(4, {'Stufe I': 600, 'Stufe II': 1200}),
+    replay: {klassisch: m(5, {'Stufe I': 900, Aus: 60})},
+  });
+  assert.equal(v.meta, 'Klassisch · SMART RAD 3.0.0');
+  assert.deepEqual(v.columns, ['aufgezeichnet', 'Klassisch (Wiedergabe)']);
+  assert.deepEqual(v.rows[0], ['Stufenwechsel', '4', '5']);
+  assert.deepEqual(v.rows[2], ['Reaktion auf Intervalle', 'Ø 40 s · 1/2', 'Ø 40 s · 1/2']);
+  assert.equal(v.rows[3][0], 'Zeit Aus', 'Aus steht vorn');
+  assert.deepEqual(v.rows.at(-1), ['Zeit Stufe II', '20 min', '—']);
+  assert.match(fanEvalView({recorded: m(0, {}), replay: {}, note: 'x'}).meta, /vor 3.2/);
+});
