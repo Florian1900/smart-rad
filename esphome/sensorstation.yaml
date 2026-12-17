@@ -14,9 +14,13 @@
 #
 # Die Geräte werden NICHT per fester MAC eingetragen: Die Sensorstation sucht
 # Pulsgurte und Trainer selbst und meldet sie an SMART RAD („BLE Geräte in der
-# Nähe“). Auswahl in SMART RAD unter System → Geräte in der Nähe, oder
-# automatisch (Puls: stärkstes Signal, Trainer: stärkster Trainer).
+# Nähe“). Auswahl in SMART RAD unter Einstellungen → Geräte und Verbindungen,
+# oder automatisch (zuletzt genutztes Gerät, sonst das stärkste in der Nähe).
 # Die gewählte Adresse bleibt nach einem Neustart erhalten (Flash).
+#
+# Firmware 3.1: Bluetooth-Kern in smart_rad_ble.h (ohne ESP getestet:
+# esphome/tests/ble_test.cpp) – strenge Adressprüfung, keine Nachbargeräte in der
+# Automatik, Wechsel bei stummem Gurt, begrenzter Speicher, Plausibilitätsprüfung.
 #
 # SMART RAD liest alle Werte über den Webserver (/events) – Home Assistant
 # ist nicht nötig. Passwörter stehen in secrets.yaml (Vorlage:
@@ -28,7 +32,7 @@ esphome:
   friendly_name: SMART RAD Sensor
   project:
     name: florian1900.smart-rad-sensor
-    version: "3.0.0"
+    version: "3.1.0"
   includes:
     - smart_rad_ble.h
     - smart_rad_temp.h
@@ -63,6 +67,9 @@ safe_mode:
 wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
+  # ESPHome-Standard auf dem ESP32 (auch schon in 3.0) – hier ausdrücklich, damit er nicht unbemerkt sinkt: nie mit
+  # einem schwächer gesicherten Netz gleichen Namens verbinden.
+  min_auth_mode: WPA2
 
 web_server:
   port: 80
@@ -81,7 +88,8 @@ packages:
   trainer: !include packages/trainer_ble.yaml
   heartrate: !include packages/heartrate_ble.yaml
 
-# Bluetooth-Suche: Pulsgurte (Service 0x180D) und Trainer (Service 0x1826 oder Name „KICKR…“) merken.
+# Bluetooth-Suche: Pulsgurte (Service 0x180D) und Trainer (Service 0x1826 oder Name „KICKR…“, nicht HEADWIND/CLIMB)
+# merken – Einordnung in smart_rad::classify.
 esp32_ble_tracker:
   scan_parameters:
     active: true
@@ -94,10 +102,8 @@ esp32_ble_tracker:
               if (uuid == esp32_ble_tracker::ESPBTUUID::from_uint16(0x1826)) ftms = true;
             }
             const std::string name = x.get_name();
-            if (ftms || name.rfind("KICKR", 0) == 0)
-              smart_rad::remember(x.address_uint64(), name, x.get_rssi(), 't');
-            else if (hr)
-              smart_rad::remember(x.address_uint64(), name, x.get_rssi(), 'h');
+            const char kind = smart_rad::classify(hr, ftms, name);
+            if (kind != 0) smart_rad::remember(x.address_uint64(), name, x.get_rssi(), kind, millis());
 
 i2c:
   sda: GPIO21
@@ -214,7 +220,8 @@ interval:
   - interval: 5s
     then:
       - lambda: |-
-          id(ble_nearby).publish_state(smart_rad::json());
+          // Gewählte/verbundene Geräte zuerst: in voller Umgebung fehlt so nie das eigene.
+          id(ble_nearby).publish_state(smart_rad::json(millis(), id(hr_addr), id(trainer_addr)));
   # Modell weiterrechnen und einen stummen Sensor erkennen (> 30 s ohne gültigen Wert → NaN = Sensorfehler).
   - interval: 10s
     then:

@@ -16,6 +16,11 @@
 # „Trainer Status“ sagt SMART RAD, woran es liegt:
 #   verbunden · verbinde · sucht (kein Trainer funkt) · nicht_gefunden (gewählter
 #   Trainer funkt nicht) · abgelehnt:N (N Versuche gescheitert, Pause)
+#
+# 3.1: Die Entscheidung trifft smart_rad::supervise (smart_rad_ble.h, getestet).
+# „auto“ nimmt zuerst den zuletzt genutzten Trainer, sonst den stärksten in der
+# Nähe (nie schwächer als -90 dBm); einen, der dreimal ablehnt, 5 min lang nicht.
+# Nach einem Neustart zeigt „Trainer Adresse“ wieder die gespeicherte Wahl.
 # =====================================================================
 
 globals:
@@ -27,6 +32,11 @@ globals:
     type: bool
     restore_value: true
     initial_value: 'true'
+  # Zuletzt mit Messwerten genutzter Trainer: „auto“ nimmt ihn zuerst (bleibt im Flash).
+  - id: trainer_preferred
+    type: uint64_t
+    restore_value: true
+    initial_value: '0'
   - id: kickr_packets
     type: uint32_t
     restore_value: false
@@ -56,6 +66,11 @@ globals:
     type: bool
     restore_value: false
     initial_value: 'false'
+  # Verbunden: Zeit der Verbindung oder des letzten gültigen Pakets.
+  - id: trainer_alive_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
 
 ble_client:
   # Platzhalter-Adresse: die echte setzt trainer_connect zur Laufzeit.
@@ -69,6 +84,7 @@ ble_client:
             id(trainer_try_ms) = 0;
             id(trainer_fails) = 0;
             id(trainer_was_connected) = true;
+            id(trainer_alive_ms) = millis();
             id(trainer_status).publish_state("verbunden");
             id(kickr_ble_link).publish_state(true);
     on_disconnect:
@@ -76,14 +92,20 @@ ble_client:
         - lambda: |-
             if (!id(trainer_was_connected) && id(trainer_try_ms) != 0) {
               // Verbindungsaufbau gescheitert (Trainer lehnt ab, z. B. schon mit Zwift per Bluetooth verbunden).
-              id(trainer_fails) += 1;
-              id(trainer_fail_ms) = millis();
-              ESP_LOGW("trainer", "Verbindung gescheitert (%u. Versuch)", (unsigned) id(trainer_fails));
+              smart_rad::SlotState s;
+              s.auto_mode = id(trainer_auto);
+              s.addr = id(trainer_addr);
+              s.fails = id(trainer_fails);
+              smart_rad::count_failure(s, millis());
+              id(trainer_fails) = s.fails;
+              id(trainer_fail_ms) = s.fail_ms;
+              ESP_LOGW("trainer", "Verbindung gescheitert (%u. Versuch)", (unsigned) s.fails);
             } else {
               ESP_LOGW("trainer", "Bluetooth getrennt");
             }
             id(trainer_try_ms) = 0;
             id(trainer_was_connected) = false;
+            id(trainer_alive_ms) = 0;
             id(kickr_ble_link).publish_state(false);
             id(kickr_power).publish_state(NAN);
             id(kickr_cadence).publish_state(NAN);
@@ -124,61 +146,66 @@ text:
             }
             const uint64_t mac = smart_rad::parse_mac(x);
             if (mac == 0) {
-              ESP_LOGW("trainer", "Ungültige Adresse: '%s' (erwartet AA:BB:CC:DD:EE:FF oder auto)", x.c_str());
+              ESP_LOGW("trainer", "Ungültige Adresse verworfen (erwartet AA:BB:CC:DD:EE:FF oder auto)");
               return;
             }
             id(trainer_auto) = false;
             id(trainer_addr) = mac;
-            ESP_LOGI("trainer", "Auswahl: fest %s", x.c_str());
+            ESP_LOGI("trainer", "Auswahl: fest %s", smart_rad::mac_str(mac).c_str());
         # Neue Wahl: Fehlversuche vergessen; sofort verbinden, wenn der Trainer gerade funkt.
         - lambda: |-
             id(trainer_fails) = 0;
-            if (id(trainer_addr) != 0 && smart_rad::seen_within(id(trainer_addr), 15000))
+            if (id(trainer_addr) != 0 && smart_rad::seen_within(id(trainer_addr), smart_rad::ADVERT_MS, millis()))
               id(trainer_connect).execute();
             else
               id(trainer_ble).disconnect();
 
 interval:
-  # Nicht verbunden? Nur verbinden, wenn der Trainer gerade funkt (siehe oben).
+  # Alle 5 s: verbinden, abbrechen oder wechseln – Entscheidung in smart_rad::supervise.
   - interval: 5s
     then:
       - lambda: |-
           const uint32_t now = millis();
-          auto status = [](const std::string &s) {
-            if (id(trainer_status).state != s) id(trainer_status).publish_state(s);
-          };
-          if (id(trainer_ble).connected()) {
-            status("verbunden");
-            return;
+          // Nach dem Start die gespeicherte Wahl wieder anzeigen: Adresse und Modus stehen im Flash, der Text nicht.
+          static bool shown = false;
+          if (!shown) {
+            shown = true;
+            id(trainer_preferred) = smart_rad::initial_preferred(id(trainer_preferred), id(trainer_addr));
+            const bool automatic = id(trainer_auto) || id(trainer_addr) == 0;
+            id(trainer_address_text).publish_state(automatic ? std::string("auto") : smart_rad::mac_str(id(trainer_addr)));
           }
-          if (id(trainer_try_ms) != 0) {
-            if (now - id(trainer_try_ms) < 25000) {
-              status("verbinde");
-              return;
-            }
+          const bool connected = id(trainer_ble).connected();
+          if (connected) smart_rad::touch(id(trainer_addr), 't', now);
+          smart_rad::SlotState s;
+          s.connected = connected;
+          s.auto_mode = id(trainer_auto);
+          s.addr = id(trainer_addr);
+          s.preferred = id(trainer_preferred);
+          s.try_ms = id(trainer_try_ms);
+          s.fails = id(trainer_fails);
+          s.fail_ms = id(trainer_fail_ms);
+          s.alive_ms = id(trainer_alive_ms);
+          const smart_rad::Step step = smart_rad::supervise('t', s, now);
+          if (step.action == smart_rad::Act::CONNECT) {
+            id(trainer_fails) = smart_rad::fails_for_target(id(trainer_addr), step.target, id(trainer_fails));
+            id(trainer_addr) = step.target;
+            id(trainer_connect).execute();
+          } else if (step.action == smart_rad::Act::ABORT) {
             // Versuch hängt: abbrechen, damit die Bluetooth-Suche wieder läuft.
             ESP_LOGW("trainer", "Verbindungsversuch nach 25 s abgebrochen");
+            smart_rad::count_failure(s, now);
+            id(trainer_fails) = s.fails;
+            id(trainer_fail_ms) = s.fail_ms;
             id(trainer_try_ms) = 0;
-            id(trainer_fails) += 1;
-            id(trainer_fail_ms) = now;
+            id(trainer_ble).disconnect();
+          } else if (step.action == smart_rad::Act::SWITCH) {
+            ESP_LOGW("trainer", "%s sendet keine Daten – ein anderer Trainer funkt, wechsle",
+                     smart_rad::mac_str(step.target).c_str());
+            smart_rad::drop_quiet(step.target, now);
+            if (id(trainer_preferred) == step.target) id(trainer_preferred) = 0;
             id(trainer_ble).disconnect();
           }
-          if (id(trainer_fails) >= 3 && now - id(trainer_fail_ms) < 60000) {
-            status("abgelehnt:" + std::to_string(id(trainer_fails)));
-            return;
-          }
-          uint64_t candidate = 0;
-          if (id(trainer_auto))
-            candidate = smart_rad::strongest('t');
-          else if (id(trainer_addr) != 0 && smart_rad::seen_within(id(trainer_addr), 15000))
-            candidate = id(trainer_addr);
-          if (candidate == 0) {
-            status(id(trainer_auto) ? "sucht" : "nicht_gefunden");
-            return;
-          }
-          id(trainer_addr) = candidate;
-          status("verbinde");
-          id(trainer_connect).execute();
+          if (id(trainer_status).state != step.status) id(trainer_status).publish_state(step.status);
   - interval: 2s
     then:
       - lambda: |-
@@ -196,8 +223,8 @@ interval:
           }
 
 sensor:
-  # Rohdaten: FTMS Indoor Bike Data (Bluetooth SIG Fitness Machine Service 1.0, 4.9).
-  # Ein Paket kann Felder auslassen (Flag-Bits); nur vorhandene Felder werden gemeldet.
+  # Rohdaten: FTMS Indoor Bike Data (Bluetooth SIG Fitness Machine Service 1.0, 4.9), ausgewertet in
+  # smart_rad::parse_indoor_bike: nur vorhandene Felder, abgeschnittene Pakete verworfen, Unplausibles NaN.
   - platform: ble_client
     type: characteristic
     ble_client_id: trainer_ble
@@ -208,25 +235,19 @@ sensor:
     notify: true
     update_interval: never
     lambda: |-
-      const size_t n = x.size();
-      if (n < 2) return NAN;
-      const uint16_t flags = x[0] | (x[1] << 8);
-      size_t i = 2;
-      float speed = NAN, cadence = NAN, power = NAN;
-      // Bit 0 "More Data" = 0 -> Momentangeschwindigkeit vorhanden (uint16, 0,01 km/h)
-      if (!(flags & 0x0001)) { if (i + 2 > n) return NAN; speed = (x[i] | (x[i + 1] << 8)) / 100.0f; i += 2; }
-      if (flags & 0x0002) i += 2;  // Durchschnittsgeschwindigkeit
-      if (flags & 0x0004) { if (i + 2 > n) return NAN; cadence = (x[i] | (x[i + 1] << 8)) / 2.0f; i += 2; }
-      if (flags & 0x0008) i += 2;  // Durchschnittskadenz
-      if (flags & 0x0010) i += 3;  // Gesamtstrecke (uint24)
-      if (flags & 0x0020) i += 2;  // Widerstandsstufe
-      if (flags & 0x0040) { if (i + 2 > n) return NAN; power = (int16_t) (x[i] | (x[i + 1] << 8)); i += 2; }
+      const smart_rad::BikeData d = smart_rad::parse_indoor_bike(x);
+      if (!d.ok) return NAN;
+      const uint32_t now = millis();
       id(kickr_packets) += 1;
-      id(kickr_last_packet_ms) = millis();
-      if (!std::isnan(speed)) id(kickr_speed).publish_state(speed);
-      if (!std::isnan(cadence)) id(kickr_cadence).publish_state(cadence);
-      if (!std::isnan(power)) id(kickr_power).publish_state(power < 0 ? 0 : power);
-      return power;
+      id(kickr_last_packet_ms) = now;
+      id(trainer_alive_ms) = now;
+      // Liefert Werte: als bevorzugten Trainer merken (nur bei Wechsel geschrieben).
+      if (id(trainer_preferred) != id(trainer_addr)) id(trainer_preferred) = id(trainer_addr);
+      smart_rad::mark_alive(id(trainer_addr));
+      if (!std::isnan(d.speed)) id(kickr_speed).publish_state(d.speed);
+      if (!std::isnan(d.cadence)) id(kickr_cadence).publish_state(d.cadence);
+      if (!std::isnan(d.power)) id(kickr_power).publish_state(d.power);
+      return d.power;
 
   # Werte höchstens 1x pro Sekunde (SMART RAD rechnet mit 1-Hz-Werten). NaN (Trainer getrennt/still) geht sofort
   # durch – ein einfaches throttle verwürfe es, und der letzte Wert bliebe stehen.

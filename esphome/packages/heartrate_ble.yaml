@@ -10,6 +10,13 @@
 # 15 s). Vorher versuchte der ESP es alle 10 s auch ohne Gurt – jeder Versuch hielt
 # die Bluetooth-Suche bis zu 20 s an, und der Trainer wurde nicht mehr gefunden.
 # „Puls Status“: verbunden · verbinde · sucht · nicht_gefunden · abgelehnt:N
+#
+# 3.1: Entscheidung in smart_rad::supervise (smart_rad_ble.h, getestet). „auto“
+# nimmt zuerst den zuletzt genutzten Gurt, sonst den stärksten in der Nähe (nie
+# schwächer als -90 dBm: nicht der Gurt der Nachbarn). Liefert der verbundene Gurt
+# 20 s keinen Puls (abgelegt) und ein anderer funkt, wechselt der ESP auf ihn.
+# Einen Gurt, der dreimal ablehnt, nimmt „auto“ 5 min lang nicht. Nach einem
+# Neustart zeigt „Puls Adresse“ wieder die gespeicherte Wahl.
 # =====================================================================
 
 globals:
@@ -21,6 +28,11 @@ globals:
     type: bool
     restore_value: true
     initial_value: 'true'
+  # Zuletzt mit Puls genutzter Gurt: „auto“ nimmt ihn zuerst (bleibt im Flash).
+  - id: hr_preferred
+    type: uint64_t
+    restore_value: true
+    initial_value: '0'
   - id: hr_last_ms
     type: uint32_t
     restore_value: false
@@ -41,6 +53,11 @@ globals:
     type: bool
     restore_value: false
     initial_value: 'false'
+  # Verbunden: Zeit der Verbindung oder des letzten gültigen Pulswerts.
+  - id: hr_alive_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
 
 ble_client:
   - mac_address: "00:00:00:00:00:00"
@@ -49,8 +66,7 @@ ble_client:
     on_connect:
       then:
         - lambda: |-
-            // find() statt []: [] legte für einen noch nicht gesehenen Gurt einen leeren Eintrag (Art '\0') an,
-            // der die JSON-Liste „BLE Geräte in der Nähe“ abschnitt.
+            // find() statt []: [] legte für einen noch nicht gesehenen Gurt einen leeren Eintrag an.
             const auto it = smart_rad::seen().find(id(hr_addr));
             const std::string name = (it == smart_rad::seen().end() || it->second.name.empty())
                                          ? smart_rad::mac_str(id(hr_addr))
@@ -59,20 +75,27 @@ ble_client:
             id(hr_try_ms) = 0;
             id(hr_fails) = 0;
             id(hr_was_connected) = true;
+            id(hr_alive_ms) = millis();
             id(hr_status).publish_state("verbunden");
             id(hr_active).publish_state(name);
     on_disconnect:
       then:
         - lambda: |-
             if (!id(hr_was_connected) && id(hr_try_ms) != 0) {
-              id(hr_fails) += 1;
-              id(hr_fail_ms) = millis();
-              ESP_LOGW("puls", "Verbindung gescheitert (%u. Versuch)", (unsigned) id(hr_fails));
+              smart_rad::SlotState s;
+              s.auto_mode = id(hr_auto);
+              s.addr = id(hr_addr);
+              s.fails = id(hr_fails);
+              smart_rad::count_failure(s, millis());
+              id(hr_fails) = s.fails;
+              id(hr_fail_ms) = s.fail_ms;
+              ESP_LOGW("puls", "Verbindung gescheitert (%u. Versuch)", (unsigned) s.fails);
             } else {
               ESP_LOGW("puls", "Pulsgurt getrennt");
             }
             id(hr_try_ms) = 0;
             id(hr_was_connected) = false;
+            id(hr_alive_ms) = 0;
             id(hr_active).publish_state("Keiner");
             id(hr_present).publish_state(false);
             id(hr_bpm).publish_state(NAN);
@@ -106,63 +129,69 @@ text:
             if (x == "auto") {
               id(hr_auto) = true;
               id(hr_addr) = 0;
-              ESP_LOGI("puls", "Auswahl: automatisch (stärkstes Signal)");
+              ESP_LOGI("puls", "Auswahl: automatisch (zuletzt genutzter, sonst stärkster Gurt)");
               return;
             }
             const uint64_t mac = smart_rad::parse_mac(x);
             if (mac == 0) {
-              ESP_LOGW("puls", "Ungültige Adresse: '%s' (erwartet AA:BB:CC:DD:EE:FF oder auto)", x.c_str());
+              ESP_LOGW("puls", "Ungültige Adresse verworfen (erwartet AA:BB:CC:DD:EE:FF oder auto)");
               return;
             }
             id(hr_auto) = false;
             id(hr_addr) = mac;
-            ESP_LOGI("puls", "Auswahl: fest %s", x.c_str());
+            ESP_LOGI("puls", "Auswahl: fest %s", smart_rad::mac_str(mac).c_str());
         - lambda: |-
             id(hr_fails) = 0;
-            if (id(hr_addr) != 0 && smart_rad::seen_within(id(hr_addr), 15000))
+            if (id(hr_addr) != 0 && smart_rad::seen_within(id(hr_addr), smart_rad::ADVERT_MS, millis()))
               id(hr_connect).execute();
             else
               id(hr_ble).disconnect();
 
 interval:
+  # Alle 5 s: verbinden, abbrechen oder wechseln – Entscheidung in smart_rad::supervise.
   - interval: 5s
     then:
       - lambda: |-
           const uint32_t now = millis();
-          auto status = [](const std::string &s) {
-            if (id(hr_status).state != s) id(hr_status).publish_state(s);
-          };
-          if (id(hr_ble).connected()) {
-            status("verbunden");
-            return;
+          // Nach dem Start die gespeicherte Wahl wieder anzeigen: Adresse und Modus stehen im Flash, der Text nicht.
+          static bool shown = false;
+          if (!shown) {
+            shown = true;
+            id(hr_preferred) = smart_rad::initial_preferred(id(hr_preferred), id(hr_addr));
+            const bool automatic = id(hr_auto) || id(hr_addr) == 0;
+            id(hr_address_text).publish_state(automatic ? std::string("auto") : smart_rad::mac_str(id(hr_addr)));
           }
-          if (id(hr_try_ms) != 0) {
-            if (now - id(hr_try_ms) < 25000) {
-              status("verbinde");
-              return;
-            }
+          const bool connected = id(hr_ble).connected();
+          if (connected) smart_rad::touch(id(hr_addr), 'h', now);
+          smart_rad::SlotState s;
+          s.connected = connected;
+          s.auto_mode = id(hr_auto);
+          s.addr = id(hr_addr);
+          s.preferred = id(hr_preferred);
+          s.try_ms = id(hr_try_ms);
+          s.fails = id(hr_fails);
+          s.fail_ms = id(hr_fail_ms);
+          s.alive_ms = id(hr_alive_ms);
+          const smart_rad::Step step = smart_rad::supervise('h', s, now);
+          if (step.action == smart_rad::Act::CONNECT) {
+            id(hr_fails) = smart_rad::fails_for_target(id(hr_addr), step.target, id(hr_fails));
+            id(hr_addr) = step.target;
+            id(hr_connect).execute();
+          } else if (step.action == smart_rad::Act::ABORT) {
             ESP_LOGW("puls", "Verbindungsversuch nach 25 s abgebrochen");
+            smart_rad::count_failure(s, now);
+            id(hr_fails) = s.fails;
+            id(hr_fail_ms) = s.fail_ms;
             id(hr_try_ms) = 0;
-            id(hr_fails) += 1;
-            id(hr_fail_ms) = now;
+            id(hr_ble).disconnect();
+          } else if (step.action == smart_rad::Act::SWITCH) {
+            ESP_LOGW("puls", "%s liefert keinen Puls – ein anderer Gurt funkt, wechsle",
+                     smart_rad::mac_str(step.target).c_str());
+            smart_rad::drop_quiet(step.target, now);
+            if (id(hr_preferred) == step.target) id(hr_preferred) = 0;
             id(hr_ble).disconnect();
           }
-          if (id(hr_fails) >= 3 && now - id(hr_fail_ms) < 60000) {
-            status("abgelehnt:" + std::to_string(id(hr_fails)));
-            return;
-          }
-          uint64_t candidate = 0;
-          if (id(hr_auto))
-            candidate = smart_rad::strongest('h');
-          else if (id(hr_addr) != 0 && smart_rad::seen_within(id(hr_addr), 15000))
-            candidate = id(hr_addr);
-          if (candidate == 0) {
-            status(id(hr_auto) ? "sucht" : "nicht_gefunden");
-            return;
-          }
-          id(hr_addr) = candidate;
-          status("verbinde");
-          id(hr_connect).execute();
+          if (id(hr_status).state != step.status) id(hr_status).publish_state(step.status);
   - interval: 2s
     then:
       - lambda: |-
@@ -183,13 +212,15 @@ sensor:
     notify: true
     update_interval: never
     lambda: |-
-      // Heart Rate Measurement: Bit 0 der Flags = 16-Bit-Wert, sonst 8 Bit.
-      if (x.size() < 2) return NAN;
-      const bool wide = x[0] & 0x01;
-      if (wide && x.size() < 3) return NAN;
-      const float bpm = wide ? (x[1] | (x[2] << 8)) : x[1];
-      if (bpm <= 0) return NAN;
-      id(hr_last_ms) = millis();
+      // Heart Rate Measurement, ausgewertet in smart_rad::parse_heart_rate (8/16 Bit, unter 25 oder über 250 = NaN).
+      const float bpm = smart_rad::parse_heart_rate(x);
+      if (std::isnan(bpm)) return NAN;
+      const uint32_t now = millis();
+      id(hr_last_ms) = now;
+      id(hr_alive_ms) = now;
+      // Liefert Puls: als bevorzugten Gurt merken (nur bei Wechsel geschrieben).
+      if (id(hr_preferred) != id(hr_addr)) id(hr_preferred) = id(hr_addr);
+      smart_rad::mark_alive(id(hr_addr));
       if (!id(hr_present).state) id(hr_present).publish_state(true);
       id(hr_bpm).publish_state(bpm);
       return bpm;

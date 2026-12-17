@@ -2,6 +2,23 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [Unveröffentlicht]
+
+### Firmware 3.1 (beide ESP32)
+
+- **Geräteerkennung:** „auto“ nimmt zuerst das zuletzt genutzte Gerät (im Flash), sonst das stärkste in der Nähe –
+  nie eines unter −90 dBm (Nachbarn). Liefert ein verbundener Gurt 20 s keinen Puls und ein anderer funkt, wechselt
+  die Sensorstation; ein Gerät, das dreimal ablehnt, wählt sie 5 min nicht. KICKR HEADWIND und KICKR CLIMB zählen
+  nicht mehr als Trainer. Ein verbundenes Gerät bleibt in „BLE Geräte in der Nähe“, auch wenn es nicht mehr wirbt;
+  gewählte Geräte stehen dort zuerst.
+- **Nach einem Neustart** zeigen „Puls Adresse“ und „Trainer Adresse“ wieder die gespeicherte Wahl.
+- **Härter:** strenge Adressprüfung (kein `-1`, `0x`, Null- oder Broadcast-Adresse), höchstens 24 gemerkte Geräte,
+  Gerätenamen UTF-8-sicher gekürzt, unplausible Messwerte (über 3000 W, 250 1/min, 100 km/h, Puls unter 25 oder
+  über 250) verworfen, WLAN mindestens WPA2. Funkstation: Befehle laufen nacheinander statt sich zu überlagern,
+  ein zweiter Power-Druck innerhalb von 2 s wird verworfen, kein Log-Strom übers WLAN.
+- Bluetooth-Kern als getestetes C++ (`esphome/smart_rad_ble.h`, `esphome/tests/ble_test.cpp`); `./dev.sh firmware`
+  prüft zusätzlich die ESPHome-Konfiguration aller Firmwares.
+
 ## [4.0.0] – 2026-12
 
 Neue Oberfläche mit drei Bereichen für Handy, Tablet, Fernseher und PC, am Fire TV ganz mit der Fernbedienung.

@@ -131,12 +131,16 @@ docker run --rm -it --device=/dev/ttyUSB0 -v "$PWD:/config" ghcr.io/esphome/esph
 Feste Bluetooth-Adressen sind nicht nötig. Die Sensorstation sucht selbst nach Pulsgurten (Heart Rate Service
 `0x180D`) und Trainern (Fitness Machine Service `0x1826`) und verbindet sich im Modus **Automatisch**:
 
-- **Puls:** mit dem Gurt mit dem stärksten Signal. Wer zwei Gurte hat, legt einfach den anderen an.
-- **Trainer:** mit dem stärksten Trainer in Reichweite.
+- **Puls:** zuerst mit dem zuletzt genutzten Gurt, sonst mit dem stärksten in der Nähe. Wer zwei Gurte hat,
+  legt einfach den anderen an: Liefert der verbundene 20 s keinen Puls, wechselt die Sensorstation.
+- **Trainer:** zuerst mit dem zuletzt genutzten, sonst mit dem stärksten Trainer in Reichweite.
+- Geräte mit schwachem Signal (unter −90 dBm, z. B. beim Nachbarn) wählt die Automatik nie neu, ein Gerät, das
+  dreimal ablehnt, 5 Minuten lang nicht. Wahoos Zubehör ohne Trainerdaten (KICKR HEADWIND, KICKR CLIMB) zählt
+  nicht als Trainer.
 
 In SMART RAD unter **Einstellungen → Geräte und Verbindungen** (Abschnitt „Bluetooth in der Nähe“) siehst du
 alle gefundenen Geräte mit Name, Adresse und Signalstärke und kannst eines **fest wählen** („Wählen“). Die Wahl
-bleibt im ESP32 gespeichert, auch nach einem Neustart.
+bleibt im ESP32 gespeichert, auch nach einem Neustart (ab Firmware 3.1 zeigt SMART RAD sie danach auch wieder an).
 
 Tipps:
 

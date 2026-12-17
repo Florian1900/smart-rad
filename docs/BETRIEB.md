@@ -178,4 +178,5 @@ Die Sensorstation in der Box misst ihre eigene Abwärme mit. Firmware 3.0 zieht 
 
 Firmware-Änderungen in `esphome/` mit ESPHome flashen (über WLAN: `esphome run sensorstation.yaml`). Während des
 Flashens ist der ESP getrennt; SMART RAD zeigt das an und verbindet sich danach von selbst neu. Eine fest
-gewählte Bluetooth-Adresse bleibt erhalten.
+gewählte Bluetooth-Adresse bleibt erhalten. Vorher prüfen: `./dev.sh firmware` (C++-Tests und
+ESPHome-Konfiguration mit den Vorlagen-Secrets).

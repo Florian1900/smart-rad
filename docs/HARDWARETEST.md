@@ -18,6 +18,8 @@ Jeden Punkt abhaken; bei einem Fehler das Log des ESP32 (`esphome logs sensorsta
       (oder „fest konfiguriert“).
 - [ ] Fahren → Kühlung → Stufe von Hand: I, II, III einzeln senden – Lüfter wechselt jeweils hörbar.
 - [ ] Power-Taste (mit Bestätigung): Lüfter schaltet um.
+- [ ] Ab Firmware 3.1: im Webinterface der Funkstation zweimal schnell „Power umschalten“ → nur einmal gefunkt,
+      Log „Power-Taste verworfen“. Stufe und Power direkt nacheinander → beide kommen an.
 
 ## Sensorstation
 
@@ -31,7 +33,10 @@ Jeden Punkt abhaken; bei einem Fehler das Log des ESP32 (`esphome logs sensorsta
 
 - [ ] **Automatisch:** Gurt anlegen → innerhalb von ~15 s Puls in SMART RAD, „Aktiver Pulsgurt“ zeigt den Namen.
 - [ ] **Gurt wechseln:** ersten Gurt ablegen (oder Batterie raus), zweiten anlegen → nach ~15–30 s Puls vom
-      zweiten Gurt, Name wechselt.
+      zweiten Gurt, Name wechselt. Ab Firmware 3.1 auch, wenn der erste nur abgelegt wird und verbunden bleibt
+      (Log: „liefert keinen Puls – ein anderer Gurt funkt, wechsle“).
+- [ ] **Neustart in Automatik:** Sensorstation neu starten → verbindet sich wieder mit dem zuletzt genutzten Gurt,
+      SMART RAD zeigt „Automatisch“ (nicht „Wahl unbekannt“).
 - [ ] **Fest wählen:** in „Bluetooth in der Nähe“ bei einem Gurt „Wählen“ → Status „Fest: …“, nur dieser Gurt
       wird genutzt.
 - [ ] **Fest übersteht Neustart:** Sensorstation neu starten (Taste „Sensorstation Neustart“) → verbindet sich

@@ -41,12 +41,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # Dasselbe wie ./dev.sh firmware, nur mit dem g++ des Runners statt aus dem ESPHome-Image.
-      - name: Eigenwärme-Korrektur (esphome/tests)
+      - name: Bluetooth und Eigenwärme-Korrektur (esphome/tests)
         working-directory: esphome
         run: |
           g++ --version
-          g++ -std=c++17 -Wall -Wextra -Werror -O1 -o "$RUNNER_TEMP/temp_test" tests/temp_test.cpp
-          "$RUNNER_TEMP/temp_test"
+          for t in tests/*_test.cpp; do
+            g++ -std=c++17 -Wall -Wextra -Werror -O1 -o "$RUNNER_TEMP/$(basename "$t" .cpp)" "$t"
+            "$RUNNER_TEMP/$(basename "$t" .cpp)"
+          done
 
   docker:
     name: Docker-Image bauen

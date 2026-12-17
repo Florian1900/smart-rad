@@ -19,7 +19,9 @@ esphome:
   friendly_name: SMART RAD Funkstation
   project:
     name: florian1900.smart-rad-fan
-    version: "3.0.0"
+    version: "3.1.0"
+  includes:
+    - smart_rad_fan.h
 
 esp32:
   board: esp32dev
@@ -49,11 +51,15 @@ wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
   power_save_mode: none
+  # ESPHome-Standard auf dem ESP32 (auch schon in 3.0) – hier ausdrücklich, damit er nicht unbemerkt sinkt: nie mit
+  # einem schwächer gesicherten Netz gleichen Namens verbinden.
+  min_auth_mode: WPA2
 
 web_server:
   port: 80
   version: 3
   local: true
+  log: false # kein Log-Strom übers WLAN: spart Funkzeit bei schwachem Empfang
   auth:
     username: smart-rad
     password: !secret web_password
@@ -66,48 +72,63 @@ remote_transmitter:
 
 # Funkprotokoll der Fernbedienung (RC-Switch, 320 µs Pulsdauer, 8 Wiederholungen).
 # Codes der Original-Fernbedienung: Power 707025, Stufe 1 707032, Stufe 2 707028, Stufe 3 707026.
+#
+# 3.1: Alle Befehle laufen nacheinander durch send_code. Ein Befehl funkt ~0,35 s; ein zweiter, der früher käme,
+# würde sich mit ihm überlagern, und der Lüfter verstünde keinen von beiden. Höchstens 4 warten; ein fünfter wird
+# verworfen (ESPHome schreibt das ins Log). SMART RAD sendet nie mehrere gleichzeitig, das trifft nur Klickserien im
+# Webinterface des ESP.
+script:
+  - id: send_code
+    mode: queued
+    max_runs: 4
+    parameters:
+      code: string
+      name: string
+    then:
+      - remote_transmitter.transmit_rc_switch_raw:
+          code: !lambda return code;
+          protocol: {pulse_length: 320, sync: [1, 31], zero: [1, 3], one: [3, 1]}
+          repeat: {times: 8, wait_time: 0ms}
+      - logger.log:
+          format: "%s gesendet"
+          args: ["name.c_str()"]
+      - delay: 450ms
+
 button:
   - platform: template
     name: "Stufe I"
     icon: mdi:fan-speed-1
     on_press:
-      - remote_transmitter.transmit_rc_switch_raw:
-          code: "000010101100100111011000"
-          protocol: {pulse_length: 320, sync: [1, 31], zero: [1, 3], one: [3, 1]}
-          repeat: {times: 8, wait_time: 0ms}
-      - logger.log: "Stufe I gesendet"
+      - script.execute: {id: send_code, code: "000010101100100111011000", name: "Stufe I"}
 
   - platform: template
     name: "Stufe II"
     icon: mdi:fan-speed-2
     on_press:
-      - remote_transmitter.transmit_rc_switch_raw:
-          code: "000010101100100111010100"
-          protocol: {pulse_length: 320, sync: [1, 31], zero: [1, 3], one: [3, 1]}
-          repeat: {times: 8, wait_time: 0ms}
-      - logger.log: "Stufe II gesendet"
+      - script.execute: {id: send_code, code: "000010101100100111010100", name: "Stufe II"}
 
   - platform: template
     name: "Stufe III"
     icon: mdi:fan-speed-3
     on_press:
-      - remote_transmitter.transmit_rc_switch_raw:
-          code: "000010101100100111010010"
-          protocol: {pulse_length: 320, sync: [1, 31], zero: [1, 3], one: [3, 1]}
-          repeat: {times: 8, wait_time: 0ms}
-      - logger.log: "Stufe III gesendet"
+      - script.execute: {id: send_code, code: "000010101100100111010010", name: "Stufe III"}
 
   # Ein/Aus-Umschalter: SMART RAD sendet ihn per Klick (mit Bestätigung) oder – nur von einem bekannten
   # Zustand aus, entprellt und nie wiederholt – automatisch (Smart Auto, abschaltbar: autoPower).
+  # Zweite Sicherung hier (smart_rad_fan.h, getestet): ein zweiter Druck innerhalb von 2 s wird verworfen.
   - platform: template
     name: "Power umschalten"
     icon: mdi:power
     on_press:
-      - remote_transmitter.transmit_rc_switch_raw:
-          code: "000010101100100111010001"
-          protocol: {pulse_length: 320, sync: [1, 31], zero: [1, 3], one: [3, 1]}
-          repeat: {times: 8, wait_time: 0ms}
-      - logger.log: "Power-Taste gesendet"
+      - if:
+          condition:
+            lambda: return smart_rad_fan::power_guard().allow(millis());
+          then:
+            - script.execute: {id: send_code, code: "000010101100100111010001", name: "Power-Taste"}
+          else:
+            - logger.log:
+                level: WARN
+                format: "Power-Taste verworfen: zweiter Druck innerhalb von 2 s"
 
   - platform: restart
     name: "Funkstation Neustart"
