@@ -169,6 +169,11 @@ test('Verlauf: Trainingsvolumen – Wochen bis 90 Tage, sonst Monate; Hinweis be
   assert.equal(v.bars.at(-1).text, '2,0 h');
   assert.match(v.bars.at(-1).title, /^Woche ab .+ · 2 Einheiten$/);
   assert.equal(v.hint, 'je Woche');
+  assert.deepEqual(
+    v.bars.map(b => b.current),
+    [false, false, false, false, false, true],
+    'nur die laufende Woche im Akzent',
+  );
   assert.equal(v.title, 'Kalenderwochen · letzte 30 Tage');
   const tss = volumeView(list, {period: 30, metric: 'tss', now: NOW});
   assert.equal(tss.bars.at(-1).text, '60 TSS');
@@ -235,6 +240,8 @@ test('Verlauf: Bestwerte im Zeitraum verlinken die Einheit; Altdaten und Leertex
   assert.match(b[0].meta, /^Einheit 2 · \d+\. Dez\.?$/);
   assert.equal(b[3].label, '20 min');
   assert.equal(b[3].workoutId, 1);
+  assert.equal(b[0].wkg, '', 'ohne Gewicht kein W/kg');
+  assert.equal(periodBests(list, 70)[0].wkg, '10,0 W/kg');
   const empty = periodBests([]);
   assert.equal(empty[0].has, false);
   assert.equal(empty[0].value, '—');
@@ -250,7 +257,7 @@ test('Verlauf: Bestwerte im Zeitraum verlinken die Einheit; Altdaten und Leertex
   assert.match(wkg[0].aria, /^Bestwert 1 min: 450 Watt$/);
 });
 
-test('Verlauf: Leistungsprofil – FTP, W/kg, Umfang 7/30 Tage, Bestwerte 90 Tage', () => {
+test('Verlauf: Leistungsprofil – FTP, W/kg, Umfang 7/30 Tage (Bestwerte nur in der eigenen Karte)', () => {
   const items = [item(1, 2), item(2, 20), item(3, 100, {bestEfforts: [{seconds: 5, watts: 999}]})];
   const p = profileView({ftp: 250, weightKg: 75}, items, NOW);
   assert.deepEqual(
@@ -264,15 +271,12 @@ test('Verlauf: Leistungsprofil – FTP, W/kg, Umfang 7/30 Tage, Bestwerte 90 Tag
       ['30 Tage', '2:00', 'h', '2 Einheiten · 1440 kJ'],
     ],
   );
-  // 999 W liegt 100 Tage zurück: nicht im Profil
-  assert.equal(p.bests[0].value, '600');
-  assert.equal(p.bests[0].wkg, '8,0 W/kg');
+  assert.equal('bests' in p, false, 'keine doppelte Bestwert-Liste');
   const none = profileView(null, [], NOW);
   assert.deepEqual(
     none.facts.map(f => f.value),
     ['—', '—', '—'],
   );
-  assert.equal(none.bests[0].meta, 'keine Daten');
 });
 
 test('Verlauf: Zeile einer Einheit – Kennzeichen, fehlende Werte, laufende Dauer', () => {
@@ -281,18 +285,18 @@ test('Verlauf: Zeile einer Einheit – Kennzeichen, fehlende Werte, laufende Dau
   assert.equal(r.flag, 'mit Notiz');
   assert.equal(r.running, false);
   assert.match(r.date, /^Gestern, 18:00$/);
-  assert.equal(r.duration, '1:00:00');
+  assert.equal(r.duration, '1:00 h');
   assert.equal(r.power, '200');
   assert.equal(r.np, '210');
   assert.equal(r.hr, '135');
   assert.equal(r.kj, '720');
   assert.equal(r.tss, '60');
   assert.equal(r.zones.parts.length, 3);
-  assert.match(r.aria, /Einheit 7, Gestern, 18:00, mit Notiz, Dauer 1:00:00, Ø 200 Watt/);
+  assert.match(r.aria, /Einheit 7, Gestern, 18:00, mit Notiz, Dauer 1:00 h, Ø 200 Watt/);
   const run = workoutRow({id: 8, title: 'Jetzt', started_at: NOW - 90_000, ended_at: null}, NOW);
   assert.equal(run.flag, 'läuft gerade');
   assert.equal(run.running, true);
-  assert.equal(run.duration, '0:01:30');
+  assert.equal(run.duration, '2 min');
   assert.deepEqual([run.power, run.np, run.hr, run.kj, run.tss], ['—', '—', '—', '—', '—']);
   // Altaufzeichnung ohne Analyse: Ø Leistung aus stats
   assert.equal(workoutRow(item(9, 3, {analysis: null}), NOW).power, '190');

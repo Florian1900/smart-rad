@@ -196,7 +196,7 @@ export function volumeView(list, {period, metric = 'hours', now}) {
   return {
     unit,
     metric: key,
-    bars: buckets.map(b => {
+    bars: buckets.map((b, i) => {
       const v = m.value(b) || 0;
       const when =
         unit === 'week'
@@ -208,6 +208,8 @@ export function volumeView(list, {period, metric = 'hours', now}) {
         value: v,
         text: m.format(v),
         title: `${when} · ${units(b.count)}`,
+        // Der letzte Balken ist die laufende Woche bzw. der laufende Monat
+        current: i === buckets.length - 1,
       };
     }),
     hint: [unit === 'week' ? 'je Woche' : 'je Monat', key === 'tss' && missing ? `${missing} ohne TSS` : null]
@@ -331,7 +333,9 @@ export function bestRows(bests, {empty = '—', weightKg = null} = {}) {
  * Bestwerte im Zeitraum (B6) – je Dauer die beste Einheit.
  * @param {any[]} list
  */
-export const periodBests = list => bestRows(bestOf(list), {empty: 'keine Daten'});
+/** @param {any[]} list @param {number | null} [weightKg] mit Gewicht steht W/kg dabei */
+export const periodBests = (list, weightKg = null) =>
+  bestRows(bestOf(list), {empty: 'keine Daten', weightKg});
 
 /**
  * Leistungsprofil und Umfang aus der alten Übersicht (B8): FTP, W/kg, Gewicht; 7 und 30 Tage;
@@ -364,7 +368,6 @@ export function profileView(athlete, items, now) {
         note: `${units(l.length)} · ${num(kj)} kJ`,
       };
     }),
-    bests: bestRows(bestOf(within(90)), {empty: 'keine Daten', weightKg: kg}),
   };
 }
 
@@ -381,7 +384,8 @@ export function workoutRow(w, now) {
   const power = a.avgPower ?? s.avgPower,
     hr = a.avgHeartRate ?? s.avgHeartRate;
   const date = dayLabel(w.started_at, now);
-  const dur = duration(rideDuration(w, now), {hours: true});
+  // Kurz wie die Summen oben: „35 min“, „1:10 h“
+  const dur = hoursLabel(rideDuration(w, now));
   return {
     id: w.id,
     href: `#/history/${w.id}`,

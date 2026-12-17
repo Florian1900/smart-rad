@@ -127,7 +127,7 @@ function list(main, ctx, focusId) {
   // Zonen, Bestwerte, Profil
   const zones = section('Leistungszonen', {cls: '.hist-zones'});
   const bests = section('Bestwerte', {cls: '.hist-best-sec'});
-  const prof = section('Leistungsprofil', {meta: 'Bestwerte 90 Tage', cls: '.hist-profile'});
+  const prof = section('Leistungsprofil', {cls: '.hist-profile'});
   // Einheiten
   const units = section('Einheiten', {cls: '.hist-units'});
   const rows = h('ol.hist-list');
@@ -246,7 +246,7 @@ function list(main, ctx, focusId) {
 
     // Volumen (B4)
     const vv = volumeView(fl, {period, metric, now});
-    const vKey = JSON.stringify([vv.bars.map(b => [b.start, b.text, b.title]), metric]);
+    const vKey = JSON.stringify([vv.bars.map(b => [b.start, b.text, b.title, b.current]), metric]);
     if (bars.dataset.key !== vKey) {
       bars.dataset.key = vKey;
       renderBars(bars, vv.bars, {
@@ -255,6 +255,7 @@ function list(main, ctx, focusId) {
         label: b => b.label,
         title: b => b.title,
         key: b => `v${b.start}`,
+        current: b => b.current,
       });
     }
     text(vol.meta, vv.hint);
@@ -270,7 +271,7 @@ function list(main, ctx, focusId) {
     text(zones.meta, PERIOD_TITLES[period]);
 
     // Bestwerte im Zeitraum (B6)
-    const br = periodBests(fl);
+    const br = periodBests(fl, st.athlete?.weightKg ?? null);
     rebuild(bests.body, JSON.stringify([loaded, br]), () => bestList(br));
     text(bests.meta, PERIOD_TITLES[period]);
 
@@ -287,7 +288,6 @@ function list(main, ctx, focusId) {
         null,
         pv.volume.map(v => tile(loaded ? v : {...v, value: '—', note: ''})),
       ),
-      bestList(pv.bests),
     ]);
 
     // Einheiten (B7)

@@ -1125,10 +1125,12 @@ export class PowerCurve extends BaseChart {
  * @param {HTMLElement} host
  * @param {T[]} items
  * @param {{value: (it: T) => number, format: (v: number) => string, label: (it: T) => string,
- *   title: (it: T) => string, key?: (it: T) => string, onPick?: ((it: T) => void) | null}} opts
- *   key: data-k je Säule (Fokus bleibt beim Neuzeichnen); onPick: Säule wird ein Knopf (Klick, Enter, OK-Taste)
+ *   title: (it: T) => string, key?: (it: T) => string, onPick?: ((it: T) => void) | null,
+ *   current?: ((it: T) => boolean) | null}} opts
+ *   key: data-k je Säule (Fokus bleibt beim Neuzeichnen); onPick: Säule wird ein Knopf (Klick, Enter, OK-Taste);
+ *   current: diese Säule im Akzent (laufende Woche)
  */
-export function renderBars(host, items, {value, format, label, title, key, onPick = null}) {
+export function renderBars(host, items, {value, format, label, title, key, onPick = null, current = null}) {
   const focused = document.activeElement;
   const keep = focused instanceof HTMLElement && host.contains(focused) ? focused.dataset.k : undefined;
   host.replaceChildren();
@@ -1150,6 +1152,10 @@ export function renderBars(host, items, {value, format, label, title, key, onPic
       bar.setAttribute('role', 'img');
     }
     if (key) bar.dataset.k = key(it);
+    if (current?.(it)) {
+      bar.dataset.current = 'true';
+      col.dataset.current = 'true';
+    }
     bar.style.setProperty('--h', max ? String(Math.max(v > 0 ? 2 : 0, (v / max) * 100)) : '0');
     bar.title = title(it);
     bar.setAttribute('aria-label', `${title(it)}: ${format(v)}`);

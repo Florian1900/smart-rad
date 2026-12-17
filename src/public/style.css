@@ -1879,6 +1879,13 @@
     border-radius: 0.25rem 0.25rem 0 0;
     background: var(--vbar-c, var(--text-3));
   }
+  /* Laufende Woche/laufender Monat im Akzent, Beschriftung hell */
+  .vbar[data-current='true']::before {
+    background: var(--accent);
+  }
+  .vbar-col[data-current='true'] .vbar-label {
+    color: var(--text);
+  }
   .vbar.is-empty::before {
     height: 2px;
     background: var(--line);
