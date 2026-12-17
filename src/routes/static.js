@@ -27,6 +27,7 @@ export const MODULES = [
   'cooling',
   'system',
   'climate',
+  'coolbar',
 ];
 
 /** @type {Record<string, import('../http/respond.js').StaticFile>} */
@@ -55,6 +56,12 @@ const loginFiles = {
   '/login': {type: HTML, file: join(pub, 'login.html')},
   '/login.js': {type: JS, file: join(pub, 'login.js')},
   '/login.css': {type: CSS, file: join(pub, 'login.css')},
+  // 3.4: lokale Web-App (Startbildschirm, Vollbild); ohne Geheimnisse, daher öffentlich wie die Anmeldeseite.
+  '/manifest.webmanifest': {
+    type: 'application/manifest+json; charset=utf-8',
+    file: join(pub, 'manifest.webmanifest'),
+  },
+  '/icon.svg': {type: 'image/svg+xml', file: join(pub, 'icon.svg')},
 };
 
 /** @type {import('../http/router.js').Route[]} */

@@ -2453,8 +2453,8 @@ button.best:hover {
   gap: 1px;
   overflow: hidden;
   grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 0.64fr) minmax(0, 0.46fr) minmax(0, 1fr) auto auto;
-  grid-template-areas: 'top top top' 'power hr lap' 'power cad lap' 'trace trace trace' 'strip strip strip' 'actions actions actions';
+  grid-template-rows: auto auto minmax(0, 0.64fr) minmax(0, 0.46fr) minmax(0, 1fr) auto auto;
+  grid-template-areas: 'top top top' 'cool cool cool' 'power hr lap' 'power cad lap' 'trace trace trace' 'strip strip strip' 'actions actions actions';
 }
 .mode-race .shell,
 .mode-tv .shell {
@@ -2955,8 +2955,8 @@ button.best:hover {
   cursor: auto;
 }
 .mode-tv .cockpit {
-  grid-template-rows: auto minmax(0, 0.64fr) minmax(0, 0.46fr) minmax(0, 1fr) auto;
-  grid-template-areas: 'top top top' 'power hr lap' 'power cad lap' 'trace trace trace' 'strip strip strip';
+  grid-template-rows: auto auto minmax(0, 0.64fr) minmax(0, 0.46fr) minmax(0, 1fr) auto;
+  grid-template-areas: 'top top top' 'cool cool cool' 'power hr lap' 'power cad lap' 'trace trace trace' 'strip strip strip';
 }
 .mode-tv:not(.tv-active) .ck-exit {
   visibility: hidden;
@@ -3379,9 +3379,9 @@ button.best:hover {
     align-content: start;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-rows:
-      max-content max-content max-content max-content minmax(220px, 34vh)
+      max-content max-content max-content max-content max-content minmax(220px, 34vh)
       max-content max-content;
-    grid-template-areas: 'top top' 'power power' 'hr cad' 'lap lap' 'trace trace' 'strip strip' 'actions actions';
+    grid-template-areas: 'top top' 'cool cool' 'power power' 'hr cad' 'lap lap' 'trace trace' 'strip strip' 'actions actions';
   }
   .ck-top {
     flex-wrap: nowrap;
@@ -3922,4 +3922,112 @@ button.best:hover {
 }
 #view-cooling [data-action^='algorithm_'].is-sent {
   outline: 2px solid var(--accent, #3b82f6);
+}
+
+/* 3.4 Kühlleiste (Fahrt und Cockpit) */
+.coolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  padding: 0.75rem 1rem;
+  margin: 0.75rem 0;
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  background: var(--surface);
+}
+.coolbar[hidden],
+.coolbar [hidden],
+.quick-start[hidden] {
+  display: none;
+}
+.coolbar[data-tone='info'] {
+  border-color: #5fb4ff;
+}
+.coolbar[data-tone='warn'] {
+  border-color: var(--warn, #f5b84a);
+}
+.ck-coolbar {
+  grid-area: cool;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--bg);
+  padding: clamp(6px, 0.9vh, 14px) var(--hud-pad-x, 1rem);
+  font-size: clamp(14px, 1.05vw, 22px);
+}
+.cb-main {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex: 1 1 22rem;
+  min-width: 0;
+}
+.cb-stage {
+  display: grid;
+  justify-items: center;
+  min-width: 4.5rem;
+}
+.cb-stage-num {
+  font-family: 'Barlow Semi Condensed', var(--font, sans-serif);
+  font-weight: 700;
+  font-size: 2.4em;
+  line-height: 1;
+}
+.cb-stage small {
+  color: var(--text-3);
+  font-size: 0.75em;
+  white-space: nowrap;
+}
+.cb-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 0.3rem;
+}
+.cb-bar {
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.cb-bar span {
+  display: block;
+  height: 100%;
+  width: var(--w, 0%);
+  background: var(--accent);
+  transition: width 0.4s ease;
+}
+.cb-reason {
+  margin: 0;
+  font-weight: 600;
+}
+.cb-meta {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 0.85em;
+}
+.cb-reco {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.6rem;
+  background: var(--accent-wash);
+  border: 1px solid var(--accent);
+}
+.cb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.quick-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+.quick-label {
+  color: var(--text-2);
 }

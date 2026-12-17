@@ -32,6 +32,7 @@ import * as training from './js/training.js';
 import * as cooling from './js/cooling.js';
 import * as system from './js/system.js';
 import * as hud from './js/hud.js';
+import * as coolbar from './js/coolbar.js';
 
 const VIEWS = {overview, ride, training, cooling, system};
 const state = {
@@ -310,6 +311,7 @@ function frame(reason) {
   renderLive();
   renderChrome();
   renderVisible(reason);
+  if (['telemetry', 'tick', 'route', 'workouts'].includes(reason)) coolbar.render(app);
 }
 app.on('telemetry', () => {
   renderLive();
@@ -360,6 +362,7 @@ document.addEventListener('click', e => {
 function boot() {
   for (const v of Object.values(VIEWS)) v.init?.(app);
   hud.initCockpit(app);
+  coolbar.init(app);
   const exit = $('#cockpit .ck-exit');
   if (document.documentElement.requestFullscreen)
     exit.before(

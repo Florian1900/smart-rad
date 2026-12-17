@@ -294,6 +294,8 @@ function renderChips(app) {
     d.funkstation?.online ? 'idle' : 'warn',
     hw.fan.present,
   );
+  // 3.4: Ohne HTTPS kein Wake Lock – Bildschirm kann ausgehen.
+  chip(list, 'wake', 'Display-Sperre: nur über HTTPS', 'warn', Boolean(app.state.wakeLockMissing));
 }
 function renderPower(app) {
   const node = $('[data-hud-power]'),

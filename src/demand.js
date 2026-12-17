@@ -139,6 +139,8 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}} = {}) 
     riding = null,
     lastRideT = null;
   let warmDone = 0; // Sekunden „Aufwärmen“ (mit Belastung gewichtet)
+  /** @type {number | null} „Jetzt Kühlung anfordern“: mindestens Stufe I bis dahin */
+  let floorUntil = null;
   /** @type {{level: number, since: number} | null} */
   let candidate = null;
   /** @type {SmartState} */
@@ -162,6 +164,18 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}} = {}) 
       load = 0;
       lastT = riding = lastRideT = null;
       warmDone = 0;
+      candidate = null;
+      floorUntil = null;
+    },
+    /**
+     * „Jetzt Kühlung anfordern“: Aufwärmen beenden und für eine Weile mindestens Stufe I.
+     * @param {number} t
+     * @param {number} [minutes]
+     */
+    requestCooling(t, minutes = 10) {
+      warmDone = Infinity;
+      floorUntil = t + minutes * 60_000;
+      if (level === 0) level = 1;
       candidate = null;
     },
     /** Bekannter Zustand von außen (manuell geschaltet, Boost vorbei …). @param {number} l */
@@ -224,6 +238,11 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}} = {}) 
         want = level - 1;
       // Während des Aufwärmens bleibt der Lüfter aus – außer bei sehr hoher Belastung (≥ Schwelle III).
       if (warming && want > 0 && demand < /** @type {{at: number}} */ (UP[3]).at) want = 0;
+      // Vom Nutzer angefordert: nicht unter Stufe I.
+      if (floorUntil !== null) {
+        if (t >= floorUntil) floorUntil = null;
+        else if (want < 1) want = 1;
+      }
 
       /** @type {{level: number, inSeconds: number} | null} */
       let next = null;
@@ -247,6 +266,8 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}} = {}) 
       if (warming)
         reason = `Aufwärmen ohne Wind: noch ${Math.ceil(warmupLeftSeconds / 60)} min (Raum ${typeof inputs.temp === 'number' ? inputs.temp.toFixed(1).replace('.', ',') + ' °C' : 'unbekannt'}) · Kühlbedarf ${pct} %`;
       else if (next) reason = `Kühlbedarf ${pct} % → ${name(next.level)} in ${next.inSeconds} s`;
+      else if (floorUntil !== null && demand < /** @type {{at: number}} */ (UP[1]).at)
+        reason = `Kühlung angefordert – mindestens I noch ${Math.ceil((floorUntil - t) / 60_000)} min · Kühlbedarf ${pct} %`;
       else reason = `Kühlbedarf ${pct} % → ${name(level)}`;
       state = {
         level,

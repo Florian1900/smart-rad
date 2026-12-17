@@ -93,6 +93,34 @@
     }
   },
   {
+    "request": "GET /manifest.webmanifest (ohne Anmeldung)",
+    "status": 200,
+    "type": "application/manifest+json; charset=utf-8",
+    "location": null,
+    "cookie": null,
+    "csp": true,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": true
+    }
+  },
+  {
+    "request": "GET /icon.svg (ohne Anmeldung)",
+    "status": 200,
+    "type": "image/svg+xml",
+    "location": null,
+    "cookie": null,
+    "csp": true,
+    "cache": "no-store",
+    "disposition": null,
+    "nosniff": "nosniff",
+    "body": {
+      "nonEmpty": true
+    }
+  },
+  {
     "request": "GET /app.js (ohne Anmeldung)",
     "status": 401,
     "type": "application/json; charset=utf-8",

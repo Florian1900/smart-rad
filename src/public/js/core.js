@@ -718,3 +718,63 @@ export function smartPanelView(c) {
     canStartOff: active && !running,
   };
 }
+
+/**
+ * 3.4: Kühlleiste (Fahrbildschirm/Cockpit). Zeigt, was angefordert ist – der Lüfter meldet nichts zurück.
+ * @param {any} c control aus dem Snapshot
+ * @param {boolean} [fanPresent]
+ */
+export function coolbarView(c, fanPresent = true) {
+  if (!c || !fanPresent) return null;
+  const s = c.smart ?? null;
+  const smart = c.algorithm === 'smart' && s;
+  const running = c.mode !== 'Manuell';
+  const sim = c.mode === 'Simulation';
+  const boostLeft = s?.boostLeftSeconds ?? 0;
+  const stageLabel = smart && running ? s.level : sim ? c.simLevel : c.sentLevel;
+  const stage = stageLabel ? (stageLabel === 'Aus' ? 'Aus' : shortLevel(stageLabel)) : '—';
+  const note = !running
+    ? 'manuell'
+    : sim
+      ? 'simuliert'
+      : smart && s.fanPower === 'aus'
+        ? 'angefordert · Lüfter aus'
+        : smart
+          ? 'angefordert'
+          : 'gesendet';
+  const pct = smart && typeof s.demand === 'number' ? Math.max(0, Math.min(100, Math.round(s.demand))) : null;
+  const meta = [];
+  if (running) meta.push(smart ? 'Smart Auto' : 'Automatik (Klassisch)');
+  else meta.push('Automatik aus');
+  if (smart && pct !== null) meta.push(`Kühlbedarf ${pct} %`);
+  if (smart && s.next) meta.push(`→ ${shortLevel(s.next.level) || s.next.level} in ${s.next.inSeconds} s`);
+  if (s?.comfort) meta.push(`Komfort: ${s.comfort.label}`);
+  if (boostLeft > 0) meta.push(`Boost ${boostLeft} s`);
+  const warming = Boolean(smart && running && s.warmupLeftSeconds > 0);
+  const show = [];
+  if (running) {
+    if (warming) show.push('cooling_now');
+    show.push('comfort_cold', 'comfort_ok', 'comfort_warm');
+    show.push(boostLeft > 0 ? 'boost_stop' : 'boost_start');
+  }
+  return {
+    tone: !running ? 'idle' : warming ? 'info' : boostLeft > 0 ? 'warn' : 'ok',
+    stage,
+    note,
+    bar: pct,
+    reason: running
+      ? ((smart ? s.reason : c.reason) ?? '')
+      : 'Automatik nicht freigegeben – Stufen nur manuell.',
+    meta: meta.join(' · '),
+    recommendation:
+      smart && running && s.recommendation
+        ? {
+            text: s.recommendation.text,
+            action: s.recommendation.kind === 'power_on' ? 'fan_power_on' : 'fan_power_off',
+            label: s.recommendation.kind === 'power_on' ? 'Lüfter einschalten' : 'Lüfter ausschalten',
+          }
+        : null,
+    show,
+    boostLeft,
+  };
+}

@@ -35,6 +35,7 @@ const SMART_ACTIONS = new Set([
   'comfort_cold',
   'comfort_ok',
   'comfort_warm',
+  'cooling_now',
 ]);
 /** Smart Auto ist für „Aus + drei echte Stufen“ gebaut. */
 const SMART_LEVELS = 3;
@@ -906,6 +907,13 @@ export class FanController {
         this.boostUntil = null;
         this.record('boost_stop', 'abgebrochen');
         return {code: 202, accepted: true, message: 'Boost beendet.'};
+      }
+      case 'cooling_now': {
+        if (!engaged || this.algorithm !== 'smart') return {code: 409, error: 'Nur mit laufendem Smart Auto'};
+        this.smartAuto.requestCooling(t);
+        this.record('cooling_now', 'Kühlung angefordert – Aufwärmen beendet, mindestens Stufe I für 10 min');
+        this.step(now);
+        return {code: 202, accepted: true, message: 'Kühlung angefordert.'};
       }
       case 'comfort_cold':
       case 'comfort_ok':

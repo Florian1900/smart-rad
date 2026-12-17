@@ -198,3 +198,19 @@ test('Persönlicher Regler: begrenzt, gespeichert, wirkt in der Wiedergabe', asy
   });
   assert.deepEqual(Object.keys(cmp.replay).sort(), ['klassisch', 'smart']);
 });
+
+test('„Jetzt Kühlung anfordern“ beendet das Aufwärmen – bei Lüfter aus nur als Empfehlung', async () => {
+  const r = rig();
+  await release(r);
+  r.presses.length = 0;
+  await r.c.execute('auto_start', 'FAN_OFF');
+  await r.ride(60, {power: 120, temp: 12});
+  assert.equal(r.c.view().smart.phase, 'Aufwärmen ohne Wind');
+  assert.equal((await r.c.execute('cooling_now')).code, 202);
+  await r.ride(2, {power: 120, temp: 12});
+  assert.equal(r.c.view().smart.level, 'Stufe I');
+  assert.equal(r.c.view().smart.recommendation?.kind, 'power_on');
+  assert.equal(r.presses.length, 0, 'kein Power ohne Klick');
+  await r.c.execute('auto_stop');
+  assert.equal((await r.c.execute('cooling_now')).code, 409);
+});

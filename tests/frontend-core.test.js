@@ -371,3 +371,57 @@ test('3.3: smartPanelView – Schatten, Freigabe, Empfehlung, Fakten', async () 
   );
   assert.equal(smartPanelView({mode: 'Manuell'}), null);
 });
+
+test('3.4: coolbarView – angefordert vs. gesendet, Aufwärmen, Empfehlung, Tasten', async () => {
+  const {coolbarView} = await import('../src/public/js/core.js');
+  const smart = {
+    fanPower: 'aus',
+    level: 'Stufe I',
+    demand: 47.4,
+    reason: 'Aufwärmen ohne Wind: noch 3 min',
+    warmupLeftSeconds: 170,
+    next: {level: 'Stufe II', inSeconds: 12},
+    recommendation: {kind: 'power_on', text: 'Du bist aufgewärmt – leichte Kühlung empfohlen'},
+    boostLeftSeconds: 0,
+    comfort: null,
+  };
+  const v = coolbarView({mode: 'Automatik', algorithm: 'smart', smart});
+  assert.equal(v.stage, 'I');
+  assert.equal(v.note, 'angefordert · Lüfter aus');
+  assert.equal(v.bar, 47);
+  assert.match(v.meta, /Smart Auto · Kühlbedarf 47 % · → II in 12 s/);
+  assert.deepEqual(v.show, ['cooling_now', 'comfort_cold', 'comfort_ok', 'comfort_warm', 'boost_start']);
+  assert.equal(v.recommendation.action, 'fan_power_on');
+  assert.equal(v.tone, 'info');
+  const classic = coolbarView({
+    mode: 'Automatik',
+    algorithm: 'klassisch',
+    sentLevel: 'Stufe III',
+    reason: 'Puls hoch',
+    smart: {...smart, boostLeftSeconds: 90},
+  });
+  assert.deepEqual(
+    [classic.stage, classic.note, classic.bar, classic.reason],
+    ['III', 'gesendet', null, 'Puls hoch'],
+  );
+  assert.ok(classic.show.includes('boost_stop'));
+  assert.equal(classic.recommendation, null, 'Empfehlungen nur von Smart Auto');
+  const manual = coolbarView({mode: 'Manuell', sentLevel: null, smart});
+  assert.deepEqual([manual.stage, manual.show, manual.tone], ['—', [], 'idle']);
+  assert.equal(coolbarView(null), null);
+  assert.equal(coolbarView({mode: 'Manuell'}, false), null, 'ohne Lüfter keine Leiste');
+});
+
+test('3.4: Manifest ist gültiges JSON mit Start auf der Fahrt und lokalem Symbol', async () => {
+  const {readFileSync} = await import('node:fs');
+  const m = JSON.parse(readFileSync(new URL('../src/public/manifest.webmanifest', import.meta.url), 'utf8'));
+  assert.equal(m.start_url, '/#/ride');
+  assert.equal(m.display, 'standalone');
+  assert.ok(
+    m.icons.every(i => i.src.startsWith('/')),
+    'nur lokale Symbole',
+  );
+  const svg = readFileSync(new URL('../src/public/icon.svg', import.meta.url), 'utf8');
+  assert.match(svg, /^<svg /);
+  assert.doesNotMatch(svg, /https?:\/\/(?!www\.w3\.org)/, 'keine externen Verweise');
+});

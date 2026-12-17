@@ -123,6 +123,8 @@ test('HTTP-Vertrag: alle Routen antworten wie in der Referenz', async () => {
       '/login',
       '/login.js',
       '/login.css',
+      '/manifest.webmanifest',
+      '/icon.svg',
       '/app.js',
       '/js/core.js',
       '/shared/zones.js',

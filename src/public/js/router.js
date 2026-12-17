@@ -85,6 +85,8 @@ export function createRouter(app, {views, hud, frame, schedule}) {
     const want =
       state.route.mode !== 'standard' ||
       (prefs.get('srad.wake', false) && (state.route.view === 'ride' || Boolean(state.active)));
+    // 3.4: Ohne sicheren Kontext (HTTP im LAN) gibt es kein Wake Lock – dann einen Hinweis zeigen.
+    app.state.wakeLockMissing = want && !('wakeLock' in navigator);
     try {
       if (want && !wakeLock && 'wakeLock' in navigator && document.visibilityState === 'visible') {
         wakeLock = await navigator.wakeLock.request('screen');
