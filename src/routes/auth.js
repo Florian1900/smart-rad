@@ -11,10 +11,13 @@ export const publicRoutes = [
       if (!originAllowed(req, ctx.publicOrigin)) return json(res, 403, {error: 'Unzulässige Anfrage'});
       const data = await jsonBody(req, 256);
       const result = await ctx.auth.login(data?.pin, req);
-      if (!result.ok)
+      if (!result.ok) {
+        if (result.limited && result.retryAfterMs)
+          res.setHeader('Retry-After', String(Math.max(1, Math.ceil(result.retryAfterMs / 1000))));
         return json(res, result.limited ? 429 : 401, {
           error: result.limited ? 'Zu viele Versuche – später erneut versuchen' : 'PIN nicht korrekt',
         });
+      }
       res.setHeader('Set-Cookie', ctx.auth.cookieHeader(result.token, {secure: ctx.cookieSecure}));
       json(res, 200, {ok: true});
     },

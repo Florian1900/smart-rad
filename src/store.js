@@ -323,12 +323,14 @@ export class TelemetryStore {
   measurement(key, now = this.clock()) {
     if (key === 'rulePower' || Object.hasOwn(AVERAGES, key)) {
       const seconds = key === 'rulePower' ? RULE_POWER_SECONDS : AVERAGES[key];
-      const value = this.computedAverage(seconds, now);
+      // Sensorstation getrennt: sofort ungültig, nicht erst, wenn die Mittelwerte auslaufen (bis 2,5 s).
+      const connected = this.links.sensor.connected;
+      const value = connected ? this.computedAverage(seconds, now) : null;
       const last = this.powerRing.at(-1);
       return {
         value,
         unit: 'W',
-        status: value !== null ? 'valid' : !this.links.sensor.connected ? 'disconnected' : 'stale',
+        status: value !== null ? 'valid' : !connected ? 'disconnected' : 'stale',
         source: 'smart-rad',
         updatedAt: last ? new Date(last.at).toISOString() : null,
         ageSeconds: last ? Math.max(0, (this.elapsedAt(now) - last.t) / 1000) : null,

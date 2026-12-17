@@ -40,10 +40,13 @@ export const routes = [
   {
     method: 'GET',
     path: '/api/training/overview',
-    handler: (ctx, _req, res, {url}) => {
+    // Asynchron: fehlende Übersichtswerte werden Fahrt für Fahrt nachgerechnet, dazwischen läuft der 1-Hz-Takt.
+    handler: async (ctx, _req, res, {url}) => {
       const days = daysParam(url, 90);
       if (days === null) return json(res, 400, {error: 'Tage müssen 1–365 sein'});
-      json(res, 200, {days, items: ctx.insights?.overview(days) ?? []});
+      const items = (await ctx.insights?.overview(days)) ?? [];
+      if (res.destroyed) return; // Browser hat inzwischen aufgegeben
+      json(res, 200, {days, items});
     },
   },
 ];

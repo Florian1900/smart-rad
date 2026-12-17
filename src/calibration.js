@@ -311,23 +311,22 @@ export class Calibration {
    * @param {import('node:sqlite').DatabaseSync} options.db
    * @param {import('./store.js').TelemetryStore} options.store
    * @param {SensorWriter | null} [options.sensor]
-   * @param {import('./types.js').Clock} [options.clock]
+   * @param {import('./types.js').Clock} [options.clock] Wanduhr (Zeitstempel in der Datenbank)
+   * @param {import('./types.js').Clock} [options.mono] Monotone Uhr für Takt und Höchstdauer (Standard:
+   *   performance.now; mit eigener clock und ohne mono läuft alles über clock – für Tests)
    * @param {(ms: number) => Promise<void>} [options.sleep]
    */
-  constructor({
-    db,
-    store,
-    sensor = null,
-    clock = () => Date.now(),
-    sleep = ms => new Promise(r => setTimeout(r, ms)),
-  }) {
+  constructor({db, store, sensor = null, clock, mono, sleep = ms => new Promise(r => setTimeout(r, ms))}) {
     this.db = db;
     this.store = store;
     this.sensor = sensor;
-    this.clock = clock;
+    this.clock = clock ?? (() => Date.now());
+    this.mono = mono ?? clock ?? (() => performance.now());
     this.sleep = sleep;
-    /** @type {number | null} */
+    /** @type {number | null} monoton: letzter Messpunkt */
     this.lastRecordAt = null;
+    /** @type {{id: number, mono: number, elapsed: number} | null} Laufzeit der Sitzung, monoton fortgeschrieben */
+    this.sessionClock = null;
     /** Übernahme läuft gerade (keine zweite parallel). */
     this.busy = false;
   }
@@ -401,11 +400,15 @@ export class Calibration {
   tick(now) {
     const s = this.active();
     if (!s) return;
-    if (now - s.startedAt > MAX_SESSION_MS) {
+    // Laufzeit: beim ersten Sehen der Sitzung aus der Wanduhr (Start steht in der Datenbank, auch über einen
+    // Neustart), danach monoton – ein Uhrzeitsprung beendet die Sitzung weder zu früh noch zu spät.
+    if (this.sessionClock?.id !== s.id)
+      this.sessionClock = {id: s.id, mono: this.mono(), elapsed: Math.max(0, now - s.startedAt)};
+    if (this.sessionClock.elapsed + (this.mono() - this.sessionClock.mono) > MAX_SESSION_MS) {
       this.stop();
       return;
     }
-    if (this.lastRecordAt === null || now - this.lastRecordAt >= RECORD_EVERY_MS) this.record(now);
+    if (this.lastRecordAt === null || this.mono() - this.lastRecordAt >= RECORD_EVERY_MS) this.record(now);
   }
   /** @param {number} now */
   record(now) {
@@ -413,7 +416,7 @@ export class Calibration {
     if (!s) return;
     const c = this.store.climate(now);
     const up = this.store.raw('sensorUptime')?.value;
-    this.lastRecordAt = now;
+    this.lastRecordAt = this.mono();
     if (c.raw.value === null) return; // Lücke statt falscher Werte
     this.db
       .prepare(

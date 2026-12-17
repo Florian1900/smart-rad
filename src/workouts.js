@@ -4,9 +4,47 @@ import {openWorkoutDatabase} from './workouts/db.js';
 import {log as rootLog} from './log.js';
 import {VERSION} from './version.js';
 import {SUMMARY_SQL, emptyLiveStats, addPoint, formatSummary} from './workouts/stats.js';
+import {insightKey, rideInsight} from './insights.js';
 
 const log = rootLog.child('aufzeichnung');
 const isId = id => Number.isInteger(id) && id > 0;
+/**
+ * Trainingstitel prüfen und bereinigen – gleiche Regel für Start und Umbenennen: Text, höchstens 80 Zeichen,
+ * nach dem Trimmen nicht leer.
+ * @param {unknown} title unvalidierte Eingabe aus der API
+ * @returns {string | null} getrimmter Titel oder null, wenn ungültig
+ */
+export function cleanTitle(title) {
+  if (typeof title !== 'string' || title.length > 80 || title.trim().length === 0) return null;
+  return title.trim();
+}
+/**
+ * Spalten für Listen und Übersicht: alles außer settings_snapshot (mehrere kB je Einheit, nur in der
+ * Einzelansicht /api/workouts/:id und der Lüfter-Auswertung gebraucht).
+ */
+const LIST_COLUMNS =
+  'id,started_at,ended_at,title,notes,stop_reason,ftp_at_start,weight_at_start,sample_interval_ms,hr_max_at_start,algorithm,app_version';
+/**
+ * Zählt ein Messpunkt als Aktivität? Leistung oder Kadenz über 0 oder ein gültiger Puls. Puls steht nur im
+ * Messpunkt, wenn er frisch und plausibel war (store.readiness: Status „valid“), sonst ist er null. Wer nur mit
+ * Puls fährt (Trainer per Bluetooth an Zwift vergeben oder kein Trainer eingerichtet), fällt so nicht nach
+ * 30 min aus der Aufzeichnung.
+ * @param {{power?: number | null, cadence?: number | null, heartRate?: number | null}} p
+ */
+const isActivity = p => (p.power ?? 0) > 0 || (p.cadence ?? 0) > 0 || (p.heartRate ?? 0) > 0;
+/**
+ * Gemeinsame Optionen für analyzeSamples (ganze Einheit und Runden).
+ * @param {import('./types.js').WorkoutRow} ride
+ * @param {number | null} hrMax
+ */
+const analysisOptions = (ride, hrMax) => ({
+  ftp: ride.ftp_at_start,
+  weightKg: ride.weight_at_start,
+  hrMax,
+  ordered: true,
+  denseSampling: ride.sample_interval_ms === 1000,
+  maxGapSeconds: ride.sample_interval_ms === 1000 ? 3 : 12,
+});
 const FAN_LEVELS = new Map([
   ['Stufe I', 'Stufe I'],
   ['Stufe II', 'Stufe II'],
@@ -127,6 +165,9 @@ export class WorkoutStore {
     this.stmtSaveSummary = this.db.prepare(
       'INSERT OR REPLACE INTO workout_summaries(workout_id,summary) VALUES(?,?)',
     );
+    this.stmtSaveInsight = this.db.prepare(
+      'INSERT OR REPLACE INTO workout_insights(workout_id,key,data) VALUES(?,?,?)',
+    );
     this.stmtInsertSample = this.db
       .prepare(`INSERT INTO samples(workout_id,at,power,cadence,speed,heart_rate,temperature,humidity,fan_level,
       fan_sent,fan_simulated,fan_shadow,temp_raw,demand) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
@@ -152,7 +193,7 @@ export class WorkoutStore {
     let lastActivityAt = ride.started_at;
     for (const p of this.pointIterator(id)) {
       addPoint(stats, {at: p.at, power: p.power, heartRate: p.heartRate, cadence: p.cadence});
-      if ((p.power ?? 0) > 0) lastActivityAt = p.at;
+      if (isActivity(p)) lastActivityAt = p.at;
     }
     this.activeId = id;
     this.activeAlgorithm = ride.algorithm ?? null;
@@ -215,9 +256,9 @@ export class WorkoutStore {
    * @param {SampleSnapshot | null} [snapshot]
    */
   start(title = 'Indoor Cycling', snapshot = null) {
-    if (this.activeId !== null) return {ok: false, error: 'Training läuft bereits'};
-    if (typeof title !== 'string' || title.length > 80 || title.trim().length === 0)
-      return {ok: false, error: 'Ungültiger Trainingstitel'};
+    if (this.activeId !== null) return {ok: false, code: 409, error: 'Training läuft bereits'};
+    const name = cleanTitle(title);
+    if (name === null) return {ok: false, code: 400, error: 'Ungültiger Trainingstitel'};
     const now = this.clock(),
       user = this.athlete();
     this.anchor = {wall: now, mono: this.mono()};
@@ -230,7 +271,7 @@ export class WorkoutStore {
         )
         .run(
           now,
-          title.trim(),
+          name,
           user.ftp,
           user.weightKg,
           user.hrMax ?? null,
@@ -262,7 +303,7 @@ export class WorkoutStore {
    * @param {{reason?: string, at?: number}} [options]
    */
   stop(snapshot = null, {reason = 'Manuell beendet', at = this.recordingNow()} = {}) {
-    if (this.activeId === null) return {ok: false, error: 'Kein aktives Training'};
+    if (this.activeId === null) return {ok: false, code: 409, error: 'Kein aktives Training'};
     // Gepufferte Punkte zuerst schreiben; geht das nicht, bleibt die Einheit offen (Fehler an den Aufrufer).
     if (!this.flushBacklog()) throw new Error(this.writeError ?? 'Datenbank-Schreibfehler');
     const id = this.activeId,
@@ -287,11 +328,13 @@ export class WorkoutStore {
       Object.assign(this, saved);
       throw e;
     }
+    // Übersichtswerte einmal jetzt rechnen statt bei jedem Abruf der Trainingsübersicht.
+    this.storeInsight(id);
     return {ok: true, workout: this.get(id)};
   }
   /** @param {SampleSnapshot | null} [snapshot] */
   lap(snapshot = null) {
-    if (this.activeId === null) return {ok: false, error: 'Kein aktives Training'};
+    if (this.activeId === null) return {ok: false, code: 409, error: 'Kein aktives Training'};
     const id = this.activeId,
       now = this.recordingNow();
     const last = /** @type {{number: number, started_at: number} | undefined} */ (
@@ -300,8 +343,8 @@ export class WorkoutStore {
         .get(id)
     );
     if (!last || now - last.started_at < 1000)
-      return {ok: false, error: 'Mindestens 1 Sekunde zwischen Runden'};
-    if (last.number >= 200) return {ok: false, error: 'Maximal 200 Runden'};
+      return {ok: false, code: 409, error: 'Mindestens 1 Sekunde zwischen Runden'};
+    if (last.number >= 200) return {ok: false, code: 409, error: 'Maximal 200 Runden'};
     const saved = {
       lastSampleAt: this.lastSampleAt,
       lastActivityAt: this.lastActivityAt,
@@ -324,9 +367,25 @@ export class WorkoutStore {
   }
   setNotes(id, notes) {
     if (!isId(id) || typeof notes !== 'string' || notes.length > 2000)
-      return {ok: false, error: 'Ungültige Notiz oder Trainings-ID'};
+      return {ok: false, code: 400, error: 'Ungültige Notiz oder Trainings-ID'};
     const r = this.db.prepare('UPDATE workouts SET notes=? WHERE id=?').run(notes, id);
-    return r.changes ? {ok: true, workout: this.get(id)} : {ok: false, error: 'Training nicht gefunden'};
+    return r.changes
+      ? {ok: true, workout: this.get(id)}
+      : {ok: false, code: 404, error: 'Training nicht gefunden'};
+  }
+  /**
+   * Einheit umbenennen – auch die laufende (ihr Titel ändert sich dann sofort mit).
+   * @param {any} id unvalidierte Trainings-ID aus der API
+   * @param {unknown} title gleiche Regel wie beim Start (cleanTitle)
+   */
+  setTitle(id, title) {
+    if (!isId(id)) return {ok: false, code: 400, error: 'Ungültige Trainings-ID'};
+    const name = cleanTitle(title);
+    if (name === null) return {ok: false, code: 400, error: 'Ungültiger Trainingstitel'};
+    const r = this.db.prepare('UPDATE workouts SET title=? WHERE id=?').run(name, id);
+    return r.changes
+      ? {ok: true, workout: this.get(id)}
+      : {ok: false, code: 404, error: 'Training nicht gefunden'};
   }
   /**
    * @param {SampleSnapshot | null} snapshot
@@ -337,7 +396,7 @@ export class WorkoutStore {
     const lastActivityAt = this.lastActivityAt ?? at; // während einer Aufzeichnung immer gesetzt
     if (checkInactivity && at - lastActivityAt >= this.inactivityMs) {
       return this.stop(null, {
-        reason: `Automatisch beendet: ${this.inactivityMs / 60000} Minuten ohne Leistung`,
+        reason: `Automatisch beendet: ${this.inactivityMs / 60000} Minuten ohne Aktivität (weder Leistung noch Kadenz noch Puls)`,
         at: lastActivityAt + this.inactivityMs,
       });
     }
@@ -386,7 +445,7 @@ export class WorkoutStore {
     if (force) this.stmtInsertSample.run(...row);
     else this.writeBuffered(row);
     this.lastSampleAt = at;
-    if ((point.power ?? 0) > 0) this.lastActivityAt = at;
+    if (isActivity(point)) this.lastActivityAt = at;
     addPoint(this.liveStats, point);
   }
   /**
@@ -452,9 +511,22 @@ export class WorkoutStore {
       ? JSON.parse(saved.summary)
       : this.formatSummary(this.stmtSummaries.get(JSON.stringify([id])));
     const ride = /** @type {import('./types.js').WorkoutRow | undefined} */ (this.stmtHeader.get(id));
-    if (!saved && ride && ride.ended_at !== null) this.stmtSaveSummary.run(id, JSON.stringify(summary));
+    if (!saved && ride && ride.ended_at !== null) this.trySaveSummary(id, summary);
     this.cacheSummary(id, summary);
     return summary;
+  }
+  /**
+   * Zusammenfassung als Zwischenspeicher ablegen. Lesende Anfragen (Liste, Einzelansicht) dürfen nie an einem
+   * Schreibfehler scheitern (volle Platte, gesperrte Datenbank): dann eben ohne Zwischenspeicher.
+   * @param {number} id
+   * @param {import('./workouts/stats.js').Summary} summary
+   */
+  trySaveSummary(id, summary) {
+    try {
+      this.stmtSaveSummary.run(id, JSON.stringify(summary));
+    } catch (e) {
+      log.warn('Zusammenfassung nicht zwischengespeichert', {workout: id, err: e});
+    }
   }
   cacheSummary(id, summary) {
     if (this.summaryCache.size >= 200) this.summaryCache.delete(this.summaryCache.keys().next().value);
@@ -469,24 +541,32 @@ export class WorkoutStore {
   current() {
     return this.activeId === null ? null : this.get(this.activeId);
   }
-  /** @param {number} [limit] neueste zuerst, 1–200 */
+  /**
+   * Neueste Einheiten zuerst, ohne settings_snapshot (nur in get()).
+   * @param {number} [limit] 1–200
+   */
   list(limit = 50) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new RangeError('Limit muss 1–200 sein');
     return this.decorate(
       /** @type {import('./types.js').WorkoutRow[]} */ (
-        this.db.prepare('SELECT * FROM workouts ORDER BY started_at DESC,id DESC LIMIT ?').all(limit)
+        this.db
+          .prepare(`SELECT ${LIST_COLUMNS} FROM workouts ORDER BY started_at DESC,id DESC LIMIT ?`)
+          .all(limit)
       ),
     );
   }
   /**
-   * Alle Einheiten ab einem Zeitpunkt (für Auswertungen über einen Zeitraum, ohne Obergrenze).
+   * Alle Einheiten ab einem Zeitpunkt (für Auswertungen über einen Zeitraum, ohne Obergrenze), ohne
+   * settings_snapshot.
    * @param {number} from
    */
   listSince(from) {
     return this.decorate(
       /** @type {import('./types.js').WorkoutRow[]} */ (
         this.db
-          .prepare('SELECT * FROM workouts WHERE started_at>=? ORDER BY started_at DESC,id DESC')
+          .prepare(
+            `SELECT ${LIST_COLUMNS} FROM workouts WHERE started_at>=? ORDER BY started_at DESC,id DESC`,
+          )
           .all(from)
       ),
     );
@@ -518,7 +598,7 @@ export class WorkoutStore {
       for (const id of missing) {
         const summary = stats.get(id) ?? this.formatSummary();
         this.cacheSummary(id, summary);
-        this.stmtSaveSummary.run(id, JSON.stringify(summary));
+        this.trySaveSummary(id, summary);
       }
     }
     const laps = new Map();
@@ -586,14 +666,7 @@ export class WorkoutStore {
       now = id === this.activeId ? this.recordingNow() : this.clock();
     // Max heart rate barely changes over time: older rides without a snapshot use the current value.
     const hrMax = ride.hr_max_at_start ?? this.athlete()?.hrMax ?? null;
-    const options = {
-      ftp: ride.ftp_at_start,
-      weightKg: ride.weight_at_start,
-      hrMax,
-      ordered: true,
-      denseSampling: ride.sample_interval_ms === 1000,
-      maxGapSeconds: ride.sample_interval_ms === 1000 ? 3 : 12,
-    };
+    const options = analysisOptions(ride, hrMax);
     const stats = analyzeSamples(points, {...options, startAt: ride.started_at, endAt: ride.ended_at ?? now});
     const laps = (ride.laps ?? this.laps(id)).map(lap => ({
       ...lap,
@@ -605,6 +678,92 @@ export class WorkoutStore {
       this.analysisCache.set(id, result);
     }
     return result;
+  }
+  /**
+   * Schlüssel der Übersichtswerte einer Einheit (siehe insights.js): Einheiten ohne eigenen HFmax-Schnappschuss
+   * rechnen mit der HFmax aus dem aktuellen Athletenprofil.
+   * @param {import('./types.js').WorkoutRow} ride
+   * @param {import('./types.js').Athlete | null} [athlete]
+   */
+  insightKey(ride, athlete = this.athlete()) {
+    return insightKey(ride, ride.hr_max_at_start ?? athlete?.hrMax ?? null);
+  }
+  /**
+   * Übersichtswerte (Analyse-Zusammenfassung ohne Runden, Bestwerte) einer Einheit berechnen.
+   * @param {import('./types.js').WorkoutRow} ride
+   * @param {import('./types.js').Athlete | null} [athlete]
+   * @returns {{key: string, insight: import('./insights.js').RideInsight} | null} null, wenn es die Einheit
+   *   nicht (mehr) gibt
+   */
+  computeInsight(ride, athlete = this.athlete()) {
+    const raw = this.points(ride.id);
+    if (!raw) return null;
+    const hrMax = ride.hr_max_at_start ?? athlete?.hrMax ?? null;
+    const now = ride.id === this.activeId ? this.recordingNow() : this.clock();
+    const stats = analyzeSamples(orderedSamples(raw), {
+      ...analysisOptions(ride, hrMax),
+      startAt: ride.started_at,
+      endAt: ride.ended_at ?? now,
+    });
+    return {key: insightKey(ride, hrMax), insight: rideInsight(stats, raw, ride.sample_interval_ms === 1000)};
+  }
+  /**
+   * Gespeicherte Übersichtswerte zu den Einheiten (unlesbare Einträge fehlen und werden neu gerechnet).
+   * @param {number[]} ids
+   * @returns {Map<number, {key: string, insight: import('./insights.js').RideInsight}>}
+   */
+  storedInsights(ids) {
+    const out = new Map();
+    if (!ids.length) return out;
+    const rows = /** @type {{workout_id: number, key: string, data: string}[]} */ (
+      this.db
+        .prepare(
+          'SELECT workout_id,key,data FROM workout_insights WHERE workout_id IN (SELECT value FROM json_each(?))',
+        )
+        .all(JSON.stringify(ids))
+    );
+    for (const row of rows) {
+      try {
+        out.set(row.workout_id, {key: row.key, insight: JSON.parse(row.data)});
+      } catch {
+        // kaputter Eintrag: fehlt hier und wird neu gerechnet
+      }
+    }
+    return out;
+  }
+  /**
+   * Übersichtswerte speichern. Ein Schreibfehler ist kein Fehler der Anfrage: dann wird beim nächsten Abruf
+   * eben neu gerechnet.
+   * @param {number} id
+   * @param {string} key
+   * @param {import('./insights.js').RideInsight} insight
+   * @returns {boolean}
+   */
+  saveInsight(id, key, insight) {
+    try {
+      this.stmtSaveInsight.run(id, key, JSON.stringify(insight));
+      return true;
+    } catch (e) {
+      log.warn('Übersichtswerte nicht gespeichert – werden beim nächsten Abruf neu gerechnet', {
+        workout: id,
+        err: e,
+      });
+      return false;
+    }
+  }
+  /**
+   * Übersichtswerte einer beendeten Einheit rechnen und speichern (beim Stopp). Fehler stören nie die
+   * Aufzeichnung; fehlende Werte rechnet die Übersicht nach.
+   * @param {number} id
+   */
+  storeInsight(id) {
+    try {
+      const ride = /** @type {import('./types.js').WorkoutRow | undefined} */ (this.stmtHeader.get(id));
+      const fresh = ride && ride.ended_at !== null ? this.computeInsight(ride) : null;
+      if (fresh) this.saveInsight(id, fresh.key, fresh.insight);
+    } catch (e) {
+      log.warn('Übersichtswerte nicht berechnet – die Übersicht rechnet sie nach', {workout: id, err: e});
+    }
   }
   /**
    * Ereignis zur laufenden Einheit (Funkbefehl, Moduswechsel, Verbindung, Komfort …). Ohne Aufzeichnung
@@ -697,6 +856,7 @@ export class WorkoutStore {
       this.db.prepare('DELETE FROM workout_events WHERE workout_id=?').run(id);
       this.db.prepare('DELETE FROM laps WHERE workout_id=?').run(id);
       this.db.prepare('DELETE FROM workout_summaries WHERE workout_id=?').run(id);
+      this.db.prepare('DELETE FROM workout_insights WHERE workout_id=?').run(id);
       this.db.prepare('DELETE FROM workouts WHERE id=?').run(id);
       this.db.exec('COMMIT');
       this.summaryCache.delete(id);

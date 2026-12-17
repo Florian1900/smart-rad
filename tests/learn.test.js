@@ -82,13 +82,17 @@ test('Profil, Übernahme mit Zustimmung und Rückgängig – gespeichert', async
     assert.equal(c.effectiveSmart().personalBias, -8);
     assert.equal(c.applyLearned({key: 'personalBias', from: 0, to: 99, title: 'x'}).code, 400, 'Grenzen');
     assert.equal(c.applyLearned({key: 'personalBias', from: 3, to: 4, title: 'x'}).code, 409, 'veraltet');
-    assert.equal(c.applyLearned({key: 'personalBias', from: 0, to: 4, title: 'Etwas mehr Wind'}).code, 202);
-    assert.equal(c.smartConf.profile, 'individuell', 'gelernte Werte → Individuell');
-    assert.equal(loadSmart(file).personalBias, 4);
-    assert.equal(c.undoSmart().code, 202, 'Profilwechsel zurück');
-    assert.equal(c.smartConf.profile, 'sanft');
-    assert.equal(c.undoSmart().code, 202, 'Vorschlag zurück');
+    assert.equal(
+      c.applyLearned({key: 'personalBias', from: 0, to: -4, title: 'Etwas weniger Wind'}).code,
+      202,
+    );
+    assert.equal(c.smartConf.profile, 'sanft', 'Profil bleibt – gelernte Werte wirken zusätzlich');
+    assert.equal(c.effectiveSmart().personalBias, -12, 'weniger Wind heißt wirklich weniger (−8 − 4)');
+    assert.equal(c.effectiveSmart().riseTau, 60, 'Profilwerte bleiben');
+    assert.equal(loadSmart(file).personalBias, -4);
+    assert.equal(c.undoSmart().code, 202, 'ein Rückgängig nimmt den Vorschlag ganz zurück');
     assert.equal(c.smartConf.personalBias, 0);
+    assert.equal(c.effectiveSmart().personalBias, -8);
     assert.equal(c.undoSmart().code, 202);
     assert.equal(c.smartConf.profile, 'smart');
     assert.equal(c.undoSmart().code, 409);

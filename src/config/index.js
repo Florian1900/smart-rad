@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import {check} from './schema.js';
 import {SENSOR_ENTITIES, FAN_ENTITIES, DEFAULT_HARDWARE} from '../devices.js';
 import {DEFAULT_LEVELS, DEFAULT_POWER_BUTTON} from '../control.js';
+import {normalizeOrigin} from '../http/respond.js';
 
 /** @typedef {import('./schema.js').Schema} Schema */
 
@@ -31,10 +32,26 @@ export const SCHEMA = {
           type: 'string',
           nullable: true,
           default: null,
-          pattern: /^https?:\/\/[^/\s]+$/,
+          pattern: /^https?:\/\/[^/\s]+\/?$/,
           hint: 'muss eine Herkunft wie https://rad.example.org sein (ohne Pfad)',
         },
         cookieSecure: {type: 'boolean', default: false},
+        // Schutz gegen DNS-Rebinding: weitere erlaubte Host-Namen (IP-Adressen, localhost, der Rechnername und
+        // der Host aus publicOrigin sind immer erlaubt). „*.example.org“ erlaubt alle Unternamen, „*“ alles.
+        allowedHosts: {
+          type: 'array',
+          default: [],
+          maxItems: 50,
+          items: {
+            type: 'string',
+            pattern:
+              /^(\*|(\*\.)?[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?(\.[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?)*\.?)$/,
+            hint: 'muss ein Host-Name wie debian, rad.example.org oder *.example.org sein (ohne http:// und Port)',
+          },
+        },
+        // Hinter einem Reverse-Proxy (alle Anfragen von 127.0.0.1): Adresse für die Begrenzung der
+        // PIN-Fehlversuche aus dem letzten Eintrag von X-Forwarded-For.
+        trustProxy: {type: 'boolean', default: false},
       },
     },
     paths: {
@@ -180,7 +197,8 @@ function device(name) {
 
 /**
  * @typedef {object} Config
- * @property {{port: number, bind: string, publicOrigin: string | null, cookieSecure: boolean}} server
+ * @property {{port: number, bind: string, publicOrigin: string | null, cookieSecure: boolean,
+ *   allowedHosts: string[], trustProxy: boolean}} server
  * @property {{db: string, control: string, sessions: string, pinHash: string, espPassword: string,
  *   backups: string | null, discovery: string | null}} paths
  * @property {{time: string, keepDays: number}} backup
@@ -217,6 +235,8 @@ const ENV = /** @type {const} */ ([
   ['SMART_RAD_BIND', 'server.bind', 'string'],
   ['PUBLIC_ORIGIN', 'server.publicOrigin', 'string'],
   ['COOKIE_SECURE', 'server.cookieSecure', 'flag'],
+  ['ALLOWED_HOSTS', 'server.allowedHosts', 'list'],
+  ['TRUST_PROXY', 'server.trustProxy', 'flag'],
 ]);
 
 /**
@@ -276,9 +296,25 @@ export function loadConfig({
       const n = Number(value);
       setPath(raw, path, Number.isInteger(n) ? n : value);
     } else if (kind === 'flag') setPath(raw, path, value === '1' || value === 'true');
+    else if (kind === 'list')
+      setPath(
+        raw,
+        path,
+        value
+          .split(',')
+          .map(x => x.trim())
+          .filter(Boolean),
+      );
     else setPath(raw, path, value);
   }
   const config = check(SCHEMA, raw, '', errors);
+  // Eine Herkunft ist Schema + Host + Port, kleingeschrieben, ohne Standardport und Schrägstrich
+  // (https://Rad.Example.org:443/ → https://rad.example.org) – so vergleicht sie auch der Browser.
+  if (config.server.publicOrigin) {
+    const origin = normalizeOrigin(config.server.publicOrigin);
+    if (origin) config.server.publicOrigin = origin;
+    else errors.push(`„server.publicOrigin“ ist keine gültige Adresse: ${config.server.publicOrigin}`);
+  }
   // Ohne feste url sucht SMART RAD die ESP32 per mDNS (sensor.host / fan.host) – keine Pflichtangabe mehr.
   /** @type {Record<string, 'trainer' | 'heartRate' | 'room'>} */
   const present = {power: 'trainer', hr: 'heartRate', temp: 'room'};

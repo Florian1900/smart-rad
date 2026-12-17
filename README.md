@@ -19,7 +19,7 @@ Läuft komplett lokal in Docker. Kein Home Assistant, keine Cloud.
 - Export als CSV und TCX, z. B. für Strava oder intervals.icu
 - NP, IF, TSS, Zonenzeiten, Bestwerte und Wochen-/Monatsumfang
 - Lüfter mit bis zu 8 Stufen, mit Hysterese damit er nicht dauernd hin und her schaltet.
-  Ausschalten muss man ihn selbst, die Automatik drückt nie die Power-Taste.
+  Ist bekannt, ob er an oder aus ist, schaltet die Automatik ihn auch selbst ein und aus (entprellt, abschaltbar).
 - Wenn ein Sensor weg ist sieht man das sofort. Lücken in der Aufzeichnung bleiben Lücken, da wird nichts
   geschönt.
 - ESP32 werden per mDNS gefunden, Gurt und Trainer per Bluetooth. Keine IPs oder MAC-Adressen eintragen.

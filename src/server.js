@@ -136,6 +136,7 @@ function run() {
     auth = new PinAuth({
       pinHash: readFileSync(config.paths.pinHash, 'utf8').trim(),
       sessionFile: config.paths.sessions,
+      trustProxy: config.server.trustProxy,
     });
     workouts = new WorkoutStore(config.paths.db, {mono});
   } catch (e) {
@@ -163,6 +164,8 @@ function run() {
     workouts,
     cookieSecure: config.server.cookieSecure,
     publicOrigin: config.server.publicOrigin,
+    allowedHosts: config.server.allowedHosts,
+    bind: config.server.bind,
     sensor,
     calibration: new Calibration({db: workouts.db, store, sensor}),
   });

@@ -114,6 +114,25 @@ test('rolling means and Regelwatt are computed from 1 Hz samples, never invented
   assert.equal(store.readiness().rule.ok, false);
 });
 
+test('Regelwatt und Mittelwerte sind bei getrennter Sensorstation sofort ungültig', () => {
+  const {store, link, put, advance, at} = rig();
+  link('sensor', true);
+  for (let i = 0; i < 20; i++) {
+    put('power', 220);
+    put('packets', i);
+    store.tick(at());
+    advance(1);
+  }
+  advance(-1);
+  assert.equal(store.measurement('rulePower').status, 'valid');
+  link('sensor', false, 'Verbindung verloren');
+  for (const k of ['rulePower', 'avg3', 'avg15', 'avg30']) {
+    assert.equal(store.measurement(k).status, 'disconnected', k);
+    assert.equal(store.measurement(k).value, null, k);
+  }
+  assert.equal(store.readiness().rule.ok, false, 'keine 2,5 s Nachlauf');
+});
+
 test('ESP restarts are counted and required entities that never arrive are named', () => {
   const {store, link, put, advance} = rig();
   const notes = [];

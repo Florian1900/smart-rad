@@ -387,11 +387,14 @@ export class EsphomeDevice {
   }
   async run() {
     while (!this.stopped) {
-      const started = this.clock();
+      // Monotone Uhr: ein Uhrzeitsprung (NTP) darf den Back-off nicht zurücksetzen oder verlängern.
+      const started = this.mono();
       try {
         // Ohne feste Adresse vor jedem Verbindungsaufbau neu suchen (die IP kann sich ändern).
         if (this.locate) {
           const found = await this.locate();
+          // stop() während der Suche: keinen Strom mehr öffnen (sonst wartet stop() bis zum Wächter).
+          if (this.stopped) break;
           this.base = toBase(found.url, this.label);
           this.addressSource = found.source;
         }
@@ -401,7 +404,7 @@ export class EsphomeDevice {
         if (!this.stopped) this.setLink(false, describe(e));
       }
       if (this.stopped) break;
-      if (this.clock() - started > 60000) this.attempt = 0; // a healthy session resets the back-off
+      if (this.mono() - started > 60000) this.attempt = 0; // a healthy session resets the back-off
       await this.sleep(Math.min(this.retryMaxMs, 1000 * 2 ** Math.min(this.attempt++, 5)));
     }
   }

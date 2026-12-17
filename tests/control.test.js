@@ -194,14 +194,46 @@ test('manual buttons stop the automation; power needs its own confirmation; simu
   assert.equal((await c.execute('toggle_power', 'POWER_TOGGLE')).code, 202);
   assert.deepEqual(presses, ['Stufe II', 'Stufe III', 'Power umschalten']);
   assert.equal((await c.execute('rm -rf')).code, 400);
+  assert.equal(c.view().smart.fanPower, 'aus', 'bekannt an → aus');
   await c.execute('simulation_start');
   ride(30, {power: 300});
   await flush();
   assert.deepEqual(presses.length, 3);
+  assert.equal(c.view().smart.fanPower, 'an', 'Simulation schaltet rechnerisch ein');
+  assert.equal(c.fanPower, 'aus', 'der echte Zustand bleibt');
   assert.equal(c.view().simulatedLevel, 'Stufe III');
   assert.match(c.view().dryRunStatus, /läuft · Stufe III/);
   await c.execute('auto_stop');
   assert.equal(c.view().mode, 'Manuell');
+});
+
+test('Power: Doppelklick abgelehnt; Zeitüberschreitung macht den Zustand unbekannt, kein zweiter Versuch', async () => {
+  const {c, ride, fan, presses} = rig();
+  ride(16, {power: 200});
+  assert.equal((await c.execute('fan_state_on')).code, 202, 'Angabe ohne Funk, auch im Modus Manuell');
+  assert.deepEqual(presses, []);
+  assert.equal(c.view().smart.fanPowerSource, 'Nutzer');
+  assert.equal((await c.execute('toggle_power', 'POWER_TOGGLE')).code, 202);
+  assert.equal(c.view().smart.fanPower, 'aus');
+  assert.equal((await c.execute('toggle_power', 'POWER_TOGGLE')).code, 409, 'Doppelklick');
+  ride(10, {power: 200});
+  fan.fail = true;
+  const r = await c.execute('toggle_power', 'POWER_TOGGLE');
+  assert.equal(r.code, 502);
+  assert.match(r.error, /unbekannt/);
+  assert.equal(c.view().smart.fanPower, 'unbekannt');
+  assert.deepEqual(presses, ['Power umschalten']);
+  assert.ok(c.entries().some(e => /Lüfterzustand jetzt unbekannt/.test(e.status)));
+});
+
+test('Klassisch: Boost wirkt sofort – ohne Anstiegszeit und Mindestabstand', async () => {
+  const {c, ride, presses} = rig();
+  ride(16, {power: 100});
+  await c.execute('auto_start', 'FAN_ON');
+  assert.deepEqual(presses, ['Stufe I']);
+  assert.equal((await c.execute('boost_start')).code, 202);
+  await c.idle();
+  assert.deepEqual(presses, ['Stufe I', 'Stufe III'], 'gleich, nicht erst nach riseSeconds');
 });
 
 test('manual buttons need the fan ESP', async () => {
@@ -222,7 +254,8 @@ test('settings are validated, saved atomically and survive a restart; broken fil
     assert.equal(c.setSetting('watt2', 600).code, 400, 'range');
     assert.equal(c.setSetting('watt3', 185).code, 400, 'II must stay below III');
     assert.equal(c.setSetting('unknown', 1).code, 400);
-    assert.equal(statSync(file).mode & 0o777, 0o600);
+    // Windows kennt keine Unix-Dateirechte (statSync meldet dort immer 0o666/0o444).
+    if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600);
     assert.equal(loadSettings(file).watt2, 185);
     writeFileSync(
       file,

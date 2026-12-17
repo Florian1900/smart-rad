@@ -26,35 +26,56 @@ function rig({smartDefaults = ON, file = join(dir, `a${n++}.json`)} = {}) {
       return true;
     },
   };
-  const c = new FanController({
-    store,
-    fan,
-    clock: () => now,
-    settingsFile: file,
-    athlete: () => ({ftp: 250}),
-    smartDefaults,
-  });
+  const make = () =>
+    new FanController({
+      store,
+      fan,
+      clock: () => now,
+      settingsFile: file,
+      athlete: () => ({ftp: 250}),
+      smartDefaults,
+      powerSettleMs: 0,
+    });
+  let c = make();
   store.setLink('sensor', {connected: true, since: new Date(now).toISOString()});
   store.setLink('fan', {connected: true, since: new Date(now).toISOString()});
   let packets = 0;
-  const ride = async (seconds, {power = 0, temp = 24} = {}) => {
+  /** power: null = kein Trainer (keine Leistungswerte); hr: Puls vom Gurt */
+  const ride = async (seconds, {power = /** @type {number | null} */ (0), hr = null, temp = 24} = {}) => {
     for (let i = 0; i < seconds; i++) {
-      store.ingest('sensor', 'power', {value: power}, now);
-      store.ingest('sensor', 'packets', {value: packets++}, now);
+      if (power !== null) {
+        store.ingest('sensor', 'power', {value: power}, now);
+        store.ingest('sensor', 'packets', {value: packets++}, now);
+      }
+      if (hr !== null) store.ingest('sensor', 'heartRate', {value: hr}, now);
       store.ingest('sensor', 'temperature', {value: temp}, now);
       store.tick(now);
       c.step(now);
       if (i % 20 === 0) await new Promise(r => setImmediate(r));
       now += 1000;
     }
+    await c.idle();
     await new Promise(r => setImmediate(r));
   };
-  return {c, presses, ride, file};
+  return {
+    get c() {
+      return c;
+    },
+    presses,
+    ride,
+    file,
+    /** Neustart des Backends: neue Steuerung, gleiche Datei. */
+    restart() {
+      c = make();
+      return c;
+    },
+  };
 }
+const POWER = 'Power umschalten';
 const starts = c => c.log.filter(e => e.action === 'auto_start').length;
 const last = c => c.log.at(-1)?.status ?? '';
 
-test('Losfahren startet die Automatik von selbst, Stillstand stoppt sie – Power wird nie gedrückt', async () => {
+test('Losfahren startet die Automatik von selbst, Stillstand stoppt sie – bei unbekanntem Lüfter nie Power', async () => {
   const r = rig();
   assert.equal(r.c.view().algorithm, 'smart', 'Smart Auto ohne Schattenbetrieb frei');
   await r.ride(AUTO_ARM_SECONDS - 5, {power: 180});
@@ -65,13 +86,68 @@ test('Losfahren startet die Automatik von selbst, Stillstand stoppt sie – Powe
   assert.match(last(r.c), /von selbst beim Losfahren/);
   await r.ride(20 * 60, {power: 260});
   assert.ok(r.presses.length > 0, 'Stufen werden gesendet');
-  assert.ok(!r.presses.includes('power'), 'nie Power');
+  assert.ok(
+    r.presses.every(p => p.startsWith('Stufe ')),
+    'echte Tastennamen, nur Stufen',
+  );
+  assert.ok(!r.presses.includes(POWER), 'Lüfterzustand unbekannt → nie Power');
   await r.ride(AUTO_DISARM_SECONDS - 10, {power: 0});
   assert.equal(r.c.mode, 'Automatik', 'kurze Pause hält die Automatik');
   await r.ride(20, {power: 0});
   assert.equal(r.c.mode, 'Manuell', 'nach 5 min Stillstand aus');
   assert.ok(r.c.log.some(e => e.action === 'auto_stop' && /von selbst nach 5 min Stillstand/.test(e.status)));
-  assert.ok(!r.presses.includes('power'));
+  assert.ok(!r.presses.includes(POWER), 'auch am Fahrtende nicht');
+});
+
+test('Nutzer-Stopp übersteht einen Neustart: kein Selbststart in derselben Fahrt, die nächste startet wieder', async () => {
+  const r = rig();
+  await r.ride(AUTO_ARM_SECONDS + 2, {power: 180});
+  assert.equal(r.c.mode, 'Automatik');
+  assert.equal((await r.c.execute('auto_stop')).code, 202);
+  assert.ok(loadSmart(r.file).suppress, 'Sperre gespeichert');
+  await r.ride(2 * 60, {power: 200});
+  const c2 = r.restart(); // z. B. Update oder Absturz mitten in der Fahrt
+  assert.equal(c2.view().smart.autoSuppressed, true, 'Sperre gilt nach dem Neustart');
+  await r.ride(3 * 60, {power: 200});
+  assert.equal(c2.mode, 'Manuell', 'dieselbe Fahrt: kein Selbststart');
+  // Längere Fahrt nach dem Neustart: die Sperre wird fortgeschrieben, ein zweiter Neustart hält sie.
+  const c3 = r.restart();
+  assert.equal(c3.view().smart.autoSuppressed, true);
+  await r.ride(AUTO_ARM_SECONDS + 5, {power: 200});
+  assert.equal(c3.mode, 'Manuell');
+  await r.ride(AUTO_DISARM_SECONDS + 5, {power: 0});
+  assert.equal(c3.view().smart.autoSuppressed, false, 'Fahrt vorbei → Sperre weg');
+  assert.equal(loadSmart(r.file).suppress, null);
+  await r.ride(AUTO_ARM_SECONDS + 2, {power: 180});
+  assert.equal(c3.mode, 'Automatik', 'nächste Fahrt: wieder von selbst');
+  // Neustart lange nach einem Stopp (Gerät war aus): die alte Sperre verfällt.
+  await c3.execute('auto_stop');
+  await r.ride(AUTO_DISARM_SECONDS + 5, {power: null});
+  assert.equal(r.restart().view().smart.autoSuppressed, false);
+});
+
+test('Manuelle Taste nach dem Fahrtende sperrt die nächste Fahrt nicht (nur 5 min ohne Treten)', async () => {
+  const r = rig();
+  await r.ride(AUTO_ARM_SECONDS + 2, {power: 180});
+  await r.ride(AUTO_DISARM_SECONDS + 5, {power: 0});
+  assert.equal(r.c.mode, 'Manuell', 'Selbst-Stopp');
+  assert.equal((await r.c.execute('manual_1')).code, 202, 'nach der Fahrt noch kurz Wind');
+  assert.equal(r.c.view().smart.autoSuppressed, true);
+  await r.ride(AUTO_DISARM_SECONDS + 5, {power: 0});
+  assert.equal(r.c.view().smart.autoSuppressed, false, 'Sperre läuft ohne Fahrt ab');
+  await r.ride(AUTO_ARM_SECONDS + 2, {power: 180});
+  assert.equal(r.c.mode, 'Automatik', 'nächste Fahrt startet von selbst');
+});
+
+test('Ohne Trainer zählt ein gültiger Puls als Treten (Selbststart und Fahrtende)', async () => {
+  const r = rig();
+  await r.ride(AUTO_ARM_SECONDS + 2, {power: null, hr: 135});
+  assert.equal(r.c.mode, 'Automatik', 'nur Pulsgurt → Selbststart');
+  await r.ride(AUTO_DISARM_SECONDS + 15, {power: null, hr: null});
+  assert.equal(r.c.mode, 'Manuell', 'kein Puls mehr → Fahrt vorbei');
+  // Mit Trainer entscheidet die Leistung: stehen mit Puls ist kein Treten.
+  await r.ride(AUTO_ARM_SECONDS + 5, {power: 0, hr: 120});
+  assert.equal(r.c.mode, 'Manuell');
 });
 
 test('Anlauf mit langen Lücken zählt nicht; Nutzer-Stopp und manuelle Stufe gelten bis zum Fahrtende', async () => {

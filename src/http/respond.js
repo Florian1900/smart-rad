@@ -2,6 +2,8 @@
 // Kleine Bausteine für HTTP-Antworten: JSON, statische Seiten, Server-Sent Events, CSRF-Prüfung, Body.
 import {readFileSync} from 'node:fs';
 import {once} from 'node:events';
+import {isIP} from 'node:net';
+import {hostname as osHostname} from 'node:os';
 
 /** @typedef {import('node:http').IncomingMessage} Req */
 /** @typedef {import('node:http').ServerResponse} Res */
@@ -110,16 +112,90 @@ export function sendEvent(res, name, data) {
 }
 
 /**
+ * Normalisiert eine Herkunft so, wie der Browser sie im Origin-Header schickt: Schema + Host + Port,
+ * kleingeschrieben, ohne Standardport und ohne Schrägstrich (https://Rad.Example.org:443/ → https://rad.example.org).
+ * @param {string | null | undefined} value
+ * @returns {string | null} null, wenn es keine http(s)-Adresse ist
+ */
+export function normalizeOrigin(value) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Host-Name aus einem Host-Header: ohne Port, kleingeschrieben, IPv6 ohne Klammern, ohne Schlusspunkt.
+ * @param {string | undefined} header
+ * @returns {string | null} null bei einem ungültigen Header
+ */
+export function hostOf(header) {
+  if (typeof header !== 'string' || !/^[A-Za-z0-9._\-[\]:]+$/.test(header)) return null;
+  try {
+    return new URL(`http://${header}`).hostname
+      .replace(/^\[|\]$/g, '')
+      .replace(/\.$/, '')
+      .toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Schutz gegen DNS-Rebinding: Eine fremde Webseite, deren Name kurzzeitig auf die Adresse von SMART RAD zeigt,
+ * schickt ihren eigenen Namen im Host-Header. Erlaubt sind nur bekannte Namen:
+ * - IP-Adressen (v4/v6) – über eine IP-Adresse gibt es kein Rebinding –, localhost und *.localhost,
+ * - der Rechnername (z. B. „debian“, auch „debian.local“), eine Bind-Adresse mit Namen,
+ * - der Host aus PUBLIC_ORIGIN (z. B. der Tailscale-Name rad.tailnet.ts.net – *.ts.net nur so, nie pauschal),
+ * - zusätzliche Namen aus ALLOWED_HOSTS: „name“, „*.example.org“ (alle Unternamen) oder „*“ (keine Prüfung).
+ * Ohne Host-Header (HTTP/1.0, Werkzeuge) gibt es keinen Browser und damit kein Rebinding: erlaubt.
+ * @param {{publicOrigin?: string | null, bind?: string | null, allowed?: readonly string[] | null,
+ *   hostname?: string}} [options]
+ * @returns {(header: string | undefined) => boolean}
+ */
+export function hostCheck({publicOrigin = null, bind = null, allowed = null, hostname = osHostname()} = {}) {
+  const exact = new Set(['localhost']);
+  const suffixes = ['.localhost'];
+  let any = false;
+  const own = String(hostname ?? '')
+    .toLowerCase()
+    .replace(/\.$/, '');
+  if (own) {
+    const short = own.split('.')[0];
+    for (const name of [own, short, `${short}.local`]) exact.add(name);
+  }
+  const origin = normalizeOrigin(publicOrigin);
+  if (origin) exact.add(/** @type {string} */ (hostOf(new URL(origin).host)));
+  if (bind && !isIP(bind)) exact.add(bind.toLowerCase());
+  for (const entry of allowed ?? []) {
+    const name = String(entry).trim().toLowerCase().replace(/\.$/, '');
+    if (name === '*') any = true;
+    else if (name.startsWith('*.')) suffixes.push(name.slice(1));
+    else if (name) exact.add(name);
+  }
+  return header => {
+    if (any || header === undefined || header === '') return true;
+    const host = hostOf(header);
+    if (host === null) return false;
+    return isIP(host) !== 0 || exact.has(host) || suffixes.some(s => host.endsWith(s));
+  };
+}
+
+/**
  * Schutz gegen Cross-Site-Anfragen: gleiche Herkunft (oder PUBLIC_ORIGIN), eigener Header und JSON.
  * @param {Req} req
  * @param {string | null} [publicOrigin]
  */
 export function originAllowed(req, publicOrigin = null) {
   const origin = req.headers.origin;
+  const allowedOrigin = normalizeOrigin(publicOrigin);
   try {
     const url = new URL(String(origin));
     return (
-      ((publicOrigin && url.origin === publicOrigin) || req.headers.host === url.host) &&
+      ((allowedOrigin && url.origin === allowedOrigin) || req.headers.host === url.host) &&
       ['http:', 'https:'].includes(url.protocol) &&
       req.headers['x-smart-rad-command'] === '1' &&
       String(req.headers['content-type'] || '').startsWith('application/json')

@@ -75,10 +75,12 @@ verlangt eine Stufe, es gilt das **Maximum**. Die Hysterese hilft nur beim _Halt
 ```mermaid
 stateDiagram-v2
   [*] --> Manuell
-  Manuell --> Automatik: Freigabe (Lüfter an bestätigt,<br/>Funkstation erreichbar, Daten frisch)
+  Manuell --> Automatik: Freigabe (Lüfter an/aus bestätigt,<br/>Funkstation erreichbar, Daten frisch)
+  Manuell --> Automatik: Selbststart nach 30 s Treten<br/>(autoArm, nicht vom Nutzer gesperrt)
   Manuell --> Simulation: Simulation starten
   Simulation --> Manuell: Stopp / manuelle Taste
   Automatik --> Manuell: Stopp / manuelle Taste / Neustart
+  Automatik --> Manuell: Selbst-Stopp nach 5 min ohne Treten<br/>(nur wenn selbst gestartet)
 
   state Automatik {
     [*] --> Startstufe: erste Stufe sofort senden
@@ -95,9 +97,17 @@ stateDiagram-v2
   }
 ```
 
-- Die Automatik **drückt nie die Power-Taste** – ob der Lüfter an oder aus ist, weiß niemand.
-- Funkbefehle laufen durch eine **Warteschlange**: nie zwei gleichzeitig zur Funkstation.
-- Nach einem Neustart von SMART RAD ist die Automatik immer **aus**.
+- **Power (Ein/Aus)** ist ein Umschalter ohne Rückmeldung. SMART RAD merkt sich den Zustand
+  (`smart.fan` in der Einstellungsdatei: `an`/`aus`/`unbekannt`, Quelle `Automatik`/`Nutzer`, Zeitpunkt). Die
+  Automatik drückt Power **nur von einem bekannten Zustand aus** (`autoPower`, Standard an), entprellt
+  (90 s Abstand, 3 min Mindestzeit, höchstens 4 je Stunde, darüber Empfehlung) und **nie wiederholt** – ein
+  fehlgeschlagener Druck macht den Zustand `unbekannt`. Bei `unbekannt` nur Stufen, bis der Nutzer
+  „Lüfter ist an/aus“ angibt (`fan_state_on`/`fan_state_off`, ohne Funk). Nie in einer Datenlücke.
+- Funkbefehle laufen durch eine **Warteschlange**: nie zwei gleichzeitig zur Funkstation. Einschalten ist ein
+  Auftrag (Power, 1,5 s Pause, Stufe); solange er läuft, wird kein weiterer Power-Druck angenommen.
+- Nach einem Neustart von SMART RAD ist die Automatik zunächst **aus**; der Selbststart greift beim
+  Weitertreten wieder – außer der Nutzer hat sie in dieser Fahrt gestoppt (`smart.suppress`, gilt bis 5 min
+  ohne Treten, auch über den Neustart).
 - Ohne Trainer und Pulsgurt regelt sie nur nach der Raumtemperatur (ohne Datenlücken-Logik).
 
 ## Aufzeichnung
@@ -111,11 +121,20 @@ stateDiagram-v2
   der Oberfläche und in `/health`; die Punkte werden nachgeschrieben, sobald es wieder geht.
 - Kennzahlen werden über die **Zeit** integriert, nicht über die Anzahl Punkte. Lücken über 3 s werden nie
   überbrückt; NP/IF/TSS nur bei mindestens 80 % lückenloser Leistung.
+- **Automatisches Ende:** nach 30 Minuten ohne Aktivität – weder Leistung noch Kadenz noch gültiger Puls. Wer
+  nur mit Pulsgurt fährt (Trainer an Zwift vergeben), wird nicht beendet.
+- **Übersicht (Training):** Kennzahlen und Bestwerte je Einheit werden beim Stopp in `workout_insights`
+  gespeichert (Schlüssel mit Rechenstand, FTP, Gewicht, HFmax). Fehlende oder veraltete Werte rechnet die
+  Übersicht Fahrt für Fahrt nach und lässt dazwischen den 1-Hz-Takt laufen; die laufende Einheit höchstens
+  alle 30 s.
 
 ## Sicherheit
 
 - Alle Seiten und APIs außer `/health` und der Anmeldeseite verlangen eine Sitzung (PIN, scrypt-Hash,
-  HttpOnly-Cookie, 30 Tage). Fehlversuche werden je Adresse und global begrenzt.
+  HttpOnly-Cookie, 30 Tage, bei Nutzung höchstens einmal am Tag verlängert). Fehlversuche werden je Adresse
+  gesperrt und global nur gebremst (eine harte globale Sperre würde auch die richtige PIN aussperren).
+- Nur bekannte Host-Namen (IP-Adressen, localhost, Rechnername, `PUBLIC_ORIGIN`, `ALLOWED_HOSTS`), sonst 421 –
+  Schutz gegen DNS-Rebinding.
 - Schreibende Anfragen brauchen gleiche Herkunft (`Origin`), einen eigenen Header und JSON (Schutz gegen CSRF).
 - Strenge Content-Security-Policy: keine Inline-Skripte, keine fremden Quellen.
 - Der Container läuft ohne Root, mit schreibgeschütztem Dateisystem und ohne Linux-Capabilities.

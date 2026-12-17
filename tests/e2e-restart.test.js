@@ -1,6 +1,7 @@
 // Backend-Neustart mitten im Training, mit dem echten server.js gegen zwei simulierte ESP32:
 // SIGTERM beendet den Prozess sauber und schnell, die Einheit bleibt offen und läuft nach dem
-// Neustart weiter. Die Lüfterautomatik ist danach aus (Lüfterzustand unbekannt).
+// Neustart weiter. Die Lüfterautomatik ist danach aus; der Lüfterzustand (an/aus) und ein Stopp durch den
+// Nutzer bleiben gespeichert – kein Selbststart in derselben Fahrt.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -34,8 +35,8 @@ const until = async (fn, ms = 10000) => {
 };
 
 test(
-  'Neustart mitten im Training: sauberes Ende, Einheit läuft danach weiter',
-  {timeout: 60000},
+  'Neustart mitten im Training: sauberes Ende, Einheit läuft danach weiter, Nutzer-Stopp gilt weiter',
+  {timeout: 120000},
   async () => {
     const dir = mkdtempSync(join(tmpdir(), 'srad-restart-'));
     const sensor = new FakeEsphome({auth: 'digest', password: 'esp', pingMs: 200});
@@ -102,14 +103,18 @@ test(
         202,
       );
       await new Promise(r => setTimeout(r, 3000));
+      // Nutzer stoppt die Automatik mitten in der Fahrt: die Entscheidung muss einen Neustart überstehen.
+      assert.equal((await post('/api/action', {action: 'auto_stop'}, cookie)).status, 202);
 
       // Neustart: SIGTERM → sauberes, schnelles Ende.
       const t0 = Date.now();
       const exited = new Promise(r => proc.once('exit', code => r(code)));
       proc.kill('SIGTERM');
-      assert.equal(await exited, 0, 'Exit-Code 0');
+      // Windows kennt kein SIGTERM: kill() beendet dort hart (Exit-Code null, kein sauberes Herunterfahren).
+      const win = process.platform === 'win32';
+      assert.equal(await exited, win ? null : 0, 'Exit-Code 0');
       assert.ok(Date.now() - t0 < 5000, 'beendet in weniger als 5 s');
-      assert.match(log, /Fahre herunter.*"trainingOffen":true/);
+      if (!win) assert.match(log, /Fahre herunter.*"trainingOffen":true/);
 
       proc = start();
       await until(() => fetch(base + '/health').then(r => r.ok));
@@ -119,10 +124,18 @@ test(
       assert.ok(list.recording.resumed.gapSeconds < 30);
       const status = await get('/api/status');
       assert.equal(status.control.mode, 'Manuell', 'Lüfterautomatik ist nach dem Neustart aus');
+      assert.equal(status.control.smart.fanPower, 'an', 'Lüfterzustand gespeichert');
+      assert.equal(status.control.smart.fanPowerSource, 'Nutzer');
+      assert.equal(status.control.smart.autoSuppressed, true, 'Nutzer-Stopp gilt weiter');
       assert.match(log, /Aufzeichnung nach Neustart fortgesetzt/);
       // Es wird weiter aufgezeichnet.
       const before = list.active.stats.samples;
       await until(() => get('/api/workouts').then(l => l.active?.stats.samples > before + 2));
+      // Die Fahrt läuft weiter (220 W): auch nach mehr als 30 s Treten kein Selbststart.
+      await new Promise(r => setTimeout(r, 34_000));
+      const later = await get('/api/status');
+      assert.equal(later.control.mode, 'Manuell', 'kein Selbststart in derselben Fahrt');
+      assert.equal(later.control.smart.autoSuppressed, true);
       const stopped = await (await post('/api/workouts/stop', {}, cookie)).json();
       assert.equal(stopped.workout.stop_reason, 'Manuell beendet');
     } catch (e) {

@@ -97,7 +97,8 @@ button:
           repeat: {times: 8, wait_time: 0ms}
       - logger.log: "Stufe III gesendet"
 
-  # Ein/Aus-Umschalter: SMART RAD sendet ihn nur manuell mit Bestätigung, nie automatisch.
+  # Ein/Aus-Umschalter: SMART RAD sendet ihn per Klick (mit Bestätigung) oder – nur von einem bekannten
+  # Zustand aus, entprellt und nie wiederholt – automatisch (Smart Auto, abschaltbar: autoPower).
   - platform: template
     name: "Power umschalten"
     icon: mdi:power

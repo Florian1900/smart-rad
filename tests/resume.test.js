@@ -8,8 +8,15 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {WorkoutStore} from '../src/workouts.js';
 
+/**
+ * @param {number} power
+ * @param {number | null} [hr] null: kein gültiger Puls
+ */
 const snap = (power, hr = 140) => ({
-  measurements: {power: {status: 'valid', value: power}, heartRate: {status: 'valid', value: hr}},
+  measurements: {
+    power: {status: 'valid', value: power},
+    heartRate: hr === null ? {status: 'stale', value: null} : {status: 'valid', value: hr},
+  },
   control: {mode: 'Manuell', lastCommand: 'Stufe II'},
 });
 const T0 = Date.parse('2026-11-03T18:00:00Z');
@@ -91,25 +98,30 @@ test('Neustart nach mehr als 10 min: Einheit wird am letzten Messpunkt beendet',
     w.close();
   }));
 
-test('nach dem Fortsetzen zählt die Inaktivität ab der letzten Leistung vor dem Neustart', () =>
+test('nach dem Fortsetzen zählt die Inaktivität ab der letzten Aktivität vor dem Neustart', () =>
   withDb(file => {
     const now = {t: T0};
     const w0 = new WorkoutStore(file, {clock: () => now.t, inactivityMs: 5 * 60_000});
     const id = w0.start('Pause', snap(200)).workout?.id;
+    // Erst Leistung, dann nur noch Puls (zählt als Aktivität), dann gar nichts mehr.
     for (let i = 0; i < 10; i++) {
       now.t += 1000;
-      w0.sample(snap(i < 5 ? 200 : 0));
+      w0.sample(i < 5 ? snap(200) : i < 7 ? snap(0) : snap(0, null));
     }
     w0.db.close();
-    const lastPower = T0 + 5000;
+    const lastActivity = T0 + 7000;
     now.t += 2 * 60_000;
     const w = new WorkoutStore(file, {clock: () => now.t, inactivityMs: 5 * 60_000});
-    assert.equal(w.activeId, id);
-    now.t = lastPower + 5 * 60_000 + 1000;
-    w.sample(snap(0));
-    assert.equal(w.activeId, null, 'nach 5 min ohne Leistung automatisch beendet');
-    assert.equal(w.get(/** @type {number} */ (id))?.ended_at, lastPower + 5 * 60_000);
-    w.close();
+    try {
+      assert.equal(w.activeId, id);
+      now.t = lastActivity + 5 * 60_000 + 1000;
+      w.sample(snap(0, null));
+      assert.equal(w.activeId, null, 'nach 5 min ohne Aktivität automatisch beendet');
+      assert.equal(w.get(/** @type {number} */ (id))?.ended_at, lastActivity + 5 * 60_000);
+      assert.match(w.get(/** @type {number} */ (id))?.stop_reason ?? '', /ohne Aktivität/);
+    } finally {
+      w.close();
+    }
   }));
 
 test('mehrere offene Einheiten (alter Datenbankstand): nur die neueste wird fortgesetzt', () =>

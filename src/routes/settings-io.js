@@ -3,10 +3,24 @@
 // PIN, ESP-Passwörter und Schlüssel stehen in secrets/ bzw. der Konfiguration und gehören nie in die Datei.
 import {json} from '../http/respond.js';
 import {VERSION} from '../version.js';
-import {PROFILES} from '../learn.js';
+import {PROFILES, WARMUP_SCALE_LIMITS} from '../learn.js';
 import {PERSONAL_BIAS_LIMIT} from '../demand.js';
 
 export const FORMAT = 'smart-rad-settings';
+
+/**
+ * Importierbare Werte von Smart Auto: Schlüssel, Bezeichnung, Prüfung (dieselben Grenzen wie in der Oberfläche).
+ * @type {[key: 'profile' | 'personalBias' | 'warmupScale', label: string, valid: (v: any) => boolean][]}
+ */
+const SMART_FIELDS = [
+  ['profile', 'Profil', v => typeof v === 'string' && Object.hasOwn(PROFILES, v)],
+  ['personalBias', 'persönlicher Regler', v => Number.isInteger(v) && Math.abs(v) <= PERSONAL_BIAS_LIMIT],
+  [
+    'warmupScale',
+    'Aufwärmen',
+    v => Number.isFinite(v) && v >= WARMUP_SCALE_LIMITS[0] && v <= WARMUP_SCALE_LIMITS[1],
+  ],
+];
 
 /** @param {import('../http/router.js').Context} ctx */
 export function exportSettings(ctx) {
@@ -58,18 +72,36 @@ export const routes = [
           done.push(`Regelwerte (${r.applied?.length ?? 0})`);
         }
       }
-      if (c && d.smart) {
-        const s = d.smart;
-        if (typeof s.profile === 'string' && Object.hasOwn(PROFILES, s.profile))
-          c.changeSmart('profile', s.profile, 'Import');
-        if (Number.isInteger(s.personalBias) && Math.abs(s.personalBias) <= PERSONAL_BIAS_LIMIT)
-          c.changeSmart('personalBias', s.personalBias, 'Import');
-        if (Number.isFinite(s.warmupScale) && s.warmupScale >= 0.5 && s.warmupScale <= 1.5)
-          c.changeSmart('warmupScale', s.warmupScale, 'Import');
-        done.push('Smart Auto (Profil, Regler)');
+      if (c && d.smart && typeof d.smart === 'object') {
+        // Jeder Wert einzeln: ungültige landen in „übersprungen“, ein Speicherfehler bricht ab (wie bei den
+        // Regelwerten). „Übernommen“ nennt nur, was wirklich übernommen wurde.
+        const applied = [];
+        for (const [key, label, valid] of SMART_FIELDS) {
+          const value = d.smart[key];
+          if (value === undefined) continue;
+          if (!valid(value)) {
+            skipped.push(`Smart Auto: ${label} (ungültiger Wert)`);
+            continue;
+          }
+          const r = c.changeSmart(key, value, 'Import');
+          if (!r || r.code >= 400)
+            return json(res, r?.code ?? 500, {
+              error: `Smart Auto (${label}): ${r?.error ?? 'nicht übernommen'}`,
+              done,
+              skipped,
+            });
+          applied.push(label);
+        }
+        if (applied.length) done.push(`Smart Auto (${applied.join(', ')})`);
       }
       if (ctx.workouts && d.athlete && typeof d.athlete === 'object') {
-        const r = ctx.workouts.setAthlete(d.athlete);
+        let r;
+        try {
+          r = ctx.workouts.setAthlete(d.athlete);
+        } catch (e) {
+          const reason = String(e?.message ?? e).slice(0, 160);
+          return json(res, 500, {error: `Athletenprofil: nicht gespeichert (${reason})`, done, skipped});
+        }
         if (r?.ok === false) skipped.push(`Athletenprofil (${r.error})`);
         else done.push('Athletenprofil');
       }

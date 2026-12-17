@@ -10,7 +10,10 @@ import {DatabaseSync} from 'node:sqlite';
 export function openWorkoutDatabase(file) {
   const db = new DatabaseSync(file);
   checkIntegrity(db, file);
-  db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000; PRAGMA foreign_keys=ON;
+  // synchronous=NORMAL ist im WAL-Modus sicher (kein Datenverlust bei Prozessabsturz, höchstens die
+  // letzten Transaktionen bei Stromausfall) und spart je 1-Hz-Messpunkt ein fsync. Gilt je Verbindung,
+  // daher bei jedem Öffnen.
+  db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=3000; PRAGMA foreign_keys=ON;
     CREATE TABLE IF NOT EXISTS workouts (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       started_at INTEGER NOT NULL, ended_at INTEGER,
@@ -99,6 +102,14 @@ export function openWorkoutDatabase(file) {
       at INTEGER NOT NULL, value REAL NOT NULL
     );
   `);
+  // 4.0: Übersichtswerte je beendeter Einheit (Analyse-Zusammenfassung und Bestwerte), damit die
+  // Trainingsübersicht nicht bei jedem Abruf alle Fahrten neu rechnet. key hält fest, womit gerechnet wurde
+  // (Rechenstand, FTP, Gewicht, HFmax, Messabstand); passt er nicht mehr, wird neu gerechnet. Fehlende Zeilen
+  // (bestehende Datenbanken) rechnet die Übersicht schrittweise nach. Ältere Versionen ignorieren die Tabelle.
+  db.exec(`CREATE TABLE IF NOT EXISTS workout_insights (
+      workout_id INTEGER PRIMARY KEY REFERENCES workouts(id) ON DELETE CASCADE,
+      key TEXT NOT NULL, data TEXT NOT NULL
+    );`);
   return db;
 }
 

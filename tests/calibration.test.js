@@ -152,6 +152,39 @@ test('Sitzung: alle 10 s ein Punkt, Referenzen, Auswertung, Übernahme mit Rück
   assert.equal((await cal.undo()).ok, false, 'nur einmal');
 });
 
+test('Takt und Höchstdauer laufen monoton – Uhrzeitsprünge stören die Sitzung nicht', () => {
+  const {store, put} = rig();
+  let wall = T0,
+    mono = 0;
+  const cal = new Calibration({
+    db: openWorkoutDatabase(':memory:'),
+    store,
+    clock: () => wall,
+    mono: () => mono,
+  });
+  put('temperatureRaw', 23);
+  assert.equal(cal.start().ok, true);
+  const id = /** @type {any} */ (cal.active()).id;
+  const step = (/** @type {number} */ s) => {
+    for (let i = 0; i < s; i++) {
+      mono += 1000;
+      wall += 1000;
+      cal.tick(wall);
+    }
+  };
+  step(30);
+  const n = cal.points(id).length;
+  wall -= 3600_000; // Uhr springt eine Stunde zurück
+  step(30);
+  assert.equal(cal.points(id).length, n + 3, 'alle 10 s weiter ein Punkt');
+  wall += 11 * 3600_000; // und elf Stunden vor
+  step(5);
+  assert.ok(cal.active(), 'kein vorzeitiges Ende');
+  mono += 10 * 3600_000;
+  step(1);
+  assert.equal(cal.active(), null, 'nach 10 h echter Laufzeit beendet');
+});
+
 test('Übernahme ohne Rückmeldung der Sensorstation gilt nicht als erfolgreich', async () => {
   const {put, cal, advance} = rig({echo: false});
   cal.start();

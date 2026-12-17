@@ -129,6 +129,16 @@ test(
       assert.equal(snap.control.algorithm, 'smart');
       // Dieser Test prüft die klassische Regel Schritt für Schritt: Klassisch wählen, Selbststart aus.
       assert.equal((await cmd('/api/control/smart', {autoArm: false}, cookie)).status, 202);
+      // Ein/Aus durch die Automatik ist Standard und abschaltbar (gespeichert); die Angabe „Lüfter ist an“
+      // geht ohne Funk.
+      assert.equal(snap.control.smart.autoPower, true);
+      assert.equal(snap.control.smart.fanPower, 'unbekannt');
+      assert.equal((await cmd('/api/control/smart', {autoPower: false}, cookie)).status, 202);
+      assert.equal(JSON.parse(readFileSync(join(dir, 'control.json'), 'utf8')).smart.autoPower, false);
+      assert.equal((await cmd('/api/control/smart', {autoPower: true}, cookie)).status, 202);
+      assert.equal((await cmd('/api/action', {action: 'fan_state_on'}, cookie)).status, 202);
+      assert.equal(JSON.parse(readFileSync(join(dir, 'control.json'), 'utf8')).smart.fan.power, 'an');
+      assert.deepEqual(fan.presses, [], 'Angabe sendet nichts');
       assert.equal((await cmd('/api/action', {action: 'algorithm_classic'}, cookie)).status, 202);
       let r = await cmd('/api/settings', {key: 'watt2', value: 200}, cookie);
       assert.equal(r.status, 202);

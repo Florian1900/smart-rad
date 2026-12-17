@@ -130,6 +130,15 @@ test('2 Stufen mit eigenen Namen und Tasten, ohne Power-Taste', async () => {
   assert.equal(presses.at(-1), 'Taste B');
   assert.equal(c.view().recordLevel, 'Sturm');
   assert.equal((await c.setSetting('hr3', 160)).code, 400, 'keine dritte Schwelle');
+  // Ohne Power-Taste schaltet auch autoPower nie: „Lüfter ist aus“ ändert nichts am Senden der Stufen.
+  assert.equal((await c.execute('fan_state_off')).code, 202);
+  tick(150, 20);
+  await c.idle();
+  assert.ok(
+    presses.every(p => p.startsWith('Taste ')),
+    'nur Stufentasten',
+  );
+  assert.equal(c.view().smart.recommendation, null);
 });
 
 test('4 Stufen: Regel nutzt alle Schwellen, Begründung mit Stufennamen', () => {

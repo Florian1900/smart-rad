@@ -25,8 +25,12 @@ test('health, telemetry, history and read-only route behavior', async () => {
     assert.equal(r.status, 400);
     r = await fetch(base + '/api/history?minutes=15');
     assert.equal(r.status, 200);
+    // Unbekannter Pfad: 404 – auch per POST. 405 nur, wenn es den Pfad mit einer anderen Methode gibt.
     r = await fetch(base + '/api/fan/level', {method: 'POST'});
+    assert.equal(r.status, 404);
+    r = await fetch(base + '/api/telemetry', {method: 'POST'});
     assert.equal(r.status, 405);
+    assert.equal(r.headers.get('allow'), 'GET');
     r = await fetch(base + '/');
     assert.equal(r.status, 200);
     assert.match(await r.text(), /SMART/);

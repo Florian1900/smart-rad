@@ -203,6 +203,11 @@ test('HTTP-Vertrag: alle Routen antworten wie in der Referenz', async () => {
     await get('/api/athlete');
     await send('POST', '/api/workouts/notes', {id: 1, notes: 'Vertragstest'});
     await send('POST', '/api/workouts/notes', {id: 1, notes: 'x'.repeat(2001)});
+    // Umbenennen (4.0): getrimmt wie beim Start; derselbe Titel, damit spätere Antworten gleich bleiben.
+    await send('POST', '/api/workouts/title', {id: 1, title: '  Vertrag  '});
+    await send('POST', '/api/workouts/title', {id: 1, title: '   '});
+    await send('POST', '/api/workouts/title', {id: 0, title: 'Neu'});
+    await send('POST', '/api/workouts/title', {id: 999, title: 'Neu'});
     await send('POST', '/api/workouts/lap', {});
     await send('POST', '/api/workouts/stop', {});
     await send('POST', '/api/workouts/start', {title: 'Zweite'});

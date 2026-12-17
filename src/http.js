@@ -6,7 +6,15 @@ import {RecentHistory} from './history.js';
 import {TrainingInsights} from './insights.js';
 import {findRoute} from './http/router.js';
 import {log as rootLog} from './log.js';
-import {json, redirect, originAllowed, jsonBody, sendEvent} from './http/respond.js';
+import {
+  json,
+  redirect,
+  originAllowed,
+  jsonBody,
+  sendEvent,
+  hostCheck,
+  normalizeOrigin,
+} from './http/respond.js';
 import * as staticRoutes from './routes/static.js';
 import * as authRoutes from './routes/auth.js';
 import * as telemetryRoutes from './routes/telemetry.js';
@@ -49,6 +57,22 @@ const PREVIEW_MS = 1800;
 const HEARTBEAT_MS = 15000;
 
 /**
+ * Grenzen gegen hängende oder gezielt langsame Verbindungen (Slowloris). Sie gelten nur, bis eine Anfrage
+ * vollständig angekommen ist – der SSE-Strom /api/events (Antwort über Stunden) ist davon nicht betroffen.
+ * Ein Socket-Leerlauf-Timeout (server.timeout) bleibt bewusst aus (0), sonst bräche ein ruhiger Strom ab.
+ */
+export const SERVER_LIMITS = Object.freeze({
+  /** Ganze Anfrage (Header und Body) muss in 30 s da sein. */
+  requestTimeoutMs: 30_000,
+  /** Header müssen in 10 s da sein. */
+  headersTimeoutMs: 10_000,
+  /** Wie oft Node die beiden Grenzen prüft. */
+  checkIntervalMs: 5_000,
+  /** Gleichzeitige Verbindungen (Browser halten je bis zu 6, dazu bis zu 15 Live-Ströme). */
+  maxConnections: 128,
+});
+
+/**
  * @typedef {object} AppServerOptions
  * @property {import('./types.js').Clock} [clock]
  * @property {RecentHistory} [history]
@@ -57,6 +81,9 @@ const HEARTBEAT_MS = 15000;
  * @property {import('./workouts.js').WorkoutStore | null} [workouts]
  * @property {boolean} [cookieSecure]
  * @property {string | null} [publicOrigin]
+ * @property {readonly string[] | null} [allowedHosts] weitere erlaubte Host-Namen (ALLOWED_HOSTS)
+ * @property {string | null} [bind] Bind-Adresse (ist sie ein Name, ist er als Host erlaubt)
+ * @property {Partial<typeof SERVER_LIMITS>} [limits] nur für Tests: andere Grenzen
  * @property {import('./http/router.js').SensorWriter | null} [sensor] Sensorstation (Geräteauswahl, Kalibrierung)
  * @property {import('./calibration.js').Calibration | null} [calibration]
  */
@@ -74,6 +101,9 @@ export function createAppServer(
     workouts = null,
     cookieSecure = false,
     publicOrigin = null,
+    allowedHosts = null,
+    bind = null,
+    limits = {},
     sensor = null,
     calibration = null,
   } = /** @type {any} */ ({}),
@@ -91,7 +121,8 @@ export function createAppServer(
     workouts,
     insights: workouts ? new TrainingInsights(workouts) : null,
     cookieSecure,
-    publicOrigin,
+    publicOrigin: normalizeOrigin(publicOrigin),
+    hostAllowed: hostCheck({publicOrigin, bind, allowed: allowedHosts}),
     clients: new Set(),
     sensor,
     calibration,
@@ -99,7 +130,13 @@ export function createAppServer(
   };
   const live = startLiveLoop(ctx);
 
-  const server = http.createServer(async (req, res) => {
+  const lim = {...SERVER_LIMITS, ...limits};
+  const options = {
+    requestTimeout: lim.requestTimeoutMs,
+    headersTimeout: lim.headersTimeoutMs,
+    connectionsCheckingInterval: lim.checkIntervalMs,
+  };
+  const server = http.createServer(options, async (req, res) => {
     try {
       await handle(ctx, req, res);
     } catch (e) {
@@ -118,6 +155,7 @@ export function createAppServer(
       });
     }
   });
+  server.maxConnections = lim.maxConnections;
   const close = server.close.bind(server);
   server.close = (...args) => {
     live.stop();
@@ -127,18 +165,44 @@ export function createAppServer(
   return server;
 }
 
+/** Methoden, die es für einen Pfad gibt (für 405 mit Allow-Header statt 404). */
+const METHODS = /** @type {const} */ (['GET', 'POST', 'DELETE']);
+
+/** Unbekannte Host-Namen nur einmal je Name loggen (begrenzt, damit das Log nicht volläuft). */
+const reportedHosts = new Set();
+
 /**
- * Reihenfolge der Prüfungen: öffentliche Route → Sitzung → Route und Methode → Herkunft (CSRF) → Body.
+ * Reihenfolge der Prüfungen: Adresse (URL, Host) → öffentliche Route → Sitzung → Route und Methode →
+ * Herkunft (CSRF) → Body.
  * @param {import('./http/router.js').Context} ctx
  * @param {import('node:http').IncomingMessage} req
  * @param {import('node:http').ServerResponse} res
  */
 async function handle(ctx, req, res) {
-  const url = new URL(req.url ?? '/', 'http://localhost');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Cache-Control', 'no-store');
+  let url;
+  try {
+    url = new URL(req.url ?? '/', 'http://localhost');
+  } catch {
+    return json(res, 400, {error: 'Ungültige Adresse'});
+  }
+  // DNS-Rebinding: nur bekannte Host-Namen (siehe hostCheck). /health bleibt für Docker und Skripte offen.
+  if (url.pathname !== '/health' && !ctx.hostAllowed(req.headers.host)) {
+    const host = String(req.headers.host ?? '').slice(0, 100);
+    if (reportedHosts.size < 20 && !reportedHosts.has(host)) {
+      reportedHosts.add(host);
+      log.warn('Anfrage mit unbekanntem Host-Namen abgewiesen – falls gewollt, in ALLOWED_HOSTS eintragen', {
+        host,
+      });
+    }
+    return json(res, 421, {
+      error:
+        'Unbekannter Host-Name. Ist das deine SMART-RAD-Adresse, trage sie in ALLOWED_HOSTS ein (docs/BETRIEB.md).',
+    });
+  }
 
   const open = findRoute(PUBLIC, req.method, url.pathname);
   if (open) return open.route.handler(ctx, req, res, {url, params: open.params, body: null});
@@ -147,10 +211,16 @@ async function handle(ctx, req, res) {
     if (req.method === 'GET' && url.pathname === '/') return redirect(res, '/login');
     return json(res, 401, {error: 'PIN-Anmeldung erforderlich'});
   }
+  // Gleitende Sitzung: höchstens einmal am Tag wieder volle Laufzeit und ein neues Cookie.
+  const renewed = ctx.auth.renew?.(req);
+  if (renewed) res.setHeader('Set-Cookie', ctx.auth.cookieHeader(renewed, {secure: ctx.cookieSecure}));
 
   const hit = findRoute(PROTECTED, req.method, url.pathname);
   if (!hit) {
-    if (req.method === 'GET') return json(res, 404, {error: 'not found'});
+    const path = url.pathname;
+    const allowed = METHODS.filter(m => findRoute(PROTECTED, m, path) || findRoute(PUBLIC, m, path));
+    if (!allowed.length) return json(res, 404, {error: 'not found'});
+    res.setHeader('Allow', allowed.join(', '));
     return json(res, 405, {error: 'Methode nicht erlaubt'});
   }
   let body = null;
@@ -171,7 +241,7 @@ function startLiveLoop(ctx) {
   const {store, clock, controller, workouts, history, auth, clients} = ctx;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let debounceTimer = null;
-  /** @type {number | null} */
+  /** @type {number | null} monoton (performance.now): Uhrzeitsprünge setzen die Vorschau nicht aus */
   let lastPreviewAt = null;
 
   /**
@@ -220,10 +290,11 @@ function startLiveLoop(ctx) {
       if (!ctx.recording.error) log.error('Trainingsaufzeichnung fehlgeschlagen', {err: e});
       ctx.recording.error = 'Aufzeichnung fehlgeschlagen; Serverprotokoll prüfen';
     }
-    if (lastPreviewAt === null || now - lastPreviewAt >= PREVIEW_MS) {
+    const t = performance.now();
+    if (lastPreviewAt === null || t - lastPreviewAt >= PREVIEW_MS) {
       history.push(snap);
       publish(snap);
-      lastPreviewAt = now;
+      lastPreviewAt = t;
     } else publish(snap, {v1: false}); // schlanker Strom: jede Sekunde
   }, 1000);
   const heartbeat = setInterval(() => {

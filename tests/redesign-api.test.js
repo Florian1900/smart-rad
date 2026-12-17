@@ -155,7 +155,7 @@ test('frontend only references allowlisted, CSP-compatible assets', () => {
   }
 });
 
-test('FEHLER B7: die Übersicht über 365 Tage enthält alle Einheiten, nicht nur die letzten 200', () => {
+test('FEHLER B7: die Übersicht über 365 Tage enthält alle Einheiten, nicht nur die letzten 200', async () => {
   const day = 86_400_000;
   let now = Date.parse('2026-11-03T18:00:00Z') - 300 * day;
   const w = new WorkoutStore(':memory:', {clock: () => now});
@@ -169,9 +169,9 @@ test('FEHLER B7: die Übersicht über 365 Tage enthält alle Einheiten, nicht nu
   }
   now = Date.parse('2026-11-03T18:00:00Z'); // heute: die letzte Einheit liegt rund 170 Tage zurück
   const insights = new TrainingInsights(w);
-  const items = insights.overview(365) ?? [];
+  const items = (await insights.overview(365)) ?? [];
   assert.equal(items.length, 260);
   assert.equal(new Set(items.map(x => x.id)).size, 260);
-  assert.equal(insights.overview(7)?.length, 0, 'die letzten 7 Tage waren frei');
+  assert.equal((await insights.overview(7))?.length, 0, 'die letzten 7 Tage waren frei');
   w.close();
 });

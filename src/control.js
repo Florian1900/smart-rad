@@ -1,7 +1,8 @@
 // @ts-check
 // Lüfterregel und Funkbefehle für 1–N Stufen. SMART RAD weiß nur, was die Funkstation bestätigt GESENDET
-// hat – nie, in welcher Stufe der Lüfter IST (keine Rückmeldung). Die Automatik schaltet nur Stufen;
-// die Power-Taste drückt sie nie (der Zustand An/Aus ist unbekannt, ein Umschalten könnte ausschalten).
+// hat – nie, in welcher Stufe der Lüfter IST (keine Rückmeldung). Die Power-Taste ist ein Umschalter: Die
+// Automatik drückt sie nur von einem BEKANNTEN Zustand aus (an/aus), entprellt und nie wiederholt. Ist der
+// Zustand unbekannt, schaltet sie nur Stufen und bittet um die Angabe „Lüfter ist an/aus“.
 import {readFileSync, writeFileSync, renameSync, mkdirSync} from 'node:fs';
 import {dirname} from 'node:path';
 import {
@@ -36,6 +37,8 @@ const SMART_ACTIONS = new Set([
   'algorithm_classic',
   'fan_power_on',
   'fan_power_off',
+  'fan_state_on',
+  'fan_state_off',
   'boost_start',
   'boost_stop',
   'comfort_cold',
@@ -50,6 +53,35 @@ export const AUTO_DISARM_SECONDS = 300;
 export const AUTO_ARM_GAP_SECONDS = 10;
 /** Smart Auto ist für „Aus + drei echte Stufen“ gebaut. */
 const SMART_LEVELS = 3;
+
+/** Automatisches Ein-/Ausschalten: Pause zwischen Power und Stufe beim Einschalten. */
+export const POWER_SETTLE_MS = 1500;
+/** Mindestabstand zwischen zwei Power-Drücken (automatisch oder per Klick). */
+export const POWER_GAP_MS = 90_000;
+/** Mindest-An- bzw. Mindest-Aus-Zeit nach einem Umschalten, bevor die Automatik zurückschaltet. */
+export const POWER_DWELL_MS = 180_000;
+/** Höchstens so viele automatische Umschaltungen je Stunde; darüber nur Empfehlung. */
+export const POWER_MAX_PER_HOUR = 4;
+/** Smart Auto muss so lange „Aus“ wollen (nach seiner eigenen Haltezeit), bevor ausgeschaltet wird. */
+export const POWER_OFF_DELAY_MS = 120_000;
+/** Doppelklick-Schutz: so lange nach einem Power-Druck wird ein weiterer Klick abgelehnt. */
+export const POWER_CLICK_GUARD_MS = 5000;
+/** Während einer gesperrten Fahrt höchstens so oft „Fahrt läuft noch“ speichern. */
+const SUPPRESS_SAVE_MS = 60_000;
+const HOUR_MS = 3_600_000;
+const FAN_POWER = ['an', 'aus', 'unbekannt'];
+const POWER_SOURCES = ['Automatik', 'Nutzer', 'Annahme'];
+
+/**
+ * @typedef {'an' | 'aus' | 'unbekannt'} FanPower
+ * @typedef {'Automatik' | 'Nutzer' | 'Annahme'} FanPowerSource Annahme = nur rechnerisch (Simulation)
+ * @typedef {{lastPressT: number | null, lastToggleT: number | null, times: number[], limitNoted: boolean}} PowerGuard
+ *   lastPressT: letzter Power-Versuch, lastToggleT: letzter erfolgreicher Druck, times: automatische Drücke
+ */
+/** @returns {PowerGuard} */
+const newPowerGuard = () => ({lastPressT: null, lastToggleT: null, times: [], limitNoted: false});
+const sleep = (/** @type {number} */ ms) =>
+  ms > 0 ? new Promise(resolve => setTimeout(resolve, ms)) : Promise.resolve();
 
 /**
  * Smart-Auto-Zustand aus der Einstellungsdatei (Abschnitt „smart“; ältere Dateien haben keinen).
@@ -68,6 +100,12 @@ export function loadSmart(file, defaults = {}) {
     history: [],
     /** Automatik startet von selbst, sobald 30 s getreten wird (stoppt nach 5 min Stillstand). */
     autoArm: false,
+    /** Automatik schaltet den Lüfter selbst ein und aus (nur von einem bekannten Zustand aus). */
+    autoPower: true,
+    /** @type {{power: FanPower, source: FanPowerSource | null, at: string | null} | null} Lüfter an/aus */
+    fan: null,
+    /** @type {{since: string, lastRideAt: string} | null} Nutzer hat eingegriffen: kein Selbststart bis Fahrtende */
+    suppress: null,
     ...defaults,
   };
   if (!file) return out;
@@ -80,6 +118,17 @@ export function loadSmart(file, defaults = {}) {
     if (Number.isFinite(s.personalBias) && Math.abs(s.personalBias) <= PERSONAL_BIAS_LIMIT)
       out.personalBias = s.personalBias;
     if (typeof s.autoArm === 'boolean') out.autoArm = s.autoArm;
+    if (typeof s.autoPower === 'boolean') out.autoPower = s.autoPower;
+    const f = s.fan;
+    if (f && FAN_POWER.includes(f.power))
+      out.fan = {
+        power: f.power,
+        source: POWER_SOURCES.includes(f.source) ? f.source : null,
+        at: typeof f.at === 'string' ? f.at : null,
+      };
+    const p = s.suppress;
+    if (p && typeof p.since === 'string' && typeof p.lastRideAt === 'string')
+      out.suppress = {since: p.since, lastRideAt: p.lastRideAt};
     if (s.algorithm === 'klassisch') out.algorithm = 'klassisch';
     else if (s.algorithm === 'smart' && out.released) out.algorithm = 'smart';
     if (typeof s.profile === 'string' && Object.hasOwn(PROFILES, s.profile)) out.profile = s.profile;
@@ -314,9 +363,10 @@ export function evaluate(inputs, s, current, rule = DEFAULT_RULE, ctx = {}) {
  * @property {readonly ('power' | 'hr' | 'temp')[]} [signals] Eingänge der Regel (Standard: alle)
  * @property {number} [pressRetryMs] Wartezeit vor dem zweiten Versuch einer Stufentaste
  * @property {() => ({ftp?: number | null, hrMax?: number | null} | null)} [athlete] FTP/HFmax für Smart Auto
- * @property {{released?: boolean, algorithm?: 'klassisch' | 'smart', autoArm?: boolean}} [smartDefaults]
+ * @property {{released?: boolean, algorithm?: 'klassisch' | 'smart', autoArm?: boolean, autoPower?: boolean}} [smartDefaults]
  *   Startwerte, solange die Einstellungsdatei nichts anderes sagt (SMART RAD: Smart Auto frei, Automatik
- *   startet beim Losfahren; Tests: alles aus)
+ *   startet beim Losfahren; Tests: alles aus außer autoPower)
+ * @property {number} [powerSettleMs] Pause zwischen Power und Stufe beim Einschalten
  */
 export class FanController {
   /** @param {FanControllerOptions} options */
@@ -332,6 +382,7 @@ export class FanController {
     pressRetryMs = 1500,
     athlete = () => null,
     smartDefaults = {},
+    powerSettleMs = POWER_SETTLE_MS,
   }) {
     if (!levels.length) throw new Error('Mindestens eine Lüfterstufe nötig');
     this.store = store;
@@ -342,6 +393,7 @@ export class FanController {
     this.levels = levels;
     this.powerButton = powerButton;
     this.pressRetryMs = pressRetryMs;
+    this.powerSettleMs = powerSettleMs;
     this.rule = buildRule(
       levels.map(l => l.label),
       signals,
@@ -392,8 +444,23 @@ export class FanController {
     this.smartConf = loadSmart(settingsFile, smartDefaults);
     /** Automatik von selbst gestartet (dann stoppt sie auch von selbst nach der Fahrt). */
     this.autoStarted = false;
-    /** Nutzer hat in dieser Fahrt eingegriffen (Stopp, Stufe, Power) → nicht wieder selbst starten. */
+    /**
+     * Nutzer hat in dieser Fahrt eingegriffen (Stopp, Stufe, Power) → nicht wieder selbst starten. Gilt bis
+     * AUTO_DISARM_SECONDS ohne Treten und übersteht einen Neustart (gespeichert unter smart.suppress).
+     */
     this.autoSuppressed = false;
+    /** @type {number | null} monoton: Eingriff bzw. zuletzt gespeicherte Fahrt beim Laden */
+    this.suppressT = null;
+    /** @type {number | null} monoton: zuletzt „Fahrt läuft noch“ für die Sperre gespeichert */
+    this.suppressSavedT = null;
+    const sup = this.smartConf.suppress;
+    if (sup) {
+      const ago = this.clock() - Date.parse(sup.lastRideAt);
+      if (Number.isFinite(ago) && ago < AUTO_DISARM_SECONDS * 1000) {
+        this.autoSuppressed = true;
+        this.suppressT = this.suppressSavedT = this.mono() - Math.max(0, ago);
+      } else this.smartConf.suppress = null;
+    }
     /** @type {number | null} */
     this.pedalSince = null;
     /** @type {number | null} */
@@ -405,9 +472,25 @@ export class FanController {
     this.smartAuto = createSmartAuto({settings: this.effectiveSmart()});
     /** @type {import('./demand.js').SmartState | null} */
     this.smartState = null;
-    /** Lüfter an/aus: nur aus Angaben des Nutzers bekannt, nach einem Neustart „unbekannt“. */
-    /** @type {'an' | 'aus' | 'unbekannt'} */
-    this.fanPower = 'unbekannt';
+    /**
+     * Lüfter an/aus: aus Angaben des Nutzers und eigenen Power-Drücken bekannt, gespeichert (übersteht einen
+     * Neustart). „unbekannt“ nach einem fehlgeschlagenen Power-Druck oder Umschalten von unbekannt aus.
+     */
+    const fanState = this.smartConf.fan;
+    /** @type {FanPower} */
+    this.fanPower = fanState?.power ?? 'unbekannt';
+    /** @type {FanPowerSource | null} wer den Zustand zuletzt gesetzt hat */
+    this.fanPowerSource = fanState?.source ?? null;
+    /** @type {string | null} wann (ISO) */
+    this.fanPowerAt = fanState?.at ?? null;
+    /** @type {FanPower} An/Aus in der Simulation – nur rechnerisch, nie gespeichert */
+    this.simPower = 'unbekannt';
+    /** Ein Power-Druck ist eingereiht oder läuft: kein zweiter (Doppelklick, Automatik). */
+    this.powerBusy = false;
+    /** Entprellung je Betriebsart (Simulation zählt getrennt, monoton). */
+    this.powerGuards = {real: newPowerGuard(), sim: newPowerGuard()};
+    /** @type {number | null} monoton: seit wann Smart Auto ohne Unterbrechung „Aus“ will */
+    this.zeroSince = null;
     /** @type {{kind: 'power_on' | 'power_off', text: string} | null} Empfehlung, die nur ein Klick ausführt */
     this.recommendation = null;
     /** @type {number | null} monoton: Boost bis */
@@ -501,36 +584,72 @@ export class FanController {
   }
 
   /**
+   * Wird gerade getreten? Maßgeblich ist die Leistung des Trainers; ohne gültige Leistung (kein Trainer,
+   * Trainer aus) zählt ein gültiger Puls als Treten.
+   * @param {number} now
+   */
+  pedalingAt(now) {
+    const p = this.store.measurement('power', now);
+    if (p.status === 'valid' && typeof p.value === 'number') return p.value >= ACTIVE_WATT;
+    const hr = this.store.measurement('heartRate', now);
+    return hr.status === 'valid' && typeof hr.value === 'number' && hr.value > 0;
+  }
+
+  /**
+   * Nutzer greift ein (Stopp, manuelle Stufe, Power): in dieser Fahrt nicht wieder von selbst starten.
+   * Gespeichert, damit ein Neustart mitten in der Fahrt die Entscheidung nicht übergeht.
+   * @param {number} now
+   * @param {number} t monoton
+   */
+  suppressAutoArm(now, t) {
+    const at = new Date(now).toISOString();
+    this.autoSuppressed = true;
+    this.suppressT = this.suppressSavedT = t;
+    this.smartConf.suppress = {since: this.smartConf.suppress?.since ?? at, lastRideAt: at};
+    this.saveFile();
+  }
+  clearSuppress() {
+    const had = this.autoSuppressed || this.smartConf.suppress !== null;
+    this.autoSuppressed = false;
+    this.suppressT = this.suppressSavedT = null;
+    if (!had) return;
+    this.smartConf.suppress = null;
+    this.saveFile();
+  }
+
+  /**
    * Automatik ohne Freigabe: startet von selbst, sobald AUTO_ARM_SECONDS lang (Lücken bis AUTO_ARM_GAP_SECONDS)
    * getreten wird, und stoppt nach AUTO_DISARM_SECONDS Stillstand wieder (nur wenn sie selbst gestartet war).
-   * Ein Eingriff des Nutzers (Stopp, manuelle Stufe, Power) gilt bis zum Ende der Fahrt. Power wird nie
-   * gesendet; ein bekannter An/Aus-Zustand bleibt, sonst ist er „unbekannt“ und Smart Auto sendet nur Stufen.
+   * Ein Eingriff des Nutzers (Stopp, manuelle Stufe, Power) gilt bis zum Ende der Fahrt (auch über einen
+   * Neustart). Am Fahrtende schaltet die Automatik einen bekannt eingeschalteten Lüfter aus (autoPower).
    * @param {number} now
    * @param {number} t monoton
    */
   autoArmTick(now, t) {
-    const p = this.store.measurement('power', now);
-    const pedaling = p.status === 'valid' && typeof p.value === 'number' && p.value >= ACTIVE_WATT;
+    const pedaling = this.pedalingAt(now);
     if (pedaling) {
       this.pedalSince ??= t;
       this.lastPedalAt = t;
     } else if (this.lastPedalAt !== null && t - this.lastPedalAt >= AUTO_DISARM_SECONDS * 1000) {
-      // Fahrt vorbei
       this.pedalSince = this.lastPedalAt = null;
-      this.autoSuppressed = false;
-      if (this.autoStarted && this.mode === 'Automatik') {
-        this.mode = 'Manuell';
-        this.boostUntil = null;
-        this.recommendation = null;
-        this.record(
-          'auto_stop',
-          `von selbst nach ${AUTO_DISARM_SECONDS / 60} min Stillstand; Lüfter bleibt in seinem letzten Zustand`,
-        );
-      }
-      this.autoStarted = false;
+      this.rideOver(now, t);
     } else if (this.lastPedalAt === null || t - this.lastPedalAt > AUTO_ARM_GAP_SECONDS * 1000) {
       // Anlauf abgebrochen: die 30 s zählen beim nächsten Treten neu.
       this.pedalSince = null;
+    }
+    if (this.autoSuppressed) {
+      // Die Sperre endet nach AUTO_DISARM_SECONDS ohne Treten – auch wenn der Eingriff nach der Fahrt kam.
+      const last = Math.max(this.suppressT ?? -Infinity, this.lastPedalAt ?? -Infinity);
+      if (!pedaling && t - last >= AUTO_DISARM_SECONDS * 1000) this.clearSuppress();
+      else if (
+        pedaling &&
+        this.smartConf.suppress &&
+        t - (this.suppressSavedT ?? -Infinity) >= SUPPRESS_SAVE_MS
+      ) {
+        this.suppressSavedT = t;
+        this.smartConf.suppress.lastRideAt = new Date(now).toISOString();
+        this.saveFile();
+      }
     }
     if (!this.smartConf.autoArm || this.mode !== 'Manuell' || this.autoSuppressed) return;
     if (this.pedalSince === null || t - this.pedalSince < AUTO_ARM_SECONDS * 1000) return;
@@ -542,10 +661,239 @@ export class FanController {
     this.candidate = null;
     this.gapSince = null;
     this.lastFailAt = null;
+    const power = !this.smartConf.autoPower
+      ? 'Ein/Aus nur per Klick'
+      : this.fanPower === 'unbekannt'
+        ? 'Lüfterzustand unbekannt – nur Stufen, bis „Lüfter ist an/aus“ angegeben ist'
+        : `Lüfter ist ${this.fanPower}, wird bei Bedarf selbst ein- und ausgeschaltet`;
     this.record(
       'auto_start',
-      `von selbst beim Losfahren (${this.algorithm === 'smart' ? 'Smart Auto' : 'Klassisch'}) – Power wird nie gedrückt`,
+      `von selbst beim Losfahren (${this.algorithm === 'smart' ? 'Smart Auto' : 'Klassisch'}) – ${power}`,
     );
+  }
+
+  /**
+   * Fahrt vorbei (AUTO_DISARM_SECONDS ohne Treten): Sperre aufheben, bekannt eingeschalteten Lüfter
+   * ausschalten (autoPower, Sensorstation erreichbar), selbst gestartete Automatik stoppen.
+   * @param {number} now
+   * @param {number} t monoton
+   */
+  rideOver(now, t) {
+    this.clearSuppress();
+    /** @type {string | null} Grund, warum nicht ausgeschaltet wurde – oder 'aus' */
+    let off = null;
+    if (this.mode !== 'Manuell' && this.smartConf.autoPower && this.powerButton && this.power === 'an') {
+      const why = `Fahrt vorbei – ${AUTO_DISARM_SECONDS / 60} min Stillstand`;
+      const hold = this.powerHold(t, {urgent: true});
+      if (this.powerBusy || this.pending > 0) off = 'Befehl läuft';
+      else if (hold) off = hold.text;
+      else if (this.mode !== 'Simulation' && !this.store.links.sensor.connected)
+        off = 'Sensorstation nicht erreichbar (Datenlücke)';
+      else if (this.mode !== 'Simulation' && !this.store.links.fan.connected)
+        off = 'Funkstation nicht erreichbar';
+      if (off) this.record('auto_power_off', `nicht geschaltet: ${off} – Lüfter bleibt an`);
+      else {
+        this.autoPower('off', null, now, t, why);
+        off = 'aus';
+      }
+    }
+    if (this.autoStarted && this.mode === 'Automatik') {
+      this.mode = 'Manuell';
+      this.boostUntil = null;
+      this.recommendation = null;
+      this.zeroSince = null;
+      const fan = off === 'aus' ? 'Lüfter wird ausgeschaltet' : 'Lüfter bleibt in seinem letzten Zustand';
+      this.record('auto_stop', `von selbst nach ${AUTO_DISARM_SECONDS / 60} min Stillstand; ${fan}`);
+    }
+    this.autoStarted = false;
+  }
+
+  /** Wirksamer An/Aus-Zustand: in der Simulation der rechnerische. */
+  get power() {
+    return this.mode === 'Simulation' ? this.simPower : this.fanPower;
+  }
+  /** @returns {PowerGuard} */
+  get guard() {
+    return this.mode === 'Simulation' ? this.powerGuards.sim : this.powerGuards.real;
+  }
+  /**
+   * Echten Lüfterzustand setzen und speichern (übersteht einen Neustart).
+   * @param {FanPower} power
+   * @param {FanPowerSource} source
+   */
+  setFanPower(power, source) {
+    this.fanPower = power;
+    this.fanPowerSource = source;
+    this.fanPowerAt = new Date(this.clock()).toISOString();
+    this.smartConf.fan = {power, source, at: this.fanPowerAt};
+    const err = this.saveFile();
+    if (err) this.record('Lüfterzustand', `nicht gespeichert: ${err}`);
+  }
+  /**
+   * Warum die Automatik jetzt nicht umschalten darf (null = darf): höchstens POWER_MAX_PER_HOUR je Stunde,
+   * POWER_GAP_MS nach jedem Power-Versuch, POWER_DWELL_MS nach jedem Umschalten.
+   * @param {number} t monoton
+   * @param {{urgent?: boolean}} [o] urgent (Fahrtende, Boost): ohne Mindestabstand und Mindestzeit
+   * @returns {{text: string, wait: number, limit: boolean} | null}
+   */
+  powerHold(t, {urgent = false} = {}) {
+    const g = this.guard;
+    g.times = g.times.filter(x => t - x < HOUR_MS);
+    if (g.times.length >= POWER_MAX_PER_HOUR)
+      return {
+        text: `Automatik hat schon ${POWER_MAX_PER_HOUR}× in 1 h umgeschaltet`,
+        wait: g.times[0] + HOUR_MS - t,
+        limit: true,
+      };
+    g.limitNoted = false;
+    if (urgent) return null;
+    const gap = g.lastPressT === null ? 0 : g.lastPressT + POWER_GAP_MS - t;
+    const dwell = g.lastToggleT === null ? 0 : g.lastToggleT + POWER_DWELL_MS - t;
+    if (gap <= 0 && dwell <= 0) return null;
+    const text =
+      dwell >= gap
+        ? `Mindestzeit nach dem letzten Umschalten (${POWER_DWELL_MS / 60000} min)`
+        : `Mindestabstand zwischen zwei Power-Drücken (${POWER_GAP_MS / 1000} s)`;
+    return {text, wait: Math.max(gap, dwell), limit: false};
+  }
+  /**
+   * Bekannter Zustand und ein Wechsel ist fällig: mit autoPower schaltet die Automatik selbst (entprellt),
+   * sonst – oder über der Höchstzahl je Stunde – bleibt es eine Empfehlung, die ein Klick ausführt.
+   * @param {'on' | 'off'} dir
+   * @param {number | null} level Stufe nach dem Einschalten
+   * @param {number} now
+   * @param {number} t monoton
+   * @param {string} text Grund (Empfehlung und Protokoll)
+   * @param {{delay?: number, urgent?: boolean}} [o] delay: Restwartezeit vor dem Ausschalten (ms)
+   */
+  powerStep(dir, level, now, t, text, {delay = 0, urgent = false} = {}) {
+    const kind = dir === 'on' ? 'power_on' : 'power_off';
+    const recommend = () => {
+      this.recommendation = {kind, text};
+      this.decision.phase =
+        dir === 'on' ? 'Empfehlung: Lüfter einschalten' : 'Empfehlung: Lüfter ausschalten';
+    };
+    if (!this.smartConf.autoPower || !this.powerButton) return recommend();
+    if (this.powerBusy || (this.mode !== 'Simulation' && this.pending > 0)) {
+      this.recommendation = null;
+      this.decision.phase = 'Befehl läuft';
+      return;
+    }
+    const hold = this.powerHold(t, {urgent});
+    if (hold?.limit) {
+      if (!this.guard.limitNoted) {
+        this.guard.limitNoted = true;
+        this.record(
+          dir === 'on' ? 'auto_power_on' : 'auto_power_off',
+          `nicht geschaltet: ${hold.text} – nur Empfehlung`,
+        );
+      }
+      return recommend();
+    }
+    this.recommendation = null;
+    const left = Math.max(delay, hold?.wait ?? 0);
+    if (left > 0) {
+      this.decision.phase = `Lüfter ${dir === 'on' ? 'an' : 'aus'} in ${Math.ceil(left / 1000)} s`;
+      return;
+    }
+    if (this.mode !== 'Simulation') {
+      if (!this.store.links.fan.connected) {
+        this.decision.phase = 'Funkstation nicht erreichbar';
+        return;
+      }
+      if (this.lastFailAt !== null && t - this.lastFailAt < RETRY_MS) {
+        this.decision.phase = 'Neuer Versuch gleich';
+        return;
+      }
+    }
+    this.autoPower(dir, level, now, t, text);
+  }
+  /**
+   * Die Automatik schaltet selbst (Aufrufer hat Zustand und Entprellung geprüft).
+   * @param {'on' | 'off'} dir
+   * @param {number | null} level
+   * @param {number} now
+   * @param {number} t monoton
+   * @param {string} why
+   */
+  autoPower(dir, level, now, t, why) {
+    const g = this.guard;
+    g.lastPressT = t;
+    g.times.push(t);
+    this.recommendation = null;
+    this.zeroSince = null;
+    const action = dir === 'on' ? 'auto_power_on' : 'auto_power_off';
+    if (this.mode === 'Simulation') {
+      g.lastToggleT = t;
+      this.simPower = dir === 'on' ? 'an' : 'aus';
+      this.sim = dir === 'on' ? level : null;
+      this.lastSentAt = t;
+      this.candidate = null;
+      this.decision.stabilized = this.sim;
+      this.record(
+        action,
+        `Simulation: würde Power${dir === 'on' && level ? ` und ${this.label(level)}` : ''} senden (${why})`,
+      );
+      return;
+    }
+    this.decision.phase = dir === 'on' ? 'Lüfter wird eingeschaltet' : 'Lüfter wird ausgeschaltet';
+    this.powerJob(dir, level, now, action, why, 'Automatik');
+  }
+  /**
+   * Power (und beim Einschalten nach kurzer Pause die Stufe) als EIN Auftrag in der Funk-Warteschlange.
+   * Power wird nie wiederholt; schlägt der Druck fehl (Zeitüberschreitung, Netz), ist der Zustand unbekannt.
+   * @param {'on' | 'off' | 'toggle'} dir
+   * @param {number | null} level
+   * @param {number} now
+   * @param {string} action
+   * @param {string} why
+   * @param {FanPowerSource} source
+   * @returns {Promise<boolean>}
+   */
+  powerJob(dir, level, now, action, why, source) {
+    this.powerBusy = true;
+    const real = this.powerGuards.real;
+    return this.enqueue(async () => {
+      try {
+        real.lastPressT = this.mono();
+        const ok = await this.press('power', now, action, why);
+        if (!ok) {
+          this.setFanPower('unbekannt', source);
+          this.current = null;
+          this.record(action, 'Lüfterzustand jetzt unbekannt – Power wird nicht wiederholt');
+          return false;
+        }
+        real.lastToggleT = this.mono();
+        const next =
+          dir === 'on'
+            ? 'an'
+            : dir === 'off'
+              ? 'aus'
+              : this.fanPower === 'an'
+                ? 'aus'
+                : this.fanPower === 'aus'
+                  ? 'an'
+                  : 'unbekannt';
+        this.setFanPower(next, source);
+        this.current = null;
+        if (next !== 'an' || level === null || this.mode !== 'Automatik') return true;
+        await sleep(this.powerSettleMs);
+        if (this.mode !== 'Automatik') return true;
+        const sent = await this.press(
+          level,
+          this.clock(),
+          `Automatik: ${this.label(level)}`,
+          'nach dem Einschalten',
+        );
+        if (sent && this.mode === 'Automatik') {
+          this.current = level;
+          this.candidate = null;
+        }
+        return true;
+      } finally {
+        this.powerBusy = false;
+      }
+    });
   }
 
   /** Called once per second. Decides, and in Automatik sends at most one command. */
@@ -604,11 +952,39 @@ export class FanController {
       return;
     }
     if (want === null) {
+      this.recommendation = null;
       this.decision.phase = 'Wartet auf Daten';
       return;
     }
+    // Klassisch will immer eine Stufe: bekannt ausgeschalteten Lüfter während einer Fahrt selbst einschalten
+    // (autoPower, nie in einer Datenlücke). Ausgeschaltet wird nur am Fahrtende (rideOver).
+    if (
+      this.power === 'aus' &&
+      this.smartConf.autoPower &&
+      this.powerButton &&
+      this.lastPedalAt !== null &&
+      phase !== 'Datenlücke'
+    ) {
+      this.powerStep(
+        'on',
+        want,
+        now,
+        t,
+        boostLeft > 0
+          ? 'Boost angefordert – Lüfter ist aus'
+          : `${this.label(want)} gewünscht – Lüfter ist aus`,
+        {urgent: boostLeft > 0},
+      );
+      return;
+    }
+    this.recommendation = null;
     if (cur === null) {
       this.send(want, now, 'Startstufe');
+      return;
+    }
+    if (want !== cur && boostLeft > 0) {
+      // Boost wirkt sofort – ohne Anstiegszeit und Mindestabstand.
+      this.send(want, now, 'Boost');
       return;
     }
     if (want !== cur) {
@@ -696,6 +1072,26 @@ export class FanController {
     this.record('Automatik', on ? 'startet beim Losfahren von selbst' : 'nur noch per Freigabe');
     return {code: 202, accepted: true};
   }
+  /**
+   * Automatik schaltet den Lüfter selbst ein und aus (nur von einem bekannten Zustand aus) – oder empfiehlt nur.
+   * @param {unknown} on
+   */
+  setAutoPower(on) {
+    if (typeof on !== 'boolean') return {code: 400, error: 'An oder aus erwartet'};
+    const before = this.smartConf.autoPower;
+    this.smartConf.autoPower = on;
+    const err = this.saveFile();
+    if (err) {
+      this.smartConf.autoPower = before;
+      return {code: 500, error: `Nicht gespeichert: ${err}`};
+    }
+    this.recommendation = null;
+    this.record(
+      'Automatik',
+      on ? 'schaltet den Lüfter selbst ein und aus' : 'Ein/Aus nur noch als Empfehlung',
+    );
+    return {code: 202, accepted: true};
+  }
   /** @param {unknown} name */
   setProfile(name) {
     if (typeof name !== 'string' || !Object.hasOwn(PROFILES, name))
@@ -720,11 +1116,9 @@ export class FanController {
     if (s.key !== 'personalBias' && s.key !== 'warmupScale')
       return {code: 400, error: 'Unbekannte Einstellung'};
     if (conf[s.key] !== s.from) return {code: 409, error: 'Einstellung hat sich inzwischen geändert'};
-    const r = this.changeSmart(s.key, s.to, `Vorschlag „${s.title}“ übernommen`);
-    // Gelernte Werte gehören zum Profil „Individuell“.
-    if (r.code === 202 && this.smartConf.profile !== 'individuell')
-      this.changeSmart('profile', 'individuell', 'Profil Individuell (gelernter Wert)');
-    return r;
+    // Gelernte Werte sind persönliche Abweichungen und wirken zusätzlich zum gewählten Profil (das Profil
+    // bleibt, sonst gingen dessen Werte verloren). Ein Eintrag im Verlauf – ein Rückgängig nimmt ihn zurück.
+    return this.changeSmart(s.key, s.to, `Vorschlag „${s.title}“ übernommen`);
   }
   /** Letzte Änderung zurücknehmen (auch übernommene Vorschläge). */
   undoSmart() {
@@ -802,8 +1196,9 @@ export class FanController {
     return st;
   }
   /**
-   * Smart Auto regelt: Stufen nur bei eingeschaltetem (oder unbekanntem) Lüfter senden; Ein- und Ausschalten
-   * ist immer eine Empfehlung, die erst ein Klick ausführt. Power wird nie automatisch gesendet.
+   * Smart Auto regelt: Stufen nur bei eingeschaltetem (oder unbekanntem) Lüfter senden. Ein- und Ausschalten
+   * nur von einem bekannten Zustand aus: mit autoPower selbst (entprellt, Aus erst nach POWER_OFF_DELAY_MS
+   * „Aus“, nie in einer Datenlücke), sonst als Empfehlung für einen Klick. Bei „unbekannt“ nie Power.
    * @param {number} now
    * @param {number} t
    * @param {import('./demand.js').SmartState} st
@@ -814,6 +1209,7 @@ export class FanController {
     this.classicShadow ??= classicPolicy({settings: this.settings, rule: this.rule});
     this.shadowLabel = this.label(this.classicShadow.step(t, inputs).level);
     const cur = this.mode === 'Simulation' ? this.sim : this.current;
+    const power = this.power;
     let want = st.level,
       reason = st.reason;
     const boostLeft = this.boostLeft(t);
@@ -822,7 +1218,11 @@ export class FanController {
       reason = `Boost: ${this.label(want)} noch ${boostLeft} s`;
     }
     const unknownNote =
-      this.fanPower === 'unbekannt' ? ' · Lüfterzustand unbekannt (Power wird nie automatisch gedrückt)' : '';
+      power !== 'unbekannt'
+        ? ''
+        : this.smartConf.autoPower
+          ? ' · Lüfterzustand unbekannt – Ein/Aus erst nach der Angabe „Lüfter ist an/aus“'
+          : ' · Lüfterzustand unbekannt';
     this.decision = {
       requested: want,
       target: want,
@@ -833,30 +1233,42 @@ export class FanController {
       effective: null,
       activeSeconds,
     };
-    if (st.phase === 'Datenlücke' && boostLeft === 0) return; // halten, nichts senden
-    if (want === 0) {
-      this.recommendation =
-        this.fanPower === 'an'
-          ? {
-              kind: 'power_off',
-              text:
-                st.phase === 'Aufwärmen ohne Wind'
-                  ? 'Aufwärmen ohne Wind – Lüfter kann aus'
-                  : 'Kühlung nicht mehr nötig – Lüfter kann aus',
-            }
-          : null;
-      if (this.recommendation) this.decision.phase = 'Empfehlung: Lüfter ausschalten';
+    if (st.phase === 'Datenlücke' && boostLeft === 0) {
+      // halten, nichts senden – und keine Empfehlung aus veralteten Werten
+      this.recommendation = null;
+      this.zeroSince = null;
       return;
     }
-    if (this.fanPower === 'aus') {
-      this.recommendation = {
-        kind: 'power_on',
-        text:
-          boostLeft > 0
-            ? 'Boost angefordert – Lüfter ist aus'
-            : 'Du bist aufgewärmt – leichte Kühlung empfohlen',
-      };
-      this.decision.phase = 'Empfehlung: Lüfter einschalten';
+    if (want === 0) {
+      this.zeroSince ??= t;
+      if (power !== 'an') {
+        this.recommendation = null;
+        return;
+      }
+      this.powerStep(
+        'off',
+        null,
+        now,
+        t,
+        st.phase === 'Aufwärmen ohne Wind'
+          ? 'Aufwärmen ohne Wind – Lüfter kann aus'
+          : 'Kühlung nicht mehr nötig – Lüfter kann aus',
+        {delay: this.zeroSince + POWER_OFF_DELAY_MS - t},
+      );
+      return;
+    }
+    this.zeroSince = null;
+    if (power === 'aus') {
+      this.powerStep(
+        'on',
+        want,
+        now,
+        t,
+        boostLeft > 0
+          ? 'Boost angefordert – Lüfter ist aus'
+          : 'Du bist aufgewärmt – leichte Kühlung empfohlen',
+        {urgent: boostLeft > 0},
+      );
       return;
     }
     this.recommendation = null;
@@ -1007,6 +1419,7 @@ export class FanController {
     this.boostUntil = null;
     this.comfort = null;
     this.recommendation = null;
+    this.zeroSince = null;
   }
   /**
    * 3.3-Aktionen: Algorithmus wählen, Empfehlung per Klick ausführen, Boost, Komfort.
@@ -1029,55 +1442,95 @@ export class FanController {
               error: `Smart Auto erst nach ${SHADOW_MINUTES_REQUIRED} min Schattenbetrieb (bisher ${this.smartConf.shadowMinutes} min) – Automatik oder Simulation mit „Klassisch“ fahren`,
             };
           if (confirm !== 'SMART_AUTO') return {code: 400, error: 'Freigabe von Smart Auto nicht bestätigt'};
-          this.smartConf.released = true;
         }
+        const before = {released: this.smartConf.released, algorithm: this.smartConf.algorithm};
+        this.smartConf.released = true;
         this.smartConf.algorithm = 'smart';
         const err = this.saveFile();
-        if (err) return {code: 500, error: `Nicht gespeichert: ${err}`};
+        if (err) {
+          Object.assign(this.smartConf, before);
+          return {code: 500, error: `Nicht gespeichert: ${err}`};
+        }
         this.refreshSmart();
         this.record('Smart Auto', mode0(this.mode) ? 'gewählt – regelt ab jetzt' : 'gewählt');
         if (this.mode !== 'Manuell') this.step(now);
         return {code: 202, accepted: true, message: 'Smart Auto gewählt.'};
       }
       case 'algorithm_classic': {
+        const before = this.smartConf.algorithm;
         this.smartConf.algorithm = 'klassisch';
+        const err = this.saveFile();
+        if (err) {
+          this.smartConf.algorithm = before;
+          return {code: 500, error: `Nicht gespeichert: ${err}`};
+        }
         this.candidate = null;
         this.recommendation = null;
-        const err = this.saveFile();
-        if (err) return {code: 500, error: `Nicht gespeichert: ${err}`};
+        this.zeroSince = null;
         this.record('Smart Auto', 'Klassisch gewählt – Smart Auto rechnet im Schatten mit');
         return {code: 202, accepted: true, message: 'Klassisch gewählt.'};
       }
       case 'fan_power_on':
       case 'fan_power_off': {
+        // Klick auf eine Empfehlung (ohne autoPower oder über der Höchstzahl je Stunde).
         const kind = action === 'fan_power_on' ? 'power_on' : 'power_off';
-        if (!engaged || this.algorithm !== 'smart') return {code: 409, error: 'Nur mit Smart Auto'};
+        if (!engaged) return {code: 409, error: 'Nur mit laufender Automatik oder Simulation'};
+        if (this.powerBusy) return {code: 409, error: 'Power-Befehl läuft gerade'};
         if (this.recommendation?.kind !== kind) return {code: 409, error: 'Keine passende Empfehlung (mehr)'};
         if (confirm !== 'POWER_TOGGLE') return {code: 400, error: 'Manuelle Power-Bestätigung fehlt'};
         if (!this.powerButton) return {code: 400, error: 'Keine Power-Taste eingerichtet'};
+        const target = kind === 'power_on' && this.decision.target ? this.decision.target : null;
         if (this.mode === 'Simulation') {
-          this.fanPower = kind === 'power_on' ? 'an' : 'aus';
+          this.simPower = kind === 'power_on' ? 'an' : 'aus';
           this.sim = null;
+          this.powerGuards.sim.lastPressT = this.powerGuards.sim.lastToggleT = t;
           this.recommendation = null;
           this.record(action, 'Simulation: würde Power senden (Klick)');
           return {code: 202, accepted: true, message: 'Simulation: Power würde gesendet.'};
         }
         if (!this.store.links.fan.connected) return {code: 409, error: this.store.readiness(now).fan.reason};
-        const ok = await this.enqueue(() => this.press('power', now, action, 'Klick auf Empfehlung'));
-        if (!ok) return {code: 502, error: `Funkstation: ${this.lastAttempt?.error}`};
-        this.fanPower = kind === 'power_on' ? 'an' : 'aus';
-        this.current = null; // nach dem Einschalten wird die Stufe gleich gesendet
+        // Empfehlung sofort weg: ein zweiter Klick (Doppelklick) findet keine mehr.
         this.recommendation = null;
+        this.zeroSince = null;
+        const ok = await this.powerJob(
+          kind === 'power_on' ? 'on' : 'off',
+          target,
+          now,
+          action,
+          'Klick auf Empfehlung',
+          'Nutzer',
+        );
+        if (!ok)
+          return {code: 502, error: `Funkstation: ${this.lastAttempt?.error} – Lüfterzustand unbekannt`};
         return {
           code: 202,
           accepted: true,
           message: 'Power gesendet. Am Lüfter prüfen – er meldet nichts zurück.',
         };
       }
+      case 'fan_state_on':
+      case 'fan_state_off': {
+        // Angabe des Nutzers „Lüfter ist an/aus“ – ohne Funk, korrigiert den gemerkten Zustand.
+        if (this.powerBusy) return {code: 409, error: 'Power-Befehl läuft gerade'};
+        const power = action === 'fan_state_on' ? 'an' : 'aus';
+        this.setFanPower(power, 'Nutzer');
+        if (this.mode === 'Simulation') {
+          this.simPower = power;
+          this.sim = null;
+        }
+        this.current = null; // Stufe unbekannt: wird bei Bedarf neu gesendet
+        this.recommendation = null;
+        this.zeroSince = null;
+        this.record(action, `Angabe: Lüfter ist ${power}`);
+        if (this.mode !== 'Manuell') this.step(now);
+        return {code: 202, accepted: true, message: `Notiert: Lüfter ist ${power}.`};
+      }
       case 'boost_start': {
         if (!engaged) return {code: 409, error: 'Boost nur mit laufender Automatik oder Simulation'};
-        if (this.fanPower !== 'an' && confirm !== 'BOOST')
-          return {code: 400, error: `Lüfter ist ${this.fanPower} – Boost bitte bestätigen`};
+        // Bekannt aus und autoPower: Boost schaltet selbst ein – sonst bleibt die Bestätigung nötig.
+        const selfOn = this.power === 'aus' && this.smartConf.autoPower && Boolean(this.powerButton);
+        if (this.power !== 'an' && !selfOn && confirm !== 'BOOST')
+          return {code: 400, error: `Lüfter ist ${this.power} – Boost bitte bestätigen`};
         this.boostUntil = t + BOOST_MS;
         this.record('boost_start', `${BOOST_MS / 1000} s höchste Stufe`);
         this.step(now);
@@ -1116,7 +1569,7 @@ export class FanController {
           st ? st.phase : null,
           (() => {
             const lv = this.mode === 'Simulation' ? this.sim : this.current;
-            if (this.fanPower === 'aus') return 'Lüfter aus';
+            if (this.power === 'aus') return 'Lüfter aus';
             return lv === null ? 'Stufe unbekannt' : this.smartLabel(lv);
           })(),
         ].filter(Boolean);
@@ -1146,19 +1599,21 @@ export class FanController {
       return {code: 400, error: 'Keine Power-Taste eingerichtet'};
     if (action === 'toggle_power' && confirm !== 'POWER_TOGGLE')
       return {code: 400, error: 'Manuelle Power-Bestätigung fehlt'};
-    // Smart Auto darf mit ausgeschaltetem Lüfter starten (Aufwärmen ohne Wind); Klassisch braucht ihn an.
-    const fanOffStart = confirm === 'FAN_OFF' && this.algorithm === 'smart';
+    // Smart Auto darf mit ausgeschaltetem Lüfter starten (Aufwärmen ohne Wind); Klassisch braucht ihn an –
+    // außer die Automatik schaltet ihn selbst ein (autoPower).
+    const fanOffStart = confirm === 'FAN_OFF' && (this.algorithm === 'smart' || this.smartConf.autoPower);
     if (action === 'auto_start' && confirm !== 'FAN_ON' && !fanOffStart)
       return {code: 400, error: 'Bestätigung „Lüfter ist eingeschaltet“ fehlt'};
     if (action === 'auto_stop') {
       const was = this.mode;
-      // Bewusst gestoppt: in dieser Fahrt nicht wieder von selbst starten.
-      if (was !== 'Manuell') this.autoSuppressed = true;
+      // Bewusst gestoppt: in dieser Fahrt nicht wieder von selbst starten (auch nicht nach einem Neustart).
+      if (was !== 'Manuell') this.suppressAutoArm(now, this.elapsedAt(now));
       this.autoStarted = false;
       this.mode = 'Manuell';
       this.candidate = null;
       this.boostUntil = null;
       this.recommendation = null;
+      this.zeroSince = null;
       this.record(
         'auto_stop',
         was === 'Manuell' ? 'war schon aus' : `${was} beendet; Lüfter bleibt in seinem letzten Zustand`,
@@ -1171,7 +1626,9 @@ export class FanController {
     }
     if (action === 'simulation_start') {
       this.mode = 'Simulation';
-      this.fanPower = confirm === 'FAN_OFF' ? 'aus' : confirm === 'FAN_ON' ? 'an' : 'unbekannt';
+      // Rechnerischer Zustand: aus der Bestätigung, sonst der gemerkte echte. Die Simulation ändert ihn nie.
+      this.simPower = confirm === 'FAN_OFF' ? 'aus' : confirm === 'FAN_ON' ? 'an' : this.fanPower;
+      this.powerGuards.sim = newPowerGuard();
       this.startSmartRun();
       this.sim = null;
       this.candidate = null;
@@ -1183,7 +1640,8 @@ export class FanController {
     if (action === 'auto_start' && this.mode === 'Automatik' && this.autoStarted) {
       // Selbst gestartet, jetzt vom Nutzer bestätigt (z. B. Schnellstart): übernehmen, Stufe behalten.
       this.autoStarted = false;
-      if (confirm === 'FAN_ON' || confirm === 'FAN_OFF') this.fanPower = confirm === 'FAN_ON' ? 'an' : 'aus';
+      if (confirm === 'FAN_ON' || confirm === 'FAN_OFF')
+        this.setFanPower(confirm === 'FAN_ON' ? 'an' : 'aus', 'Nutzer');
       this.record('auto_start', 'vom Nutzer übernommen – läuft, bis sie gestoppt wird');
       this.step(now);
       return {code: 202, accepted: true, message: 'Automatik läuft.'};
@@ -1194,7 +1652,7 @@ export class FanController {
       this.mode = 'Automatik';
       // Vom Nutzer freigegeben: läuft, bis er sie stoppt (kein Selbst-Stopp nach Stillstand).
       this.autoStarted = false;
-      this.fanPower = fanOffStart ? 'aus' : 'an';
+      this.setFanPower(fanOffStart ? 'aus' : 'an', 'Nutzer');
       this.startSmartRun();
       this.current = null;
       this.candidate = null;
@@ -1207,20 +1665,29 @@ export class FanController {
     }
     // Manual buttons and power: need the fan ESP.
     if (!this.store.links.fan.connected) return {code: 409, error: this.store.readiness(now).fan.reason};
+    if (action === 'toggle_power') {
+      // Doppelklick-Schutz: nie zwei Power-Drücke kurz hintereinander (der zweite schaltet zurück).
+      const last = this.powerGuards.real.lastPressT;
+      if (this.powerBusy) return {code: 409, error: 'Power-Befehl läuft gerade'};
+      if (last !== null && this.mono() - last < POWER_CLICK_GUARD_MS)
+        return {code: 409, error: 'Power wurde gerade gesendet – erst am Lüfter prüfen'};
+    }
     if (this.mode !== 'Manuell') {
       this.record('auto_stop', `${this.mode} beendet (manuelle Taste)`);
       this.mode = 'Manuell';
     }
     // Manuell hat Vorrang: in dieser Fahrt startet die Automatik nicht mehr von selbst.
-    this.autoSuppressed = true;
+    this.suppressAutoArm(now, this.elapsedAt(now));
     this.autoStarted = false;
-    const button = action === 'toggle_power' ? 'power' : /** @type {number} */ (level);
-    const ok = await this.enqueue(() => this.press(button, now, action));
-    if (!ok) return {code: 502, error: `Funkstation: ${this.lastAttempt?.error}`};
+    this.recommendation = null;
+    this.zeroSince = null;
     if (action === 'toggle_power') {
-      this.current = null;
       // Manuelles Umschalten: An/Aus ist danach nur bekannt, wenn er vorher bekannt war.
-      this.fanPower = this.fanPower === 'an' ? 'aus' : this.fanPower === 'aus' ? 'an' : 'unbekannt';
+      const ok = await this.powerJob('toggle', null, now, action, '', 'Nutzer');
+      if (!ok) return {code: 502, error: `Funkstation: ${this.lastAttempt?.error} – Lüfterzustand unbekannt`};
+    } else {
+      const ok = await this.enqueue(() => this.press(/** @type {number} */ (level), now, action));
+      if (!ok) return {code: 502, error: `Funkstation: ${this.lastAttempt?.error}`};
     }
     return {
       code: 202,
@@ -1286,7 +1753,12 @@ export class FanController {
       settings: this.effectiveSmart(),
       canUndo: this.smartConf.history.length > 0,
       personalBiasLimit: PERSONAL_BIAS_LIMIT,
-      fanPower: this.fanPower,
+      fanPower: this.power,
+      fanPowerSource: this.mode === 'Simulation' ? 'Annahme' : this.fanPowerSource,
+      fanPowerAt: this.mode === 'Simulation' ? null : this.fanPowerAt,
+      autoPower: this.smartConf.autoPower,
+      powerBusy: this.powerBusy,
+      autoSuppressed: this.autoSuppressed,
       recommendation: this.recommendation ? {...this.recommendation} : null,
       boostLeftSeconds: this.boostUntil === null ? 0 : Math.max(0, Math.ceil((this.boostUntil - t) / 1000)),
       comfort: this.comfort ? {label: this.comfort.label, bias: Math.round(this.comfortBias(t))} : null,
@@ -1337,15 +1809,14 @@ export class FanController {
       powerButton: Boolean(this.powerButton),
       // Was eine Aufzeichnung als Lüfterstufe speichert: simuliert oder zuletzt bestätigt gesendet.
       recordLevel:
-        this.fanPower === 'aus'
+        this.power === 'aus'
           ? 'Aus'
           : this.mode === 'Simulation'
             ? this.label(this.sim)
             : this.label(this.lastSentLevel),
       // 3.2: getrennt gespeichert – wirklich gesendet (bestätigt von der Funkstation) und simuliert.
-      sentLevel:
-        this.fanPower === 'aus' && this.mode !== 'Simulation' ? 'Aus' : this.label(this.lastSentLevel),
-      simLevel: this.mode === 'Simulation' ? (this.fanPower === 'aus' ? 'Aus' : this.label(this.sim)) : null,
+      sentLevel: this.fanPower === 'aus' ? 'Aus' : this.label(this.lastSentLevel),
+      simLevel: this.mode === 'Simulation' ? (this.simPower === 'aus' ? 'Aus' : this.label(this.sim)) : null,
       algorithm: this.algorithm,
       shadowLevel: this.shadowLabel,
       demand: this.smartState ? this.smartState.demand : null,

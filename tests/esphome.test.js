@@ -160,3 +160,25 @@ test('an unreachable address fails fast with a readable reason', async () => {
   assert.throws(() => new EsphomeDevice({label: 'S', url: 'ftp://x'}), /http/);
   assert.equal(new EsphomeDevice({label: 'S', url: '192.168.1.50'}).host, '192.168.1.50');
 });
+
+test('stop() während der Adresssuche öffnet keinen Strom mehr und endet sofort', async () => {
+  let fetched = 0;
+  let found;
+  const fetchImpl = async () => {
+    fetched++;
+    throw new Error('nie erwartet');
+  };
+  const dev = new EsphomeDevice({
+    label: 'S',
+    locate: () => new Promise(r => (found = r)),
+    fetchImpl: /** @type {any} */ (fetchImpl),
+    watchdogMs: 25_000,
+  });
+  dev.start();
+  const t0 = performance.now();
+  const stopping = dev.stop();
+  found?.({url: 'http://127.0.0.1:9', source: 'mDNS'});
+  await stopping;
+  assert.ok(performance.now() - t0 < 1000, 'nicht erst nach dem Wächter (25 s)');
+  assert.equal(fetched, 0, 'kein Verbindungsaufbau nach stop()');
+});

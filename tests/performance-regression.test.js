@@ -17,12 +17,15 @@ const point = (at, power, heartRate = 120) => ({
   speed: 25,
   temperature: 20,
 });
-const snap = (power, extra = {}) => ({
-  measurements: Object.fromEntries(
-    Object.entries({power, heartRate: 140, cadence: 90, speed: 25, temperature: 20, humidity: 50}).map(
-      ([k, v]) => [k, {status: v === null ? 'stale' : 'valid', value: v}],
+const snap = (power, extra = {}, override = {}) => ({
+  measurements: {
+    ...Object.fromEntries(
+      Object.entries({power, heartRate: 140, cadence: 90, speed: 25, temperature: 20, humidity: 50}).map(
+        ([k, v]) => [k, {status: v === null ? 'stale' : 'valid', value: v}],
+      ),
     ),
-  ),
+    ...override,
+  },
   control: {mode: 'Manuell', lastCommand: 'Stufe II', ...extra},
 });
 const near = (a, b, tolerance = 1e-6) => assert.ok(Math.abs(a - b) <= tolerance, `${a} != ${b}`);
@@ -178,6 +181,9 @@ test('manual Power-Toggle is never persisted as a fan stage; simulation is disti
     w.close();
   }
 });
+/** Stillstand: keine Leistung, Kadenz 0 und kein gültiger Puls (Gurt abgelegt). */
+const idle = power =>
+  snap(power, {}, {heartRate: {status: 'stale', value: null}, cadence: {status: 'valid', value: 0}});
 test('inactivity auto-stops once; zero and missing power do not count as activity', () => {
   for (const power of [0, null]) {
     let now = 1000;
@@ -185,16 +191,16 @@ test('inactivity auto-stops once; zero and missing power do not count as activit
     try {
       const id = w.start('Idle', snap(100)).workout.id;
       now += 4000;
-      w.sample(snap(power));
+      w.sample(idle(power));
       assert.notEqual(w.current(), null);
       now += 2000;
-      w.sample(snap(power));
+      w.sample(idle(power));
       assert.equal(w.current(), null);
       assert.equal(w.get(id).ended_at, 6000);
-      assert.match(w.get(id).stop_reason, /Automatisch/);
+      assert.match(w.get(id).stop_reason, /Automatisch beendet: .* ohne Aktivität/);
       const count = w.points(id).length;
       now += 1e6;
-      w.sample(snap(null));
+      w.sample(idle(null));
       assert.equal(w.points(id).length, count);
     } finally {
       w.close();
@@ -207,15 +213,46 @@ test('positive activity resets inactivity deadline', () => {
   try {
     w.start('Ride', snap(100));
     now = 5000;
-    w.sample(snap(50));
+    w.sample(idle(50));
     now = 7000;
-    w.sample(snap(0));
+    w.sample(idle(0));
     assert.notEqual(w.current(), null);
     now = 10000;
-    w.sample(snap(0));
+    w.sample(idle(0));
     assert.equal(w.current(), null);
   } finally {
     w.close();
+  }
+});
+test('Fahren nur mit Puls oder Kadenz (Trainer an Zwift vergeben) beendet die Einheit nicht', () => {
+  const none = {heartRate: {status: 'stale', value: null}, cadence: {status: 'stale', value: null}};
+  /** Nur ein Kanal liefert gültige Werte, Leistung fehlt. */
+  const only = values => snap(null, {}, {...none, ...values});
+  for (const [what, active] of [
+    ['Puls', only({heartRate: {status: 'valid', value: 128}})],
+    ['Kadenz', only({cadence: {status: 'valid', value: 85}})],
+  ]) {
+    let now = 1000;
+    const w = new WorkoutStore(':memory:', {clock: () => now, inactivityMs: 30 * 60_000});
+    try {
+      const id = w.start('Nur Puls', active).workout.id;
+      for (let i = 0; i < 45 * 60; i++) {
+        now += 1000;
+        w.sample(active);
+      }
+      assert.equal(w.activeId, id, `${what}: nach 45 min ohne Leistung läuft die Aufzeichnung weiter`);
+      // Puls/Kadenz weg (Gurt abgelegt, abgestiegen): nach 30 min endet sie am letzten Lebenszeichen.
+      const lastActive = now;
+      for (let i = 0; i < 31 * 60 && w.activeId !== null; i++) {
+        now += 1000;
+        w.sample(only({}));
+      }
+      assert.equal(w.activeId, null, what);
+      assert.equal(w.get(id).ended_at, lastActive + 30 * 60_000, what);
+      assert.match(w.get(id).stop_reason, /30 Minuten ohne Aktivität/);
+    } finally {
+      w.close();
+    }
   }
 });
 test('delete is atomic, refuses an active workout and removes children on legacy schemas', () => {

@@ -6,5 +6,5 @@
 - Vor dem Neustart fragen (es könnte gerade ein Training laufen).
 - secrets/, data/ und .env nie lesen, ändern oder committen.
 - Keine npm-Abhängigkeiten hinzufügen. Jede Änderung mit Test; Tests müssen grün sein.
-- Lüfter: Automatik drückt nie die Power-Taste. Frische-Prüfung nur über store.readiness().
+- Lüfter: Die Automatik schaltet Power nur von einem bekannten Zustand (an/aus) aus, entprellt und nie wiederholt; bei „unbekannt“ nie. Frische-Prüfung nur über store.readiness().
 - Nach jeder fertigen Aufgabe: git commit mit kurzer deutscher Nachricht.

@@ -9,7 +9,11 @@
     "// publicOrigin": "Nur hinter einem Reverse-Proxy mit eigener Adresse nötig, z. B. https://rad.example.org. Sonst null.",
     "publicOrigin": null,
     "// cookieSecure": "true, wenn SMART RAD nur über HTTPS erreichbar ist (Sitzungs-Cookie mit Secure).",
-    "cookieSecure": false
+    "cookieSecure": false,
+    "// allowedHosts": "Schutz gegen DNS-Rebinding: weitere Host-Namen, unter denen SMART RAD aufgerufen wird. IP-Adressen, localhost, der Rechnername (z. B. debian, debian.local) und der Host aus publicOrigin sind immer erlaubt. Beispiel: [\"rad.fritz.box\", \"*.example.org\"]; [\"*\"] schaltet die Prüfung ab. Umgebungsvariable: ALLOWED_HOSTS (kommagetrennt).",
+    "allowedHosts": [],
+    "// trustProxy": "true nur, wenn SMART RAD ausschließlich über einen Reverse-Proxy erreichbar ist: Die Begrenzung der PIN-Fehlversuche nimmt dann die Adresse aus dem letzten X-Forwarded-For-Eintrag. Umgebungsvariable: TRUST_PROXY=1.",
+    "trustProxy": false
   },
 
   "sensor": {

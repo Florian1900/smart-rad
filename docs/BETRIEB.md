@@ -35,7 +35,10 @@ docker compose ps                        # Zustand inkl. Health-Check
 Lesbare statt JSON-Logs: `LOG_FORMAT=text` in `.env`. Mehr Details: `LOG_LEVEL=debug`.
 
 Ein Neustart beendet **kein** Training: Liegt der letzte Messpunkt weniger als 10 Minuten zurück, läuft die
-Einheit weiter. Die **Lüfterautomatik ist nach jedem Neustart aus** und muss bewusst neu freigegeben werden.
+Einheit weiter. Die **Lüfterautomatik ist direkt nach einem Neustart aus**; wird weiter getreten, startet sie
+nach 30 s von selbst (Selbststart, siehe _Smart Auto und Selbststart_) – außer der Nutzer hatte sie in dieser
+Fahrt gestoppt oder selbst geschaltet. Der Lüfterzustand (an/aus) und dieser Stopp bleiben über den Neustart
+gespeichert.
 
 ## Gesundheit prüfen
 
@@ -62,6 +65,31 @@ Einheit weiter. Die **Lüfterautomatik ist nach jedem Neustart aus** und muss be
 - **PIN:** `./install.sh --pin`, dann `docker compose restart backend`. Alle Geräte müssen sich neu anmelden.
 - **ESP-Passwort:** neues Passwort in `esphome/secrets.yaml` (`web_password`), beide ESP32 neu flashen, dann
   `secrets/esp_password` ändern und neu starten.
+
+## Zugriff und Anmeldung
+
+Die Werte stehen in `.env` neben `compose.yaml` (oder in `data/config.json` unter `server`); danach
+`docker compose up -d backend`.
+
+- **Erlaubte Adressen (Schutz gegen DNS-Rebinding):** SMART RAD antwortet nur, wenn der Browser einen bekannten
+  Namen im Host-Header schickt. Immer erlaubt: jede IP-Adresse (z. B. `http://192.168.1.201:3000`), `localhost`,
+  der Rechnername des Servers (`http://debian:3000`, auch `debian.local`) und der Name aus `PUBLIC_ORIGIN`.
+  Weitere Namen kommagetrennt in `ALLOWED_HOSTS`, ohne `http://` und Port:
+  `ALLOWED_HOSTS=rad.fritz.box,*.example.org` (`*.` erlaubt alle Unternamen, `*` schaltet die Prüfung ab).
+  Ein unbekannter Name bekommt HTTP 421 „Unbekannter Host-Name …“ und steht einmal im Log. `/health` ist
+  ausgenommen (Docker-Healthcheck, `update.sh`).
+- **Tailscale (`tailscale serve`):** den HTTPS-Namen als `PUBLIC_ORIGIN` eintragen, z. B.
+  `PUBLIC_ORIGIN=https://debian.tail1234.ts.net` (dazu `COOKIE_SECURE=1`). Andere `*.ts.net`-Namen werden nicht
+  pauschal erlaubt. `PUBLIC_ORIGIN` wird vereinheitlicht (Kleinschreibung, ohne Standardport und `/`).
+- **Hinter einem Reverse-Proxy:** `TRUST_PROXY=1` – dann zählt für die PIN-Sperre der letzte Eintrag aus
+  `X-Forwarded-For` statt der Proxy-Adresse. Nur setzen, wenn SMART RAD ausschließlich über den Proxy erreichbar
+  ist (sonst kann ein Browser die Adresse fälschen); bei `tailscale serve` nicht nötig.
+- **PIN-Fehlversuche:** je Adresse nach 5 Fehlversuchen 5 Minuten gesperrt. Kommen von vielen Adressen
+  zusammen mehr als 30 Fehlversuche in 5 Minuten, wird nur noch gebremst (höchstens eine PIN-Prüfung alle 2 s,
+  Antwort 429 mit `Retry-After`) – die richtige PIN kommt nach kurzem Warten weiter durch. Jeder Fehlversuch und
+  jede Sperre steht im Log (`docker compose logs backend | grep PIN`), die PIN selbst nie.
+- **Sitzung:** 30 Tage; wer SMART RAD benutzt, bekommt höchstens einmal am Tag wieder volle 30 Tage. Der Fire
+  TV muss die PIN also nur neu eingeben, wenn er 30 Tage nicht benutzt wurde.
 
 ## Sicherung
 
@@ -96,11 +124,23 @@ Smart Auto ist die adaptive Lüfterregel für „Aus + drei Stufen“. „Klassi
    getreten wird (Lücken bis 10 s zählen mit) – auch ohne gestartetes Training. Nach 5 min Stillstand stoppt sie
    wieder. Abschalten unter _Kühlung → Smart Auto_ („Automatik startet von selbst …“); die Wahl bleibt über
    Neustarts.
+   Ohne Trainer zählt ein gültiger Puls als Treten.
 2. **Vorrang:** Wer selbst eingreift („Automatik stoppen“, eine Stufentaste, Power), hat bis zum Ende der Fahrt
-   Ruhe vor dem Selbststart. Nach 5 min Stillstand gilt die nächste Fahrt wieder als neu.
-3. **Power:** Die Automatik drückt **nie** die Power-Taste. Ist der Lüfterzustand bekannt (Angabe beim Start,
-   Power-Klick), bleibt er; sonst ist er „unbekannt“ und Smart Auto sendet nur Stufen. Ein- und Ausschalten
-   erscheint als Empfehlung, erst der Klick sendet.
+   Ruhe vor dem Selbststart – auch über einen Neustart. Nach 5 min ohne Treten gilt die nächste Fahrt wieder als
+   neu.
+3. **Ein/Aus (Power):** Die Power-Taste ist ein Umschalter, der Lüfter meldet nichts zurück. Deshalb merkt sich
+   SMART RAD den Zustand (an/aus, wer ihn gesetzt hat, wann) und speichert ihn über Neustarts. Ist er
+   **bekannt**, schaltet die Automatik selbst: ein, sobald Smart Auto Wind will (Power, 1,5 s Pause, dann die
+   Stufe – ein Auftrag); aus, wenn Smart Auto 2 min lang „Aus“ will (nach seiner eigenen Haltezeit) und am
+   Fahrtende (5 min ohne Treten). Klassisch schaltet nur ein, aus nur am Fahrtende. Nie in einer Datenlücke.
+   - **Entprellt:** mindestens 90 s zwischen zwei Power-Drücken, mindestens 3 min an bzw. aus, höchstens 4
+     automatische Umschaltungen je Stunde – darüber nur noch Empfehlung (Klick) und ein Protokolleintrag.
+   - **Nie wiederholt:** Schlägt ein Power-Druck fehl (Zeitüberschreitung, Netz), ist der Zustand
+     „unbekannt“. Dann sendet die Automatik nur Stufen, bis jemand „Lüfter ist an/aus“ angibt (ohne Funk).
+   - **Boost** bei bekannt ausgeschaltetem Lüfter schaltet ihn ein und geht auf die höchste Stufe; bei
+     „unbekannt“ nur die höchste Stufe, mit Bestätigung.
+   - **Abschaltbar** unter _Kühlung → Smart Auto_ (`POST /api/control/smart {"autoPower": false}`): dann ist
+     Ein/Aus wieder nur eine Empfehlung, die erst der Klick sendet. Die Simulation schaltet nur rechnerisch.
 4. **Wiedergabe ansehen:** Unter _Training → Einheit → Lüfter: Auswertung und Wiedergabe_ stehen gesendete
    Stufen neben der Wiedergabe beider Algorithmen (Wechsel, Zeit je Stufe, Reaktion auf Intervalle).
 5. **Zurück:** _Klassisch_ wählen – wirkt sofort, auch während die Automatik läuft, und bleibt über Neustarts.
