@@ -2,6 +2,33 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [4.2.0] – 2026-12-17
+
+FTP schätzt sich aus den eigenen Fahrten; dazu ein geführter 20-min-Test.
+
+### FTP
+
+- **Schätzung:** aus den Bestwerten der letzten 42 Tage – das Höchste aus 20 min × 0,95, 8 min × 0,90 und
+  60 min × 1,00. Fahrten mit unplausiblen Spitzen (5 s über 2000 W, 20 min über 600 W) zählen nicht. Die Karte
+  zeigt die Quelle („aus 290 W über 20 min am 14.12.“).
+- **Vorschlag statt Automatik:** Liegt die Schätzung mindestens max(5 W, 2 %) über der FTP, schlägt SMART RAD die
+  neue FTP vor (_Verlauf → Fitness & Form_, _Einstellungen → Profil_, vor dem Losfahren). „Nicht jetzt“ merkt
+  sich den Wert; erst 5 W mehr meldet sich wieder. **Gesenkt wird nur nach einem Test** – lockeres Fahren drückt
+  die FTP nie. Gab es 6 Wochen keine harte Anstrengung, kommt der Hinweis „ungeprüft – Test fahren?“.
+- **20-min-Test:** _Fahren → FTP-Test_ führt durch Einfahren (10 min), 3 × 1 min zügig, 5 min locker, 20 min Test
+  und Ausfahren. Die Phasen werden als Runden gesetzt; Phase und Restzeit stehen in _Fahren_ und im Vollbild.
+  Ergebnis: Ø 20 min × 0,95, danach ein Vorschlag (auch nach unten). Lücken über 10 % machen den Test ungültig.
+  Der Test läuft auf dem Server weiter, auch nach einem Neustart.
+- **Verlauf:** Jede Änderung von FTP, Gewicht oder HFmax wird mit Quelle (manuell, Schätzung, Test) gespeichert.
+  Alte Fahrten behalten ihre FTP vom Start (TSS bleibt).
+- Bestwerte über 8 und 60 min werden je Fahrt mitgespeichert (Rechenstand 2; ältere Fahrten rechnet die
+  Übersicht schrittweise nach).
+
+### API
+
+- `GET /api/athlete/ftp-estimate`, `POST /api/athlete/ftp-estimate/accept|dismiss`,
+  `POST /api/ftp-test/start|cancel`; der Live-Strom trägt `training.ftpTest`.
+
 ## [4.1.0] – 2026-12-17
 
 Smart Auto für kalte Hütten, Heizung und lange Fahrten; Firmware 3.1 erkennt Geräte besser.

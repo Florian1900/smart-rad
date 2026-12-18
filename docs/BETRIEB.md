@@ -177,6 +177,18 @@ Smart Auto ist die adaptive Lüfterregel für „Aus + drei Stufen“. „Klassi
    - _Fahren → Kühlung_ zeigt die Anteile (Belastung, Raum, Wärmestau). Passt es dir nicht, „zu warm“/„zu kalt“
      drücken: nach drei Fahrten mit derselben Tendenz schlägt SMART RAD eine Anpassung des Reglers vor.
 
+## FTP schätzen und testen (4.2)
+
+- **Schätzung:** aus den Bestwerten der letzten 42 Tage, das Höchste aus 20 min × 0,95, 8 min × 0,90 und
+  60 min × 1,00 (unplausible Fahrten zählen nicht). Liegt sie mindestens max(5 W, 2 %) über der FTP, erscheint ein
+  Vorschlag unter _Verlauf → Fitness & Form_, _Einstellungen → Profil_ und vor dem Losfahren. Übernehmen setzt die
+  FTP für neue Fahrten; „Nicht jetzt“ meldet sich erst bei 5 W mehr wieder.
+- **Senken nur per Test:** _Fahren → FTP-Test_ startet die Aufzeichnung und führt durch Einfahren, 3 × 1 min zügig,
+  locker, 20 min Test, Ausfahren (Phasen als Runden, Restzeit im Vollbild). Ergebnis Ø × 0,95; danach Vorschlag –
+  auch nach unten. Abbrechen (×) lässt die Fahrt weiterlaufen.
+- **Verlauf** der FTP mit Quelle steht unter der Karte; nach einem übernommenen Test zählen nur spätere
+  Anstrengungen.
+
 ## Temperatur kalibrieren (Firmware 3.0)
 
 Die Sensorstation in der Box misst ihre eigene Abwärme mit. Firmware 3.0 zieht die geschätzte Eigenwärme ab

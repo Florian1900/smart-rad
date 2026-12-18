@@ -5,6 +5,7 @@ import {api} from '../../ui.js';
 import {num, zoneRanges, hrZoneRanges} from '../../core.js';
 import {section, status, button, numberField, run} from './kit.js';
 import {athleteErrors, powerZoneRows, hrZoneRows} from '../../settings-model.js';
+import {ftpCard} from '../ftp.js';
 
 /**
  * @param {HTMLElement} host
@@ -35,7 +36,9 @@ export function mount(host, ctx) {
     out.node,
   );
   save.type = 'submit';
-  form.body.append(formNode);
+  // 4.2: Schätzung aus den Fahrten, Vorschlag und Verlauf
+  const ftpInfo = ftpCard(ctx);
+  form.body.append(ftpInfo.node, formNode);
 
   const zones = section('Leistungszonen');
   const zoneHost = h('div.table-wrap');
@@ -45,10 +48,13 @@ export function mount(host, ctx) {
   hr.body.append(hrHost);
 
   let filled = false;
+  /** FTP, mit der das Formular gefüllt wurde (ändert sie sich woanders, z. B. per Vorschlag, neu füllen) */
+  let filledFtp = /** @type {number | null} */ (null);
   function fill() {
     const a = st.athlete;
     if (!a) return;
     if (!filled) {
+      filledFtp = a.ftp;
       ftp.set(a.ftp);
       weight.set(a.weightKg);
       hrMax.set(a.hrMax ?? null);
@@ -96,11 +102,21 @@ export function mount(host, ctx) {
         'ok',
       );
       ctx.store.emit('athlete');
+      ctx.session.refreshFtp(true);
     });
   });
 
   fill();
-  const off = ctx.store.on(['athlete'], fill);
+  ftpInfo.render();
+  const off = ctx.store.on(['athlete', 'ftp'], topics => {
+    // Übernommener Vorschlag: nur das FTP-Feld nachziehen, ungespeicherte Eingaben bei Gewicht/HFmax bleiben
+    if (filled && topics.has('athlete') && st.athlete && st.athlete.ftp !== filledFtp) {
+      filledFtp = st.athlete.ftp;
+      ftp.set(st.athlete.ftp);
+    }
+    fill();
+    ftpInfo.render();
+  });
   host.append(form.node, zones.node, hr.node);
   return {unmount: off};
 }

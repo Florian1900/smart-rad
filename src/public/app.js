@@ -31,6 +31,8 @@ const store = createStore({
   buffer: /** @type {any[]} */ ([]),
   athlete: /** @type {any} */ (null),
   smartInfo: /** @type {any} */ (null),
+  /** 4.2: FTP-Schätzung, Vorschlag und Verlauf (GET /api/athlete/ftp-estimate) */
+  ftp: /** @type {any} */ (null),
   version: '',
   active: /** @type {any} */ (null),
   analysis: /** @type {any} */ (null),

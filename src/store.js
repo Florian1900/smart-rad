@@ -119,6 +119,8 @@ export class TelemetryStore {
     this.eventListeners = new Set();
     /** @type {((now: number) => import('./types.js').ControlView) | null} Wird vom FanController gesetzt. */
     this.controlView = null;
+    /** @type {(() => any) | null} 4.2: Trainingszustand (FTP-Test) für Schnappschuss und Live-Strom */
+    this.trainingView = null;
   }
   onChange(fn) {
     this.listeners.add(fn);
@@ -613,6 +615,7 @@ export class TelemetryStore {
       readiness: this.readiness(now),
       diagnosis: diagnose(this, now),
       control: this.controlView ? this.controlView(now) : null,
+      training: this.trainingView ? this.trainingView() : null,
     };
   }
 }

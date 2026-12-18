@@ -58,6 +58,9 @@ export function openWorkoutDatabase(file) {
     .all()
     .map(x => x.name);
   if (!athleteColumns.includes('hr_max')) db.exec('ALTER TABLE athlete ADD COLUMN hr_max INTEGER');
+  // 4.2: zuletzt mit „Nicht jetzt“ abgelehnter FTP-Vorschlag (W).
+  if (!athleteColumns.includes('ftp_dismissed'))
+    db.exec('ALTER TABLE athlete ADD COLUMN ftp_dismissed INTEGER');
   // 3.2: Algorithmus, Version und Einstellungen je Einheit; gesendete, simulierte und Schatten-Stufe je
   // Messpunkt getrennt; Ereignisse (Funkbefehle, Moduswechsel, Verbindungen). Nur neue Spalten/Tabellen.
   for (const [col, type] of [
@@ -102,6 +105,15 @@ export function openWorkoutDatabase(file) {
       at INTEGER NOT NULL, value REAL NOT NULL
     );
   `);
+  // 4.2: Schnitt des 20-min-Tests (W) je Einheit; Verlauf von FTP, Gewicht und HFmax mit Quelle
+  // (manuell, Schätzung, Test). Ältere Versionen ignorieren Spalte und Tabelle.
+  if (!columns.includes('ftp_test')) db.exec('ALTER TABLE workouts ADD COLUMN ftp_test REAL');
+  db.exec(`CREATE TABLE IF NOT EXISTS athlete_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      at INTEGER NOT NULL, ftp INTEGER NOT NULL, weight_kg REAL NOT NULL, hr_max INTEGER,
+      source TEXT NOT NULL DEFAULT 'manuell'
+    );
+    CREATE INDEX IF NOT EXISTS athlete_history_by_at ON athlete_history(at);`);
   // 4.0: Übersichtswerte je beendeter Einheit (Analyse-Zusammenfassung und Bestwerte), damit die
   // Trainingsübersicht nicht bei jedem Abruf alle Fahrten neu rechnet. key hält fest, womit gerechnet wurde
   // (Rechenstand, FTP, Gewicht, HFmax, Messabstand); passt er nicht mehr, wird neu gerechnet. Fehlende Zeilen

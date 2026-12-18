@@ -195,6 +195,16 @@ export function createSession(store, {go, toast, api: http = api, confirm = conf
       st.athlete = await http.get('/api/athlete');
       store.emit('athlete');
     });
+  // 4.2: FTP-Schätzung – im Verlauf, im Profil und vor dem Losfahren.
+  const refreshFtp = (force = false) =>
+    once(
+      'ftp',
+      async () => {
+        st.ftp = await http.get('/api/athlete/ftp-estimate');
+        store.emit('ftp');
+      },
+      force === true,
+    );
   const refreshSmart = () =>
     once('smart', async () => {
       st.smartInfo = await http.get('/api/smart');
@@ -218,6 +228,9 @@ export function createSession(store, {go, toast, api: http = api, confirm = conf
     const wantsOverview = (area === 'history' && !st.route?.param) || (area === 'ride' && !st.active);
     if (wantsOverview && due('overview', st.overviewError ? 10000 : 60000)) refreshOverview();
     if (area === 'settings' && due('activity', 10000)) refreshActivity();
+    const wantsFtp =
+      (area === 'history' && !st.route?.param) || area === 'settings' || (area === 'ride' && !st.active);
+    if (wantsFtp && due('ftp', 120_000)) refreshFtp();
   }
 
   // ---------- Aktionen ----------
@@ -278,6 +291,7 @@ export function createSession(store, {go, toast, api: http = api, confirm = conf
       log(`Aufzeichnung beendet: ${a.title}`, 'ok');
       await refreshWorkouts(true);
       refreshOverview(true);
+      refreshFtp(true);
       go(`#/history/${r.workout?.id ?? a.id}`);
     } catch (e) {
       toast(/** @type {Error} */ (e).message, 'crit');
@@ -329,6 +343,90 @@ export function createSession(store, {go, toast, api: http = api, confirm = conf
     }
   }
 
+  /**
+   * 4.2: FTP-Vorschlag übernehmen oder „Nicht jetzt“.
+   * @param {'accept' | 'dismiss'} what
+   * @param {number} watts
+   */
+  async function ftpDecide(what, watts) {
+    try {
+      const r = await http.post(`/api/athlete/ftp-estimate/${what}`, {watts});
+      if (what === 'accept') {
+        if (r?.athlete) st.athlete = r.athlete;
+        toast(`FTP auf ${watts} W gesetzt`, 'ok');
+        log(`FTP übernommen: ${watts} W`, 'ok');
+        store.emit('athlete');
+      }
+    } catch (e) {
+      toast(/** @type {Error} */ (e).message, 'crit');
+    }
+    await refreshFtp(true);
+  }
+
+  /** 4.2: geführter 20-min-FTP-Test – startet die Aufzeichnung, falls noch keine läuft. */
+  async function ftpTestStart() {
+    if (busy) return false;
+    const ok = await confirm({
+      title: 'FTP-Test fahren?',
+      confirmLabel: 'Test starten',
+      cancelLabel: 'Abbrechen',
+      body: [
+        'Ablauf: 10 min einfahren, 3 × 1 min zügig, 5 min locker, 20 min so hart wie gleichmäßig möglich, dann ausfahren.',
+        'Die App setzt die Runden selbst und schlägt danach die neue FTP vor (Ø 20 min × 0,95).',
+      ],
+    });
+    if (!ok) return false;
+    busy = true;
+    starting = true;
+    store.emit('busy');
+    try {
+      const r = await http.post('/api/ftp-test/start', {});
+      gen++;
+      if (r.workout) st.active = r.workout;
+      toast('FTP-Test läuft – erst einmal 10 min einfahren', 'ok');
+      log('FTP-Test gestartet', 'ok');
+      await refreshWorkouts(true);
+      refreshAnalysis(true);
+      return true;
+    } catch (e) {
+      toast(/** @type {Error} */ (e).message, 'crit');
+      // Die Aufzeichnung kann trotzdem begonnen haben
+      gen++;
+      refreshWorkouts(true);
+      return false;
+    } finally {
+      busy = false;
+      starting = false;
+      store.emit('busy', 'workouts');
+    }
+  }
+  /** @param {boolean} [done] Ergebnis steht schon: nur die Anzeige schließen (das Ergebnis bleibt) */
+  async function ftpTestCancel(done = false) {
+    if (done) {
+      try {
+        await http.post('/api/ftp-test/cancel', {});
+      } catch (e) {
+        toast(/** @type {Error} */ (e).message, 'crit');
+      }
+      return;
+    }
+    const ok = await confirm({
+      title: 'FTP-Test abbrechen?',
+      tone: 'warn',
+      confirmLabel: 'Test abbrechen',
+      cancelLabel: 'Weiter testen',
+      body: ['Die Aufzeichnung läuft normal weiter; es gibt dann kein Testergebnis.'],
+    });
+    if (!ok) return;
+    try {
+      await http.post('/api/ftp-test/cancel', {});
+      toast('FTP-Test abgebrochen', 'ok');
+      log('FTP-Test abgebrochen');
+    } catch (e) {
+      toast(/** @type {Error} */ (e).message, 'crit');
+    }
+  }
+
   async function lock() {
     try {
       await http.post('/api/logout');
@@ -347,6 +445,10 @@ export function createSession(store, {go, toast, api: http = api, confirm = conf
     refreshActivity,
     refreshAthlete,
     refreshSmart,
+    refreshFtp,
+    ftpDecide,
+    ftpTestStart,
+    ftpTestCancel,
     start,
     lap,
     stop,

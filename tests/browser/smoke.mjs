@@ -198,6 +198,12 @@ async function checkHistory(page) {
   if (!rows) fail('Verlauf: Liste der Beispiel-Einheiten fehlt');
   const bars = await page.locator('.vbar').count();
   if (!bars) fail('Verlauf: Trainingsvolumen ohne Balken');
+  // 4.2: FTP-Karte unter Fitness & Form (aus /api/athlete/ftp-estimate)
+  const ftp = await until(page, () => {
+    const c = document.querySelector('.hist-fitness .ftp-card');
+    return Boolean(c && !c.hidden && /\d/.test(c.querySelector('.ftp-head b')?.textContent ?? ''));
+  });
+  if (!ftp) fail('Verlauf: FTP-Karte fehlt');
   await shot(page, 'verlauf');
   const first = /** @type {string} */ (
     await page.locator('a[href^="#/history/"]').first().getAttribute('href')
@@ -330,6 +336,46 @@ async function checkRecording(page) {
     .waitForURL(/#\/history\/\d+$/, {timeout: 10000})
     .catch(() => fail('Nach dem Beenden keine Einheit'));
   await checkWorkout(page);
+}
+
+/**
+ * 4.2: FTP-Test starten (startet die Aufzeichnung), Phase sehen, im Vollbild prüfen, abbrechen, beenden.
+ * @param {import('playwright').Page} page
+ */
+async function checkFtpTest(page) {
+  await page.goto(`${BASE}/#/`);
+  await page.locator('[data-k="ftp-test"]:visible').first().click();
+  await page.locator('#dialogOk').click();
+  const shown = await until(
+    page,
+    () => {
+      const b = document.querySelector('.ftp-test');
+      return Boolean(
+        b && !b.hidden && /Einfahren/.test(b.textContent ?? '') && /\d:\d\d/.test(b.textContent ?? ''),
+      );
+    },
+    null,
+    8000,
+  );
+  if (!shown) return fail('FTP-Test: keine Phasenanzeige');
+  await shot(page, 'ftp-test');
+  await page.goto(`${BASE}/#/full`);
+  const full = await until(page, () =>
+    /Einfahren/.test(document.querySelector('.full-lap')?.textContent ?? ''),
+  );
+  if (!full) fail('FTP-Test: Vollbild zeigt die Phase nicht');
+  await page.goto(`${BASE}/#/`);
+  await page.locator('[data-k="ftp-test-cancel"]:visible').first().click();
+  await page.locator('#dialogOk').click();
+  const gone = await until(page, () => document.querySelector('.ftp-test')?.hidden === true, null, 6000);
+  if (!gone) fail('FTP-Test: Abbrechen blendet die Anzeige nicht aus');
+  if (!(await page.locator('[data-k="rec"]').count()))
+    fail('FTP-Test: Abbrechen hat die Aufzeichnung beendet');
+  await page.locator('[data-k="stop"]:visible').first().click();
+  await page.locator('#dialogOk').click();
+  await page
+    .waitForURL(/#\/history\/\d+$/, {timeout: 10000})
+    .catch(() => fail('FTP-Test: nach dem Beenden keine Einheit'));
 }
 
 /** @param {import('playwright').Page} page */
@@ -471,6 +517,7 @@ try {
     if (profile.device === 'desktop') {
       await checkKeys(page);
       await checkRecording(page);
+      await checkFtpTest(page);
       await checkBle(page);
       await checkPerformance(page);
       await checkKickrOff(page);
@@ -533,5 +580,5 @@ if (problems.length) {
 }
 console.log(
   '✔ Browser-Smoke-Test: Handy, Tablet, Fernseher (Steuerkreuz), PC – Anmeldung, alle Ansichten, Aufzeichnung, ' +
-    'Tastenkürzel, Geräteauswahl, Leistung, KICKR-Ausfall, andere Hardware – ohne Fehler',
+    'FTP-Test, Tastenkürzel, Geräteauswahl, Leistung, KICKR-Ausfall, andere Hardware – ohne Fehler',
 );

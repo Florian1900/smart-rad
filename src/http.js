@@ -4,6 +4,7 @@
 import http from 'node:http';
 import {RecentHistory} from './history.js';
 import {TrainingInsights} from './insights.js';
+import {FtpTest} from './ftp-test.js';
 import {findRoute} from './http/router.js';
 import {log as rootLog} from './log.js';
 import {
@@ -22,6 +23,7 @@ import * as controlRoutes from './routes/control.js';
 import * as workoutRoutes from './routes/workouts.js';
 import * as exportRoutes from './routes/export.js';
 import * as trainingRoutes from './routes/training.js';
+import * as ftpRoutes from './routes/ftp.js';
 import * as deviceRoutes from './routes/devices.js';
 import * as climateRoutes from './routes/climate.js';
 import * as replayRoutes from './routes/replay.js';
@@ -42,6 +44,7 @@ const PROTECTED = [
   ...workoutRoutes.routes,
   ...exportRoutes.routes,
   ...trainingRoutes.routes,
+  ...ftpRoutes.routes,
   ...deviceRoutes.routes,
   ...climateRoutes.routes,
   ...replayRoutes.routes,
@@ -127,7 +130,13 @@ export function createAppServer(
     sensor,
     calibration,
     recording: {error: null},
+    // 4.2: geführter FTP-Test (läuft im 1-Hz-Takt, Phasen als Runden).
+    ftpTest: workouts ? new FtpTest({workouts, snapshot: () => store.snapshot(clock())}) : null,
   };
+  if (ctx.ftpTest) {
+    const test = ctx.ftpTest;
+    store.trainingView = () => ({ftpTest: test.view()});
+  }
   const live = startLiveLoop(ctx);
 
   const lim = {...SERVER_LIMITS, ...limits};
@@ -289,6 +298,11 @@ function startLiveLoop(ctx) {
     } catch (e) {
       if (!ctx.recording.error) log.error('Trainingsaufzeichnung fehlgeschlagen', {err: e});
       ctx.recording.error = 'Aufzeichnung fehlgeschlagen; Serverprotokoll prüfen';
+    }
+    try {
+      ctx.ftpTest?.tick();
+    } catch (e) {
+      log.error('FTP-Test', {err: e});
     }
     const t = performance.now();
     if (lastPreviewAt === null || t - lastPreviewAt >= PREVIEW_MS) {

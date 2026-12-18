@@ -829,3 +829,89 @@ export function coolbarView(c, fanPresent = true) {
     boostLeft,
   };
 }
+
+// ---------- 4.2: FTP-Schätzung und FTP-Test ----------
+const DATE_SHORT = new Intl.DateTimeFormat('de-DE', {day: 'numeric', month: 'numeric'});
+/** @param {number} ts */
+const dateShort = ts => (Number.isFinite(ts) ? DATE_SHORT.format(new Date(ts)) : '—');
+
+/**
+ * Karte „FTP“ (Verlauf, Profil, nach der Fahrt). data = Antwort von GET /api/athlete/ftp-estimate.
+ * @param {any} data
+ * @returns {null | {
+ *   ftp: number, estimate: string | null, source: string | null,
+ *   proposal: null | {kind: 'raise' | 'lower', watts: number, text: string, why: string, accept: string},
+ *   stale: string | null, history: {date: string, watts: string, source: string}[],
+ * }}
+ */
+export function ftpCardView(data) {
+  if (!data || !Number.isFinite(data.ftp)) return null;
+  const e = data.estimate;
+  const source = e
+    ? `aus ${e.effortWatts} W über ${e.label} am ${dateShort(e.at)}${e.factor !== 1 ? ` (× ${String(e.factor).replace('.', ',')})` : ''}`
+    : null;
+  const p = data.proposal;
+  let proposal = null;
+  if (p) {
+    const why =
+      p.source === 'test' && p.test
+        ? `FTP-Test am ${dateShort(p.test.at)}: Ø ${p.test.testWatts} W × 0,95`
+        : (source ?? '');
+    proposal = {
+      kind: p.kind,
+      watts: p.watts,
+      text:
+        p.kind === 'raise'
+          ? `Deine FTP liegt wohl bei ${p.watts} W statt ${p.from} W`
+          : `Der Test ergibt ${p.watts} W statt ${p.from} W`,
+      why,
+      accept: `Auf ${p.watts} W setzen`,
+    };
+  }
+  return {
+    ftp: data.ftp,
+    estimate: e ? `geschätzt ${e.watts} W` : null,
+    source,
+    proposal,
+    stale: data.stale ? 'FTP seit 6 Wochen ungeprüft – Test fahren?' : null,
+    history: (data.history ?? [])
+      .slice(-5)
+      .reverse()
+      .map((/** @type {any} */ h) => ({
+        date: dateShort(h.at),
+        watts: `${h.ftp} W`,
+        source: h.source === 'Start' ? 'Ausgangswert' : h.source,
+      })),
+  };
+}
+
+/**
+ * Anzeige des laufenden FTP-Tests (aus dem Live-Strom: snap.training.ftpTest).
+ * @param {any} t
+ * @returns {null | {label: string, sub: string | null, left: string, hint: string, next: string | null,
+ *   step: string, result: string | null, tone: string, testing: boolean}}
+ */
+export function ftpTestView(t) {
+  if (!t || typeof t.label !== 'string') return null;
+  const r = t.result;
+  let result = null,
+    tone = 'info';
+  if (r && 'invalid' in r) {
+    result = `Test ungültig: ${r.invalid}`;
+    tone = 'warn';
+  } else if (r && Number.isFinite(r.testWatts)) {
+    result = `Test: Ø ${r.testWatts} W → FTP ≈ ${r.ftp} W`;
+    tone = 'ok';
+  }
+  return {
+    label: t.label,
+    sub: t.sub ?? null,
+    left: Number.isFinite(t.leftSeconds) ? duration(t.leftSeconds * 1000) : '',
+    hint: t.hint ?? '',
+    next: t.next ? `Danach: ${t.next}` : null,
+    step: `${(t.index ?? 0) + 1}/${t.count ?? 5}`,
+    result,
+    tone: t.key === 'test' ? 'hot' : tone,
+    testing: t.key === 'test',
+  };
+}

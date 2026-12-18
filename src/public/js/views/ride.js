@@ -20,6 +20,7 @@ import {
 } from '../model.js';
 import {weekView, liveZones, fitnessView, formLine} from '../history-model.js';
 import {metric, coolbar, deviceRow, openCoolSheet} from './parts.js';
+import {ftpCard, ftpTestBanner} from './ftp.js';
 
 /** @typedef {import('../../app.js').Ctx} Ctx */
 
@@ -92,7 +93,7 @@ export function mount(main, ctx, _route) {
     part?.render(topics);
   }
   const off = ctx.store.on(
-    ['live', 'state', 'tick', 'workouts', 'analysis', 'athlete', 'busy', 'buffer', 'overview'],
+    ['live', 'state', 'tick', 'workouts', 'analysis', 'athlete', 'busy', 'buffer', 'overview', 'ftp'],
     render,
   );
   render(new Set(['all']));
@@ -189,7 +190,24 @@ function ready(root, ctx) {
     icon('race'),
     h('span', null, 'Vollbild'),
   );
-  root.append(room, fan, devices.node, form, week, last, h('div.ready-links', null, full));
+  // 4.2: FTP-Vorschlag (nur wenn es etwas zu entscheiden gibt) und geführter 20-min-Test
+  const ftp = ftpCard(ctx, {compact: true});
+  const ftpTestBtn = h(
+    'button.btn.ghost',
+    {type: 'button', data: {k: 'ftp-test'}, onclick: () => ctx.session.ftpTestStart()},
+    icon('flag'),
+    h('span', null, 'FTP-Test'),
+  );
+  root.append(
+    room,
+    fan,
+    devices.node,
+    form,
+    ftp.node,
+    week,
+    last,
+    h('div.ready-links', null, ftpTestBtn, full),
+  );
 
   return {
     render(/** @type {Set<string>} */ topics) {
@@ -205,6 +223,8 @@ function ready(root, ctx) {
       devices.render();
       text(titleShown, title.value.trim() || 'Indoor Cycling');
       /** @type {HTMLButtonElement} */ (startBtn).disabled = ctx.session.busy;
+      /** @type {HTMLButtonElement} */ (ftpTestBtn).disabled = ctx.session.busy;
+      if (topics.has('all') || topics.has('ftp')) ftp.render();
       if (topics.has('all') || topics.has('overview') || topics.has('workouts')) {
         const wv = weekView(st.overview?.items ?? null, ctx.now());
         show(week, Boolean(st.overview));
@@ -296,6 +316,8 @@ function riding(root, ctx) {
   );
   // Kopf nur während der Aufnahme; der Vollbild-Knopf steht neben „Leistung“ (keine Leerzeile ohne Aufnahme)
   const head = h('header.ride-head', null, recPill, lapBox);
+  // 4.2: laufender FTP-Test (Phase und Restzeit)
+  const test = ftpTestBanner(ctx);
   // Leistung
   const watts = h('span.power-value.num', null, '—');
   const zone = h('span.zone-chip');
@@ -359,7 +381,14 @@ function riding(root, ctx) {
     icon('play', {solid: true}),
     h('span', null, 'Training starten'),
   );
-  const actions = h('div.ride-actions', null, lapBtn, stopBtn, startBtn);
+  // 4.2: schon am Treten, noch keine Aufnahme – den FTP-Test gleich von hier starten
+  const ftpBtn = h(
+    'button.btn.xl',
+    {type: 'button', data: {k: 'ftp-test'}, onclick: () => ctx.session.ftpTestStart()},
+    icon('flag'),
+    h('span', null, 'FTP-Test'),
+  );
+  const actions = h('div.ride-actions', null, lapBtn, stopBtn, startBtn, ftpBtn);
   // Verlauf (einklappbar, Diagramme erst beim Öffnen)
   const chartHost = h('div.chart-stack');
   const winSeg = h('div.seg', {attrs: {role: 'group', 'aria-label': 'Zeitfenster'}});
@@ -374,7 +403,7 @@ function riding(root, ctx) {
       chartHost,
     )
   );
-  root.append(head, power, vitals, fieldRow, zones, cool.node, actions, details);
+  root.append(head, test.node, power, vitals, fieldRow, zones, cool.node, actions, details);
 
   /** @type {ChartGroup | null} */
   let group = null;
@@ -514,11 +543,15 @@ function riding(root, ctx) {
         );
       }
       cool.render();
+      test.render();
       const busy = ctx.session.busy;
       show(lapBtn, s.recording);
       show(stopBtn, s.recording);
       show(startBtn, !s.recording);
-      for (const b of [lapBtn, stopBtn, startBtn]) /** @type {HTMLButtonElement} */ (b).disabled = busy;
+      show(ftpBtn, !s.recording);
+      for (const b of [lapBtn, stopBtn, startBtn, ftpBtn]) {
+        /** @type {HTMLButtonElement} */ (b).disabled = busy;
+      }
       if (topics.has('all') || topics.has('buffer') || topics.has('analysis') || topics.has('live'))
         drawCharts(!topics.has('live'));
     },

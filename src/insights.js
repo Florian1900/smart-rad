@@ -6,11 +6,15 @@
 // zwei Fahrten bekommt die Ereignisschleife Luft, damit der 1-Hz-Takt einer laufenden Fahrt nie einfriert.
 
 import {EFFORT_SECONDS, bestEfforts} from './public/shared/efforts.js';
+import {FTP_SECONDS} from './ftp.js';
 
 export {EFFORT_SECONDS, bestEfforts};
 
-/** Rechenstand der gespeicherten Übersichtswerte. Erhöhen, wenn sich Analyse oder Bestwerte ändern. */
-export const INSIGHT_VERSION = 1;
+/**
+ * Rechenstand der gespeicherten Übersichtswerte. Erhöhen, wenn sich Analyse oder Bestwerte ändern.
+ * 2 (4.2): zusätzlich Bestwerte über 8, 20 und 60 min für die FTP-Schätzung (ftpEfforts).
+ */
+export const INSIGHT_VERSION = 2;
 
 /** Wie lange die Werte der laufenden Einheit wiederverwendet werden (ms, monotone Uhr). */
 export const LIVE_INSIGHT_MS = 30_000;
@@ -33,7 +37,10 @@ export const ANALYSIS_KEYS = /** @type {const} */ ([
   'hrMax',
 ]);
 
-/** @typedef {{analysis: Record<string, any>, bestEfforts: ReturnType<typeof bestEfforts>}} RideInsight */
+/**
+ * @typedef {{analysis: Record<string, any>, bestEfforts: ReturnType<typeof bestEfforts>,
+ *   ftpEfforts: ReturnType<typeof bestEfforts>}} RideInsight
+ */
 
 /**
  * Übersichtswerte einer Einheit.
@@ -47,6 +54,7 @@ export function rideInsight(stats, points, dense) {
   return {
     analysis: Object.fromEntries(ANALYSIS_KEYS.map(k => [k, s[k] ?? null])),
     bestEfforts: bestEfforts(points, {dense}),
+    ftpEfforts: bestEfforts(points, {dense, seconds: [...FTP_SECONDS]}),
   };
 }
 

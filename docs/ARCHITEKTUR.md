@@ -50,6 +50,7 @@ flowchart LR
 | `src/control.js`                                       | Lüfterregel 1–N Stufen, Befehls-Warteschlange, Einstellungen                                    |
 | `src/workouts.js`, `src/workouts/`                     | Aufzeichnung, Kennzahlen, Datenbank/Migrationen, Fortsetzen nach Neustart                       |
 | `src/analytics.js`, `src/insights.js`, `src/export.js` | Auswertung (NP/IF/TSS, Zonen), Übersicht, TCX                                                   |
+| `src/ftp.js`, `src/ftp-test.js`                        | FTP-Schätzung und -Vorschlag; geführter 20-min-Test im 1-Hz-Takt (Phasen als Runden)            |
 | `src/backup.js`                                        | Nächtliche Sicherung mit `VACUUM INTO`                                                          |
 | `src/http.js`, `src/http/`, `src/routes/`              | HTTP-Server, Routen-Tabellen, 1-Hz-Schleife, SSE an Browser                                     |
 | `src/live-stream.js`                                   | Live-Strom v2 (`/api/events?v=2`): 1×/s „live“, volles „state“ nur bei Änderung                 |

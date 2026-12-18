@@ -30,6 +30,7 @@ import {
   formState,
 } from '../history-model.js';
 import {mount as mountWorkout, section, zoneList, bestList, tile} from './workout.js';
+import {ftpCard} from './ftp.js';
 
 /** @typedef {import('../../app.js').Ctx} Ctx */
 /** @typedef {ReturnType<typeof workoutRow>} Row */
@@ -144,7 +145,9 @@ function list(main, ctx, focusId) {
     h('span', null, h('i.key.key-bar', {style: {'--c': 'var(--ok)'}}), 'Form'),
     fitReadout,
   );
-  fit.body.append(fitFacts, fitEmpty, fitLegend, fitHost);
+  // 4.2: FTP mit Schätzung, Vorschlag und Verlauf
+  const ftp = ftpCard(ctx);
+  fit.body.append(fitFacts, fitEmpty, fitLegend, fitHost, ftp.node);
   /** @type {FitnessChart | null} */
   let fitChart = null;
   let fitKey = '';
@@ -269,6 +272,7 @@ function list(main, ctx, focusId) {
     const tiles = loaded ? tot.tiles : tot.tiles.map(t => ({...t, value: '—', note: ''}));
     rebuild(totals, JSON.stringify(tiles), () => tiles.map(t => tile(t)));
 
+    ftp.render();
     // Fitness & Form
     const fv = fitnessView(all, now, {days: Math.max(42, period)});
     const fk = JSON.stringify([loaded, fv.ctl, fv.atl, fv.tsb, fv.series.length, fv.series.at(-1)?.at]);
@@ -401,7 +405,7 @@ function list(main, ctx, focusId) {
     }, 0);
   }
 
-  const off = ctx.store.on(['overview', 'athlete', 'workouts'], () => render());
+  const off = ctx.store.on(['overview', 'athlete', 'workouts', 'ftp'], () => render());
   render();
   return {
     unmount() {

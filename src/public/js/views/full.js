@@ -3,7 +3,7 @@
 // (CSS). Die Bedienleiste erscheint bei Tippen oder Taste und verschwindet nach 7 s; am Fire TV holt die
 // erste Taste nur die Leiste hervor, ohne etwas auszulösen. Oben steht das wichtigste Problem (Aufnahmefehler,
 // fehlende Sensoren) – die Statuszeile der App ist im Vollbild ausgeblendet.
-import {FIELDS, fieldValue, clockTime, topIssue} from '../core.js';
+import {FIELDS, fieldValue, clockTime, topIssue, ftpTestView} from '../core.js';
 import {icon, prefs} from '../ui.js';
 import {h, text, data, show} from '../dom.js';
 import {powerView, hrView, valueView, sessionView} from '../model.js';
@@ -101,6 +101,7 @@ export function mount(main, ctx, _route) {
   const cadBox = h('section.full-cad', null, cad.node, speed.node);
   // Runde
   const lapNum = h('span.num');
+  const lapTitle = h('span', null, 'Runde ');
   const lapTime = h('span.lap-time.num', null, '—');
   const lapStats = ['lapPower', 'lapHr', 'lapNp'].map(k => ({
     key: k,
@@ -110,7 +111,7 @@ export function mount(main, ctx, _route) {
   const lap = h(
     'section.full-lap',
     {attrs: {'aria-label': 'Runde'}},
-    h('span.metric-label', null, 'Runde ', lapNum),
+    h('span.metric-label', null, lapTitle, lapNum),
     lapTime,
     h(
       'div.full-sub',
@@ -291,10 +292,14 @@ export function mount(main, ctx, _route) {
     cad.set(valueView(m, 'cadence'));
     speed.set(valueView(m, 'speed', 1));
     data(lap, 'rec', String(s.recording));
-    text(lapNum, s.recording ? String(s.lap) : '');
-    text(lapTime, s.recording ? s.lapTime : '—');
+    // 4.2: FTP-Test – Phase statt Rundennummer, Restzeit statt Rundenzeit, Hinweis statt Vergleich
+    const tv = s.recording ? ftpTestView(st.snap?.training?.ftpTest) : null;
+    data(lap, 'test', tv?.tone ?? null);
+    text(lapTitle, tv ? `${tv.label}${tv.sub ? ` · ${tv.sub}` : ''} ` : 'Runde ');
+    text(lapNum, tv ? '' : s.recording ? String(s.lap) : '');
+    text(lapTime, tv?.left || (s.recording ? s.lapTime : '—'));
     for (const x of lapStats) x.m.set(fieldValue(x.key, lc));
-    text(lapCmp, s.recording ? s.compare : '');
+    text(lapCmp, tv ? (tv.result ?? tv.hint) : s.recording ? s.compare : '');
     for (const x of strip) x.m.set(fieldValue(x.key, lc));
     cool.render();
     const busy = ctx.session.busy;

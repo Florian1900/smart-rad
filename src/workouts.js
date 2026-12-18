@@ -19,11 +19,21 @@ export function cleanTitle(title) {
   return title.trim();
 }
 /**
+ * 4.2: Rundenname (FTP-Test-Phasen) – Text, getrimmt, höchstens 40 Zeichen; sonst null („Runde N“).
+ * @param {unknown} label
+ * @returns {string | null}
+ */
+export function cleanLapLabel(label) {
+  if (typeof label !== 'string') return null;
+  const t = label.trim();
+  return t ? t.slice(0, 40) : null;
+}
+/**
  * Spalten für Listen und Übersicht: alles außer settings_snapshot (mehrere kB je Einheit, nur in der
  * Einzelansicht /api/workouts/:id und der Lüfter-Auswertung gebraucht).
  */
 const LIST_COLUMNS =
-  'id,started_at,ended_at,title,notes,stop_reason,ftp_at_start,weight_at_start,sample_interval_ms,hr_max_at_start,algorithm,app_version';
+  'id,started_at,ended_at,title,notes,stop_reason,ftp_at_start,weight_at_start,sample_interval_ms,hr_max_at_start,algorithm,app_version,ftp_test';
 /**
  * Zählt ein Messpunkt als Aktivität? Leistung oder Kadenz über 0 oder ein gültiger Puls. Puls steht nur im
  * Messpunkt, wenn er frisch und plausibel war (store.readiness: Status „valid“), sonst ist er null. Wer nur mit
@@ -152,6 +162,12 @@ export class WorkoutStore {
         .prepare('UPDATE laps SET ended_at=MAX(started_at,?) WHERE workout_id=? AND ended_at IS NULL')
         .run(ended, ride.id);
     }
+    // 4.2: Verlauf beginnt mit dem aktuellen Profil (Quelle „Start“), sonst gälte die FTP als nie gesetzt.
+    this.db
+      .prepare(
+        "INSERT INTO athlete_history(at,ftp,weight_kg,hr_max,source) SELECT ?,ftp,weight_kg,hr_max,'Start' FROM athlete WHERE id=1 AND NOT EXISTS (SELECT 1 FROM athlete_history)",
+      )
+      .run(now);
     /** @type {number | null} */
     this.activeId = null;
     /** @type {number | null} */
@@ -226,8 +242,11 @@ export class WorkoutStore {
       this.db.prepare('SELECT ftp,weight_kg AS weightKg,hr_max AS hrMax FROM athlete WHERE id=1').get()
     );
   }
-  /** @param {{ftp?: any, weightKg?: any, hrMax?: any}} [input] Unvalidierte Eingabe aus der API */
-  setAthlete({ftp, weightKg, hrMax} = {}) {
+  /**
+   * @param {{ftp?: any, weightKg?: any, hrMax?: any}} [input] Unvalidierte Eingabe aus der API
+   * @param {{source?: 'manuell' | 'Schätzung' | 'Test'}} [options] Woher die Änderung kommt (FTP-Verlauf)
+   */
+  setAthlete({ftp, weightKg, hrMax} = {}, {source = 'manuell'} = {}) {
     if (
       !Number.isInteger(ftp) ||
       ftp < 70 ||
@@ -242,14 +261,98 @@ export class WorkoutStore {
       return {ok: false, error: 'Maximale Herzfrequenz muss 120–230 bpm betragen'};
     // FTP changes during a workout only affect the next recording; each ride has a snapshot.
     const current = this.athlete();
-    this.db
-      .prepare('UPDATE athlete SET ftp=?,weight_kg=?,hr_max=? WHERE id=1')
-      .run(ftp, weightKg, hrMax === undefined ? current.hrMax : hrMax);
+    const nextHrMax = hrMax === undefined ? current.hrMax : hrMax;
+    const changed = ftp !== current.ftp || weightKg !== current.weightKg || nextHrMax !== current.hrMax;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db
+        .prepare('UPDATE athlete SET ftp=?,weight_kg=?,hr_max=? WHERE id=1')
+        .run(ftp, weightKg, nextHrMax);
+      // 4.2: jede Änderung in den Verlauf; eine neue FTP macht einen alten „Nicht jetzt“ hinfällig.
+      if (changed)
+        this.db
+          .prepare('INSERT INTO athlete_history(at,ftp,weight_kg,hr_max,source) VALUES(?,?,?,?,?)')
+          .run(this.clock(), ftp, weightKg, nextHrMax ?? null, source);
+      if (ftp !== current.ftp) this.db.prepare('UPDATE athlete SET ftp_dismissed=NULL WHERE id=1').run();
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
     if (hrMax !== undefined && hrMax !== current.hrMax) {
       this.analysisCache.clear();
       this.athleteVersion++;
     }
     return {ok: true, athlete: this.athlete()};
+  }
+  /**
+   * 4.2: Verlauf von FTP, Gewicht und HFmax (älteste zuerst).
+   * @param {number} [since] ab diesem Zeitpunkt (ms)
+   * @returns {{at: number, ftp: number, weightKg: number, hrMax: number | null, source: string}[]}
+   */
+  athleteHistory(since = 0) {
+    return /** @type {any[]} */ (
+      this.db
+        .prepare(
+          'SELECT at,ftp,weight_kg AS weightKg,hr_max AS hrMax,source FROM athlete_history WHERE at>=? ORDER BY at,id',
+        )
+        .all(since)
+    );
+  }
+  /**
+   * Letzte FTP-Änderung, auf Wunsch nur einer Quelle.
+   * @param {string} [source]
+   * @returns {number | null}
+   */
+  lastFtpChangeAt(source) {
+    const rows = /** @type {{at: number, ftp: number, source: string}[]} */ (
+      this.db.prepare('SELECT at,ftp,source FROM athlete_history ORDER BY at,id').all()
+    );
+    let prev = null,
+      last = null;
+    for (const r of rows) {
+      if (r.ftp !== prev && (source === undefined || r.source === source)) last = r.at;
+      prev = r.ftp;
+    }
+    return last;
+  }
+  /**
+   * 4.2: erste Runde der laufenden Einheit umbenennen, solange sie noch „Runde 1“ heißt (FTP-Test).
+   * @param {unknown} label
+   */
+  renameFirstLap(label) {
+    const name = cleanLapLabel(label);
+    if (this.activeId === null || name === null) return false;
+    this.db
+      .prepare("UPDATE laps SET label=? WHERE workout_id=? AND number=1 AND label='Runde 1'")
+      .run(name, this.activeId);
+    return true;
+  }
+  /** @returns {number | null} zuletzt mit „Nicht jetzt“ abgelehnter FTP-Vorschlag */
+  ftpDismissed() {
+    const row = /** @type {{w: number | null} | undefined} */ (
+      this.db.prepare('SELECT ftp_dismissed AS w FROM athlete WHERE id=1').get()
+    );
+    return row?.w ?? null;
+  }
+  /** @param {number | null} watts */
+  setFtpDismissed(watts) {
+    const w = Number.isInteger(watts) ? watts : null;
+    this.db.prepare('UPDATE athlete SET ftp_dismissed=? WHERE id=1').run(w);
+    return {ok: true, dismissed: w};
+  }
+  /**
+   * 4.2: Schnitt des 20-min-Tests einer Einheit speichern (null = ungültig/gelöscht).
+   * @param {number} id
+   * @param {number | null} watts
+   */
+  setFtpTest(id, watts) {
+    if (!isId(id)) return false;
+    const w =
+      typeof watts === 'number' && Number.isFinite(watts) && watts > 0 ? Math.round(watts * 10) / 10 : null;
+    this.db.prepare('UPDATE workouts SET ftp_test=? WHERE id=?').run(w, id);
+    this.summaryCache.delete(id);
+    return true;
   }
   /**
    * @param {unknown} [title] Unvalidierte Eingabe aus der API
@@ -333,7 +436,11 @@ export class WorkoutStore {
     return {ok: true, workout: this.get(id)};
   }
   /** @param {SampleSnapshot | null} [snapshot] */
-  lap(snapshot = null) {
+  /**
+   * @param {SampleSnapshot | null} [snapshot]
+   * @param {{label?: string}} [options] 4.2: Name der neuen Runde (FTP-Test), sonst „Runde N“
+   */
+  lap(snapshot = null, {label} = {}) {
     if (this.activeId === null) return {ok: false, code: 409, error: 'Kein aktives Training'};
     const id = this.activeId,
       now = this.recordingNow();
@@ -356,7 +463,7 @@ export class WorkoutStore {
       this.db.prepare('UPDATE laps SET ended_at=? WHERE workout_id=? AND ended_at IS NULL').run(now, id);
       this.db
         .prepare('INSERT INTO laps(workout_id,number,label,started_at) VALUES(?,?,?,?)')
-        .run(id, last.number + 1, `Runde ${last.number + 1}`, now);
+        .run(id, last.number + 1, cleanLapLabel(label) ?? `Runde ${last.number + 1}`, now);
       this.db.exec('COMMIT');
     } catch (e) {
       this.db.exec('ROLLBACK');

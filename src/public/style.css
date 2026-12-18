@@ -3769,6 +3769,173 @@
 }
 
 /* ---------- Geräteprofile ---------- */
+/* 4.2: FTP-Karte (Schätzung, Vorschlag, Verlauf) und geführter FTP-Test */
+@layer views {
+  .ftp-card {
+    display: grid;
+    gap: var(--s2);
+    padding: var(--s4);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+  }
+  .hist-fitness .ftp-card {
+    padding: var(--s3) 0 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    background: none;
+  }
+  .set-body > .ftp-card {
+    padding: 0 0 var(--s3);
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    background: none;
+  }
+  .ftp-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--s1) var(--s2);
+    margin: 0;
+  }
+  .ftp-head b {
+    font-size: 1.5rem;
+  }
+  .ftp-est {
+    margin-left: var(--s2);
+    color: var(--text-2);
+    font-size: 0.875rem;
+  }
+  .ftp-src {
+    margin: 0;
+    font-size: 0.875rem;
+  }
+  .ftp-prop {
+    display: grid;
+    gap: var(--s1);
+    padding: var(--s3);
+    border-left: 3px solid var(--ok);
+    border-radius: var(--r);
+    background: var(--surface-2);
+  }
+  .ftp-prop[data-kind='lower'] {
+    border-left-color: var(--info);
+  }
+  .ftp-prop p {
+    margin: 0;
+  }
+  .ftp-prop-text {
+    font-weight: 600;
+  }
+  .ftp-prop-why {
+    font-size: 0.875rem;
+  }
+  .ftp-prop .btn-row {
+    margin-top: var(--s2);
+  }
+  .ftp-stale {
+    margin: 0;
+    color: var(--warn);
+    font-size: 0.875rem;
+  }
+  .ftp-hist {
+    display: grid;
+    gap: var(--s1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.875rem;
+  }
+  .ftp-hist li {
+    display: grid;
+    grid-template-columns: 4.5rem 4.5rem 1fr;
+    gap: var(--s2);
+  }
+  .ftp-test {
+    display: grid;
+    gap: var(--s1);
+    padding: var(--s3) var(--s4);
+    border-left: 4px solid var(--info);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+  }
+  .ftp-test[data-tone='hot'] {
+    border-left-color: var(--ch-power);
+  }
+  .ftp-test[data-tone='ok'] {
+    border-left-color: var(--ok);
+  }
+  .ftp-test[data-tone='warn'] {
+    border-left-color: var(--warn);
+  }
+  .ftp-test p {
+    margin: 0;
+  }
+  .ftp-test-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .ftp-test-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--s1) var(--s3);
+  }
+  .ftp-test-label {
+    font-size: 1.25rem;
+  }
+  .ftp-test-sub {
+    color: var(--text-2);
+  }
+  .ftp-test-left {
+    margin-left: auto;
+    font-size: 1.75rem;
+    font-weight: 700;
+  }
+  .ftp-test-hint {
+    color: var(--text-2);
+  }
+  .ftp-test-next {
+    font-size: 0.875rem;
+  }
+  .full-lap[data-test='hot'] .lap-time {
+    color: var(--ch-power);
+  }
+  .full-lap[data-test='ok'] .lap-cmp {
+    color: var(--ok);
+  }
+  .full-lap[data-test='warn'] .lap-cmp {
+    color: var(--warn);
+  }
+  /* Quer: Karte und Testanzeige bekommen eine eigene Zeile über die ganze Breite (nur wenn sichtbar) */
+  @media (orientation: landscape) and (min-width: 700px) {
+    .ride[data-state='ready']:has(> .ftp-card:not([hidden])) {
+      grid-template-areas:
+        'room fan'
+        'room start'
+        'ftp ftp'
+        'week last'
+        'week devices'
+        'links links';
+    }
+    .ride[data-state='ready'] > .ftp-card {
+      grid-area: ftp;
+    }
+    .ride[data-state='riding']:has(> .ftp-test:not([hidden])) {
+      grid-template-areas:
+        'head head'
+        'test test'
+        'power cool'
+        'vitals zones'
+        'fields actions'
+        'charts charts';
+    }
+    .ride[data-state='riding'] > .ftp-test {
+      grid-area: test;
+    }
+  }
+}
+
 @layer device {
   /* Tablet: etwas größer, mehr Rand */
   :root[data-device='tablet'] {

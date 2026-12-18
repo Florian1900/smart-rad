@@ -109,6 +109,8 @@ export type WorkoutRow = {
   algorithm?: string | null;
   app_version?: string | null;
   settings_snapshot?: string | null;
+  /** 4.2: Schnitt des 20-min-Tests (W), sonst null */
+  ftp_test?: number | null;
 };
 
 export type LapRow = {

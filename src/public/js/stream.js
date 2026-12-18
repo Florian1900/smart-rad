@@ -45,6 +45,7 @@ export function mergeLive(base, live) {
     timestamp: live.timestamp ?? base.timestamp,
     measurements,
     control,
+    training: 'training' in live ? live.training : (base.training ?? null),
   };
 }
 

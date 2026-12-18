@@ -19,6 +19,7 @@
  * @property {{error: string | null}} recording Zustand der 1-Hz-Aufzeichnung
  * @property {SensorWriter | null} sensor Sensorstation
  * @property {import('../calibration.js').Calibration | null} calibration Kalibrierung der Eigenwärme (3.1)
+ * @property {import('../ftp-test.js').FtpTest | null} [ftpTest] geführter FTP-Test (4.2)
  */
 /**
  * @typedef {{setText(name: string, value: string): Promise<boolean>, setNumber?(name: string, value: number):
