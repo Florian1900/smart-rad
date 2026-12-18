@@ -212,8 +212,25 @@ export async function resolveHost(host, {timeoutMs = 1000, attempts = 3, socket 
  * @param {{timeoutMs?: number, socket?: () => Promise<MdnsSocket>}} [options]
  * @returns {Promise<{instance: string, host: string, address: string | null, port: number | null}[]>}
  */
-export async function browseEsphome({timeoutMs = 2000, socket = openSocket} = {}) {
-  const service = '_esphomelib._tcp.local';
+export function browseEsphome(options = {}) {
+  return browseService('_esphomelib._tcp.local', options);
+}
+
+/**
+ * 4.3: Shelly-Geräte (Gen2+) im LAN (_shelly._tcp). Nur lesen – geschaltet wird hier nichts.
+ * @param {{timeoutMs?: number, socket?: () => Promise<MdnsSocket>}} [options]
+ */
+export function browseShelly(options = {}) {
+  return browseService('_shelly._tcp.local', options);
+}
+
+/**
+ * Sucht Instanzen eines DNS-SD-Dienstes und liefert Name, Hostname und Adresse.
+ * @param {string} service z. B. „_esphomelib._tcp.local“
+ * @param {{timeoutMs?: number, socket?: () => Promise<MdnsSocket>}} [options]
+ * @returns {Promise<{instance: string, host: string, address: string | null, port: number | null}[]>}
+ */
+async function browseService(service, {timeoutMs = 2000, socket = openSocket} = {}) {
   const s = await socket();
   /** @type {Map<string, {instance: string, host: string, address: string | null, port: number | null}>} */
   const found = new Map();

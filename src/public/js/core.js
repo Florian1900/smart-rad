@@ -915,3 +915,78 @@ export function ftpTestView(t) {
     testing: t.key === 'test',
   };
 }
+
+/** 4.3: Zustände der Heizung (Hütte vorheizen). */
+const HEAT_STATE = {
+  off: {state: 'Aus', tone: 'info'},
+  planned: {state: 'Geplant', tone: 'info'},
+  heating: {state: 'Heizt', tone: 'hot'},
+  warm: {state: 'Warm', tone: 'ok'},
+  ride: {state: 'Heizt in der Fahrt', tone: 'hot'},
+};
+
+/**
+ * Anzeige der Heizung (aus dem Live-Strom: snap.training.heater).
+ * @param {any} v
+ * @returns {null | {phase: string, name: string, state: string, tone: string, active: boolean,
+ *   room: string, target: number, line: string, when: string | null, energy: string | null,
+ *   power: string | null, last: {text: string, tone: string} | null, error: string | null}}
+ */
+export function heaterView(v) {
+  if (!v || v.configured !== true) return null;
+  const phase = typeof v.phase === 'string' && v.phase in HEAT_STATE ? v.phase : 'off';
+  const s = /** @type {Record<string, {state: string, tone: string}>} */ (HEAT_STATE)[phase];
+  const active = phase !== 'off';
+  const room = Number.isFinite(v.room) ? num(v.room, 1) : '—';
+  const target = Number.isFinite(v.target) ? v.target : 15;
+  const power =
+    v.on === true && Number.isFinite(v.watts) ? `${Math.round(v.watts)} W` : v.on === false ? 'aus' : null;
+  let when = null;
+  if (phase === 'planned' && Number.isFinite(v.readyAt))
+    when = `${Number.isFinite(v.startAt) ? `Start ~${clockTime(v.startAt)} · ` : ''}warm um ${clockTime(v.readyAt)}`;
+  else if (phase === 'heating' && Number.isFinite(v.warmAt)) when = `warm um ~${clockTime(v.warmAt)}`;
+  else if (phase === 'warm' && Number.isFinite(v.holdUntil)) when = `hält bis ${clockTime(v.holdUntil)}`;
+  else if (phase === 'ride') when = 'aus, sobald der Lüfter läuft';
+  const energy =
+    active && v.startedAt !== null && Number.isFinite(v.wh)
+      ? `${num(v.wh / 1000, 2)} kWh${Number.isFinite(v.costEur) ? ` · ${num(v.costEur, 2)} €` : ''}`
+      : null;
+  return {
+    phase,
+    name: typeof v.name === 'string' ? v.name : 'Heizung',
+    state: v.paused ? 'Pause' : s.state,
+    tone: v.paused ? 'warn' : s.tone,
+    active,
+    room,
+    target,
+    line: v.paused
+      ? 'Keine verlässliche Raumtemperatur – Heizung aus, bis Werte da sind'
+      : `${room} °C → ${num(target, 1)} °C${power && active ? ` · ${power}` : ''}`,
+    when,
+    energy,
+    power,
+    last:
+      !active && v.last && typeof v.last.message === 'string'
+        ? {
+            text: `${clockTime(v.last.at)} · ${v.last.message}${v.last.wh > 0 ? ` · ${num(v.last.wh / 1000, 2)} kWh` : ''}${Number.isFinite(v.last.costEur) && v.last.costEur > 0 ? ` · ${num(v.last.costEur, 2)} €` : ''}`,
+            tone: v.last.tone === 'crit' ? 'crit' : v.last.tone === 'warn' ? 'warn' : 'info',
+          }
+        : null,
+    error: typeof v.error === 'string' ? v.error : null,
+  };
+}
+
+/**
+ * Nächster Zeitpunkt zu „HH:MM“ (heute oder morgen), in Ortszeit des Browsers.
+ * @param {string} hhmm
+ * @param {number} [now]
+ * @returns {number | null}
+ */
+export function nextClockTime(hhmm, now = Date.now()) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm ?? '').trim());
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
+  const d = new Date(now);
+  d.setHours(Number(m[1]), Number(m[2]), 0, 0);
+  if (d.getTime() <= now) d.setDate(d.getDate() + 1);
+  return d.getTime();
+}

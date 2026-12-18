@@ -14,6 +14,7 @@ import {mkdtempSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {FakeEsphome} from './fake-esphome.mjs';
+import {FakeShelly} from './fake-shelly.mjs';
 import {hashPin} from '../src/auth.js';
 import {FAN_BUTTONS} from '../src/devices.js';
 
@@ -179,6 +180,10 @@ setInterval(() => {
 }, 1000);
 
 const [sensorUrl, fanUrl] = [await sensor.listen(), await fan.listen()];
+// 4.3: simulierte Heizungs-Steckdose (Shelly Plug S Gen3, 1500 W) auf PORT+2 – in den Einstellungen unter
+// Heizung die Adresse 127.0.0.1:<PORT+2> eingeben. MOCK_SHELLY=0 schaltet sie ab.
+const shelly = process.env.MOCK_SHELLY === '0' ? null : new FakeShelly({heaterW: 1500});
+if (shelly) await shelly.listen(PORT + 2, process.env.MOCK_BIND ?? '127.0.0.1');
 http
   .createServer((req, res) => {
     const q = new URL(req.url ?? '/', 'http://x').searchParams;
@@ -190,8 +195,21 @@ http
     if (q.get('box') === 'cold') box.trueDelta = box.modelDelta = 0;
     if (q.get('fan') === 'drop') fan.drop();
     if (q.has('fan')) fan.silent = q.get('fan') === 'silent';
+    // &heater=off|on|nodraw|down: Steckdose von Hand aus/an, Heizung zieht nichts, Steckdose weg
+    if (shelly && q.has('heater')) {
+      const v = q.get('heater');
+      if (v === 'on' || v === 'off') shelly.output = v === 'on';
+      shelly.heaterW = v === 'nodraw' ? 0 : 1500;
+      shelly.down = v === 'down';
+    }
     res.writeHead(200, {'Content-Type': 'application/json'});
-    res.end(JSON.stringify({...sim, presses: fan.presses}));
+    res.end(
+      JSON.stringify({
+        ...sim,
+        presses: fan.presses,
+        heater: shelly ? {on: shelly.output, sets: shelly.sets.length} : null,
+      }),
+    );
   })
   .listen(PORT + 1, process.env.MOCK_BIND ?? '127.0.0.1');
 
@@ -221,6 +239,7 @@ if (historyRides) {
   console.log(`DEV-MOCK: ${ids.length} Beispiel-Einheiten angelegt`);
 }
 console.log(
-  `DEV-MOCK: http://127.0.0.1:${PORT}  PIN ${PIN}  ·  Szenarien: http://127.0.0.1:${PORT + 1}/mock?kickr=off`,
+  `DEV-MOCK: http://127.0.0.1:${PORT}  PIN ${PIN}  ·  Szenarien: http://127.0.0.1:${PORT + 1}/mock?kickr=off` +
+    (shelly ? `  ·  Heizung (Shelly): 127.0.0.1:${PORT + 2}` : ''),
 );
 await import('../src/server.js');

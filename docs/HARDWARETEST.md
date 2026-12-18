@@ -46,6 +46,30 @@ Jeden Punkt abhaken; bei einem Fehler das Log des ESP32 (`esphome logs sensorsta
       „nicht per Bluetooth verbunden“. Wieder an → nach ~20 s Leistung live.
 - [ ] Zwift parallel (WLAN oder Bluetooth) steuert den Trainer weiterhin.
 
+## Heizung (Shelly, ab 4.3)
+
+Nur an der **neuen** Heizungs-Steckdose; andere Shellys nie schalten.
+
+- [ ] _Einstellungen → Heizung_: „Im Netz suchen“ findet die Steckdose mit Name, Modell und Geräte-ID; Steckdosen,
+      die etwas versorgen, stehen als „in Benutzung“ da und lassen sich nicht übernehmen.
+- [ ] **Shelly-Einstellungen:** in der Shelly-App stehen nach dem Übernehmen „Nach Stromausfall: aus“, kein
+      Auto-Ein und die Leistungsgrenze.
+- [ ] **Aus bricht den Timer ab:** „Probe“, danach 1 min warten → die Steckdose bleibt aus. (Schaltet sie nach
+      ~30 s wieder ein, bricht „aus“ den Rückfall-Timer nicht ab – Heizung nicht benutzen und melden.)
+- [ ] **Rückfall-Timer:** ohne Heizung (nichts eingesteckt) „Jetzt vorheizen“, dann SMART RAD stoppen
+      (`docker compose stop backend`) und die Uhrzeit notieren → die Steckdose schaltet nach spätestens 10 min
+      selbst ab (Shelly-App). Danach `docker compose start backend`.
+- [ ] **Timer verlängern:** während des Vorheizens in der Shelly-App den Timer beobachten – er beginnt alle 2 min
+      neu (sonst pausiert die Heizung alle 10 min kurz; dann bitte melden).
+- [ ] **Probe mit Heizung:** „Probe (10 s an)“ zeigt ungefähr die Leistung vom Typenschild; danach ist die
+      Steckdose aus.
+- [ ] **Echtes Vorheizen:** Thermometer neben die Sensorstation, „Jetzt vorheizen“ auf 15 °C → bei 15,3 °C aus,
+      unter 14,5 °C wieder an; Energie und Kosten auf der Karte plausibel.
+- [ ] **Sensor weg:** Sensorstation kurz vom Strom → Heizung sofort aus, Karte zeigt „Pause“.
+- [ ] **Taste am Shelly:** ohne Vorheizen die Taste drücken → nach spätestens ~30 s wieder aus, Karte meldet
+      „Heizung lief ohne Vorheizen“. Während des Vorheizens die Taste drücken → Vorheizen endet mit Meldung und
+      schaltet nicht wieder ein.
+
 ## Während der Fahrt
 
 - [ ] **ESP-Neustart während der Fahrt:** Sensorstation neu starten → SMART RAD zeigt „Sensorstation getrennt“,

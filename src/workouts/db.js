@@ -122,6 +122,17 @@ export function openWorkoutDatabase(file) {
       workout_id INTEGER PRIMARY KEY REFERENCES workouts(id) ON DELETE CASCADE,
       key TEXT NOT NULL, data TEXT NOT NULL
     );`);
+  // 4.3: Heizung (Shelly-Steckdose) – Einrichtung als eine Zeile (JSON, mit dem optionalen Passwort der
+  // Steckdose; nie in einer Antwort oder im Export) und jedes Vorheizen (Lernen der Aufheizrate, Verlauf).
+  db.exec(`CREATE TABLE IF NOT EXISTS heater_config (
+      id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL, updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS heater_sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      created_at INTEGER NOT NULL, ready_at INTEGER, started_at INTEGER, target_c REAL NOT NULL,
+      start_c REAL, reached_at INTEGER, reach_c REAL, ended_at INTEGER, end_c REAL,
+      wh REAL NOT NULL DEFAULT 0, workout_id INTEGER, outcome TEXT, tone TEXT
+    );`);
   return db;
 }
 

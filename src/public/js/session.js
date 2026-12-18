@@ -7,7 +7,7 @@
 // ältere Antworten werden verworfen und gleich neu geladen – sonst setzte eine Abfrage, die vor dem Start
 // lief, die Aufzeichnung wieder zurück.
 import {api, confirmDialog} from './ui.js';
-import {duration} from './core.js';
+import {duration, clockTime} from './core.js';
 import {fanAsk, serverAction} from './model.js';
 
 /** Nach einem Fehlschlag von /api/app erneut versuchen nach … */
@@ -427,6 +427,49 @@ export function createSession(store, {go, toast, api: http = api, confirm = conf
     }
   }
 
+  /**
+   * 4.3: Hütte vorheizen – jetzt oder „warm um“ (readyAt); läuft es schon, gilt das neue Ziel.
+   * @param {{targetC?: number, readyAt?: number}} [opts]
+   */
+  /** @param {{targetC?: number, readyAt?: number | null}} [opts] readyAt fehlt = Zeit unverändert, null = sofort */
+  async function heaterStart({targetC, readyAt} = {}) {
+    try {
+      const r = await http.post('/api/heater/start', {
+        ...(targetC !== undefined ? {targetC} : {}),
+        ...(readyAt !== undefined ? {readyAt} : {}),
+      });
+      const v = r?.heater;
+      if (v) mergeHeater(v);
+      if (v?.phase === 'planned') toast(`Vorheizen geplant – warm um ${clockTime(v.readyAt)}`, 'ok');
+      else if (targetC !== undefined && v && v.phase !== 'off')
+        toast(`Ziel ${String(v.target).replace('.', ',')} °C`, 'ok');
+      else toast('Vorheizen läuft', 'ok');
+      log(v?.phase === 'planned' ? 'Vorheizen geplant' : 'Vorheizen gestartet', 'ok');
+      return true;
+    } catch (e) {
+      toast(/** @type {Error} */ (e).message, 'crit');
+      return false;
+    }
+  }
+  async function heaterStop() {
+    try {
+      const r = await http.post('/api/heater/stop', {});
+      if (r?.heater) mergeHeater(r.heater);
+      toast('Vorheizen beendet – Heizung aus', 'ok');
+      log('Vorheizen beendet');
+      return true;
+    } catch (e) {
+      toast(/** @type {Error} */ (e).message, 'crit');
+      return false;
+    }
+  }
+  /** Antwort sofort anzeigen (der Live-Strom bestätigt sie spätestens nach einer Sekunde). @param {any} v */
+  function mergeHeater(v) {
+    if (!st.snap) return;
+    st.snap = {...st.snap, training: {...(st.snap.training ?? {}), heater: v}};
+    store.emit('live');
+  }
+
   async function lock() {
     try {
       await http.post('/api/logout');
@@ -449,6 +492,8 @@ export function createSession(store, {go, toast, api: http = api, confirm = conf
     ftpDecide,
     ftpTestStart,
     ftpTestCancel,
+    heaterStart,
+    heaterStop,
     start,
     lap,
     stop,

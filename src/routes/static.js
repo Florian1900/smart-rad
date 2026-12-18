@@ -31,6 +31,8 @@ export const MODULES = [
   'views/history',
   'views/workout',
   'views/ftp',
+  'views/heater',
+  'views/settings/heater',
   'history-model',
   'views/settings',
   'settings-model',

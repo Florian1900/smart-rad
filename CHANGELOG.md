@@ -2,6 +2,42 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [4.3.0] – 2026-12-18
+
+Die Hütte heizt vor: SMART RAD schaltet eine Shelly-Steckdose mit der Heizung – jetzt oder „warm um 18:00“.
+
+### Heizung
+
+- **Einrichten:** _Einstellungen → Heizung_ sucht Shellys (Gen2+, z. B. Plug S Gen3) per mDNS oder prüft eine
+  Adresse. Übernommen wird nur eine ausgeschaltete Steckdose; gespeichert wird ihre **Geräte-ID**, nicht die IP.
+  Optional mit dem Passwort der Steckdose (Digest SHA-256; nur setzbar, nie lesbar). Im Shelly werden „nach
+  Stromausfall aus“, kein Auto-Ein und eine Leistungsgrenze (Heizleistung × 1,2) gesetzt. „Probe“ schaltet bis zu 12 s ein und
+  misst die Leistung.
+- **Vorheizen:** Karte _Hütte vorheizen_ auf _Fahren_ – „Jetzt vorheizen“ auf ein Ziel (8–22 °C, Standard 15 °C)
+  oder „Warm um“ eine Uhrzeit: Der Start richtet sich nach der gelernten Aufheizrate (Median der letzten Male bei
+  ähnlicher Starttemperatur, anfangs vorsichtig 0,25 °C/min; Vorlauf 10–120 min). Die Karte zeigt Raum → Ziel,
+  Watt, „warm um ~18:12“, Energie und Kosten (Strompreis einstellbar).
+- **Regel:** aufheizen bis Ziel + 0,3 °C, dann halten (ein unter Ziel − 0,5 °C), höchstens alle 3 min schalten.
+  Warm ohne Fahrt: nach 45 min (einstellbar) aus. In der Fahrt heizt sie bis zum Ziel und geht für den Rest der
+  Fahrt aus, sobald der Lüfter läuft oder der Raum Ziel + 1 °C erreicht; nach der Fahrt bleibt sie aus.
+- **Sicherheitsnetz:** eingeschaltet wird nur mit Rückfall-Timer im Shelly (10 min, alle 2 min erneuert) – fallen
+  App, Server oder WLAN aus, schaltet die Steckdose selbst ab. Vor jedem Schalten prüft SMART RAD die Geräte-ID
+  (neue IP per mDNS); eine andere Steckdose wird nie geschaltet – Antworten und Anmeldung zählen nur von der
+  eigenen (Geräte-ID in jeder Antwort, Digest nur SHA-256), Adressen nur IPv4 im eigenen Netz. Vor jedem Start
+  prüft SMART RAD „nach Stromausfall aus“ und „kein Auto-Ein“ im Shelly; lässt sich das nicht setzen, heizt sie
+  nicht. Ausschalten von außen (Taste, Shelly-App, Schutzabschaltung) beendet das Vorheizen, nie wieder ein.
+  Sofort aus und Ende bei: keiner verlässlichen
+  Raumtemperatur (5 min Geduld, solange aus), Raumgrenze (Standard 26 °C), mehr als 3 h, Fehlermeldung der
+  Steckdose, Stecker über 70 °C, unter 50 W für 2 min oder über Heizleistung × 1,3. Läuft die Heizung ohne
+  Vorheizen (beim Start von SMART RAD, Taste, Shelly-App), wird sie ausgeschaltet – mit Wiederholung, bis es
+  klappt; ein laufendes Vorheizen geht nach einem Neustart weiter. Springt die Uhr zurück (NTP), laufen Abfragen
+  und Erneuern weiter.
+
+### API
+
+- `GET /api/heater`, `GET /api/heater/discover`, `POST /api/heater/probe|setup|settings|test|start|stop`,
+  `DELETE /api/heater`; der Live-Strom trägt `training.heater`.
+
 ## [4.2.0] – 2026-12-17
 
 FTP schätzt sich aus den eigenen Fahrten; dazu ein geführter 20-min-Test.

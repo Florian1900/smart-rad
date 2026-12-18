@@ -5,6 +5,7 @@ import http from 'node:http';
 import {RecentHistory} from './history.js';
 import {TrainingInsights} from './insights.js';
 import {FtpTest} from './ftp-test.js';
+import {Heater} from './heater.js';
 import {findRoute} from './http/router.js';
 import {log as rootLog} from './log.js';
 import {
@@ -24,6 +25,7 @@ import * as workoutRoutes from './routes/workouts.js';
 import * as exportRoutes from './routes/export.js';
 import * as trainingRoutes from './routes/training.js';
 import * as ftpRoutes from './routes/ftp.js';
+import * as heaterRoutes from './routes/heater.js';
 import * as deviceRoutes from './routes/devices.js';
 import * as climateRoutes from './routes/climate.js';
 import * as replayRoutes from './routes/replay.js';
@@ -45,6 +47,7 @@ const PROTECTED = [
   ...exportRoutes.routes,
   ...trainingRoutes.routes,
   ...ftpRoutes.routes,
+  ...heaterRoutes.routes,
   ...deviceRoutes.routes,
   ...climateRoutes.routes,
   ...replayRoutes.routes,
@@ -89,6 +92,7 @@ export const SERVER_LIMITS = Object.freeze({
  * @property {Partial<typeof SERVER_LIMITS>} [limits] nur für Tests: andere Grenzen
  * @property {import('./http/router.js').SensorWriter | null} [sensor] Sensorstation (Geräteauswahl, Kalibrierung)
  * @property {import('./calibration.js').Calibration | null} [calibration]
+ * @property {import('./heater.js').Heater | null} [heater] Heizung (4.3); ohne Angabe aus der Datenbank
  */
 /**
  * @param {import('./store.js').TelemetryStore} store
@@ -109,6 +113,7 @@ export function createAppServer(
     limits = {},
     sensor = null,
     calibration = null,
+    heater = undefined,
   } = /** @type {any} */ ({}),
 ) {
   if (!auth || typeof auth.check !== 'function' || typeof auth.login !== 'function')
@@ -132,10 +137,22 @@ export function createAppServer(
     recording: {error: null},
     // 4.2: geführter FTP-Test (läuft im 1-Hz-Takt, Phasen als Runden).
     ftpTest: workouts ? new FtpTest({workouts, snapshot: () => store.snapshot(clock())}) : null,
+    // 4.3: Hütte vorheizen (Shelly-Steckdose; schaltet nur, wenn eingerichtet und gestartet).
+    heater:
+      heater !== undefined
+        ? heater
+        : workouts
+          ? new Heater({
+              db: workouts.db,
+              clock,
+              rideId: () => workouts.activeId,
+              event: (kind, detail) => workouts.event(kind, detail),
+            })
+          : null,
   };
-  if (ctx.ftpTest) {
-    const test = ctx.ftpTest;
-    store.trainingView = () => ({ftpTest: test.view()});
+  if (ctx.ftpTest || ctx.heater) {
+    const {ftpTest: test, heater: heat} = ctx;
+    store.trainingView = () => ({ftpTest: test ? test.view() : null, heater: heat ? heat.view() : null});
   }
   const live = startLiveLoop(ctx);
 
@@ -303,6 +320,11 @@ function startLiveLoop(ctx) {
       ctx.ftpTest?.tick();
     } catch (e) {
       log.error('FTP-Test', {err: e});
+    }
+    try {
+      ctx.heater?.tick(snap);
+    } catch (e) {
+      log.error('Heizung', {err: e});
     }
     const t = performance.now();
     if (lastPreviewAt === null || t - lastPreviewAt >= PREVIEW_MS) {

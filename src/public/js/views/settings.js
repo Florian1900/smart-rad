@@ -5,7 +5,7 @@
 // Jede Seite ist ein eigenes Modul unter views/settings/ mit mount(host, ctx) → {unmount}.
 import {h, text, data, show, swap} from '../dom.js';
 import {icon} from '../ui.js';
-import {hardwareOf, worstLevel, climateView} from '../core.js';
+import {hardwareOf, worstLevel, climateView, heaterView} from '../core.js';
 import {fanLine} from '../model.js';
 import * as cooling from './settings/cooling.js';
 import * as control from './settings/control.js';
@@ -13,6 +13,7 @@ import * as climate from './settings/climate.js';
 import * as devices from './settings/devices.js';
 import * as problems from './settings/problems.js';
 import * as athlete from './settings/athlete.js';
+import * as heater from './settings/heater.js';
 import * as display from './settings/display.js';
 import * as backup from './settings/backup.js';
 import * as log from './settings/log.js';
@@ -71,6 +72,16 @@ export const GROUPS = [
           return v && v.room !== '—' && !ctx.stale
             ? `${v.room} °C · Abgleich und Kalibrierung`
             : 'Abgleich und Kalibrierung';
+        },
+      },
+      {
+        id: 'heater',
+        title: 'Heizung',
+        icon: 'bolt',
+        mod: heater,
+        summary: ctx => {
+          const v = heaterView(ctx.st.snap?.training?.heater);
+          return v ? `${v.name} · ${v.state}` : 'Hütte vorheizen mit einer Shelly-Steckdose';
         },
       },
       {

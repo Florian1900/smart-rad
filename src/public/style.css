@@ -3936,6 +3936,163 @@
   }
 }
 
+/* 4.3: Hütte vorheizen – Karte (bereit), Zeile in der Kühlleiste (Fahrt), Einrichtung */
+@layer views {
+  .heat-card {
+    display: grid;
+    gap: var(--s2);
+    padding: var(--s4);
+    border-left: 4px solid var(--line);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+  }
+  .heat-card[data-tone='hot'] {
+    border-left-color: var(--ch-power);
+  }
+  .heat-card[data-tone='ok'] {
+    border-left-color: var(--ok);
+  }
+  .heat-card[data-tone='warn'] {
+    border-left-color: var(--warn);
+  }
+  .heat-card p {
+    margin: 0;
+  }
+  .heat-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2);
+  }
+  .heat-line {
+    font-size: 1.25rem;
+    font-weight: 600;
+  }
+  .heat-when {
+    color: var(--text-2);
+  }
+  .heat-last {
+    font-size: 0.875rem;
+    color: var(--text-2);
+  }
+  .heat-last[data-tone='warn'] {
+    color: var(--warn);
+  }
+  .heat-last[data-tone='crit'],
+  .heat-err {
+    color: var(--crit);
+    font-size: 0.875rem;
+  }
+  .heat-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2) var(--s3);
+    margin-top: var(--s1);
+  }
+  .heat-stepper {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+  }
+  .heat-target {
+    min-width: 4.5rem;
+    font-size: 1.125rem;
+    font-weight: 700;
+    text-align: center;
+  }
+  .heat-plan {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2);
+  }
+  .heat-plan label {
+    color: var(--text-2);
+  }
+  .heat-time {
+    width: 7rem;
+  }
+  .heat-mini {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    margin: 0;
+    padding: var(--s2) var(--s3);
+    border-radius: var(--r);
+    background: var(--surface-2);
+    font-size: 0.875rem;
+  }
+  .heat-mini[data-tone='hot'] > svg {
+    color: var(--ch-power);
+  }
+  .heat-mini-text {
+    flex: 1;
+  }
+  .heat-stack {
+    display: grid;
+    gap: var(--s3);
+  }
+  .heat-devs {
+    display: grid;
+    gap: var(--s2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .heat-dev {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2) var(--s3);
+    padding: var(--s3);
+    border-radius: var(--r);
+    background: var(--surface-2);
+  }
+  .heat-dev p {
+    margin: 0;
+  }
+  .heat-dev-sub {
+    color: var(--text-2);
+    font-size: 0.875rem;
+  }
+  .heat-dev[data-use='true'] .heat-dev-sub {
+    color: var(--warn);
+  }
+  .heat-rules {
+    margin: 0;
+    padding-left: 1.25rem;
+    color: var(--text-2);
+    font-size: 0.875rem;
+  }
+  /* Quer: die Karte bekommt eine eigene Zeile über die ganze Breite (nur wenn eingerichtet) */
+  @media (orientation: landscape) and (min-width: 700px) {
+    .ride[data-state='ready']:has(> .heat-card:not([hidden])) {
+      grid-template-areas:
+        'room fan'
+        'room start'
+        'heat heat'
+        'week last'
+        'week devices'
+        'links links';
+    }
+    .ride[data-state='ready']:has(> .heat-card:not([hidden])):has(> .ftp-card:not([hidden])) {
+      grid-template-areas:
+        'room fan'
+        'room start'
+        'heat heat'
+        'ftp ftp'
+        'week last'
+        'week devices'
+        'links links';
+    }
+    .ride[data-state='ready'] > .heat-card {
+      grid-area: heat;
+    }
+  }
+}
+
 @layer device {
   /* Tablet: etwas größer, mehr Rand */
   :root[data-device='tablet'] {

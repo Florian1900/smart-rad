@@ -189,6 +189,26 @@ Smart Auto ist die adaptive Lüfterregel für „Aus + drei Stufen“. „Klassi
 - **Verlauf** der FTP mit Quelle steht unter der Karte; nach einem übernommenen Test zählen nur spätere
   Anstrengungen.
 
+## Hütte vorheizen (4.3)
+
+- **Steckdose einrichten:** Neuen Shelly (Gen2+, z. B. Plug S Gen3) mit der Shelly-App ins WLAN bringen und
+  benennen („Heizung Hütte“), Heizung einstecken (Schalter/Thermostat am Heizgerät auf an), die Steckdose in der
+  App **ausschalten**. Dann _Einstellungen → Heizung_: „Im Netz suchen“ oder IP-Adresse eingeben (nur das eigene
+  Netz, z. B. `192.168.1.50`) → „Prüfen“ →
+  Heizleistung eintragen → „Übernehmen“. Steckdosen, die gerade an sind, lassen sich nicht übernehmen – so wird nie
+  versehentlich eine fremde Steckdose zur Heizung. Danach „Probe“: zeigt die gemessene Leistung.
+- **Passwort (empfohlen):** In der Shelly-App unter Einstellungen → Authentifizierung ein Passwort setzen und
+  dasselbe unter _Einstellungen → Heizung → Vorheizen_ eintragen. Ohne Passwort kann jeder im WLAN die Heizung
+  schalten. Eine Steckdose mit Passwort zeigt die Suche mit „Passwort eingeben“: Passwort eintragen, „Prüfen“. Das Passwort steht nur in der Trainingsdatenbank (`data/`) und wird nie angezeigt oder exportiert.
+- **Bedienen:** _Fahren → Hütte vorheizen_ – Ziel mit − / +, „Jetzt vorheizen“ oder „Warm um“ + „Planen“; per
+  Tailscale auch unterwegs vom Handy. „Beenden“ schaltet sofort aus.
+- **Nur SMART RAD heizt:** Wer die Heizung ohne Vorheizen einschaltet (Taste am Shelly, Shelly-App), dem schaltet
+  SMART RAD sie nach spätestens ~30 s wieder aus. Ausschalten von außen beendet ein laufendes Vorheizen.
+- **Sicherheitsnetz** und Regeln: siehe _Einstellungen → Heizung_ und CHANGELOG 4.3.0. Fällt SMART RAD aus, schaltet
+  der Shelly nach spätestens 10 min selbst ab (Rückfall-Timer).
+- **Im Mock:** `./dev.sh mock` startet eine simulierte Steckdose auf Port 3102 (Adresse `127.0.0.1:3102`);
+  Szenarien `/mock?heater=on|off|nodraw|down`.
+
 ## Temperatur kalibrieren (Firmware 3.0)
 
 Die Sensorstation in der Box misst ihre eigene Abwärme mit. Firmware 3.0 zieht die geschätzte Eigenwärme ab

@@ -21,6 +21,7 @@ import {
 import {weekView, liveZones, fitnessView, formLine} from '../history-model.js';
 import {metric, coolbar, deviceRow, openCoolSheet} from './parts.js';
 import {ftpCard, ftpTestBanner} from './ftp.js';
+import {heaterCard, heaterLine} from './heater.js';
 
 /** @typedef {import('../../app.js').Ctx} Ctx */
 
@@ -198,11 +199,14 @@ function ready(root, ctx) {
     icon('flag'),
     h('span', null, 'FTP-Test'),
   );
+  // 4.3: Hütte vorheizen (nur mit eingerichteter Heizung)
+  const heat = heaterCard(ctx);
   root.append(
     room,
     fan,
     devices.node,
     form,
+    heat.node,
     ftp.node,
     week,
     last,
@@ -221,6 +225,7 @@ function ready(root, ctx) {
         text(fanText, fl.text);
       }
       devices.render();
+      heat.render();
       text(titleShown, title.value.trim() || 'Indoor Cycling');
       /** @type {HTMLButtonElement} */ (startBtn).disabled = ctx.session.busy;
       /** @type {HTMLButtonElement} */ (ftpTestBtn).disabled = ctx.session.busy;
@@ -356,8 +361,10 @@ function riding(root, ctx) {
     zoneTop,
   );
   let zonesKey = '';
-  // Kühlleiste
+  // Kühlleiste (4.3: darunter die Heizung, solange vorgeheizt wird)
   const cool = coolbar(ctx);
+  const heat = heaterLine(ctx);
+  cool.node.append(heat.node);
   // Aktionen
   const lapBtn = h(
     'button.btn.xl.strong',
@@ -543,6 +550,7 @@ function riding(root, ctx) {
         );
       }
       cool.render();
+      heat.render();
       test.render();
       const busy = ctx.session.busy;
       show(lapBtn, s.recording);

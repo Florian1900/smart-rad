@@ -93,7 +93,7 @@ export function liveOf(snap) {
     timestamp: snap.timestamp,
     measurements,
     control: c ? {...pick(c, CONTROL_LIVE), smart: c.smart ? pick(c.smart, SMART_LIVE) : null} : null,
-    // 4.2: FTP-Test (Phase, Restzeit) – klein, daher jede Sekunde vollständig.
+    // 4.2: FTP-Test (Phase, Restzeit), 4.3: Heizung – klein, daher jede Sekunde vollständig.
     training: snap.training ?? null,
   };
 }

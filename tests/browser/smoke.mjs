@@ -378,6 +378,89 @@ async function checkFtpTest(page) {
     .catch(() => fail('FTP-Test: nach dem Beenden keine Einheit'));
 }
 
+/** Zustand der simulierten Heizungs-Steckdose (Szenario-Server des Mocks). */
+async function mockHeater() {
+  const r = await fetch(MOCK).then(x => x.json());
+  return r.heater ?? {on: null, sets: 0};
+}
+/**
+ * 4.3: Heizung über die Seite einrichten (simulierte Steckdose), auf „Fahren“ vorheizen und beenden.
+ * @param {import('playwright').Page} page
+ */
+async function checkHeater(page) {
+  await page.goto(`${BASE}/#/settings/heater`);
+  const ready = await until(page, () => Boolean(document.getElementById('heatHost')?.offsetParent));
+  if (!ready) return fail('Heizung: Einrichtung nicht sichtbar');
+  await page.fill('#heatHost', '127.0.0.1:3102');
+  await page.fill('[data-k="heat-watts"]', '1500');
+  await page.locator('[data-k="heat-probe"]').click();
+  const found = await until(page, () =>
+    /Heizung Hütte/.test(document.querySelector('.heat-devs')?.textContent ?? ''),
+  );
+  if (!found) return fail('Heizung: „Prüfen“ findet die Steckdose nicht');
+  await page.locator('[data-k="heat-take"]').click();
+  await page.locator('#dialogOk').click();
+  const done = await until(page, () => /shellyplugsg3-aabbccddeeff/.test(document.body.textContent ?? ''));
+  if (!done) return fail('Heizung: Übernehmen ohne Ergebnis');
+  await shot(page, 'heizung-einrichtung');
+  // Die Karte steht in „Fahren → Bereit“: nicht treten, Automatik aus, 60 s nach der letzten Bewegung
+  await fetch(`${MOCK}?ride=off`);
+  await page.goto(`${BASE}/#/`);
+  await page.evaluate(() =>
+    fetch('/api/action', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Smart-Rad-Command': '1'},
+      body: JSON.stringify({action: 'auto_stop'}),
+    }),
+  );
+  const card = await until(
+    page,
+    () =>
+      /** @type {HTMLElement | null} */ (document.querySelector('.ride'))?.dataset.state === 'ready' &&
+      document.querySelector('.heat-card')?.hidden === false,
+    null,
+    90000,
+  );
+  if (!card) {
+    await fetch(`${MOCK}?ride=on`);
+    return fail('Heizung: Karte „Hütte vorheizen“ fehlt');
+  }
+  // Ziel über die Raumtemperatur des Mocks (≈ 19–21 °C) heben, damit wirklich geheizt wird
+  for (let i = 0; i < 14; i++) await page.locator('[data-k="heat-plus"]').click();
+  await page.locator('[data-k="heat-start"]').click();
+  let on = false;
+  for (let i = 0; i < 20 && !on; i++) {
+    await sleep(500);
+    on = (await mockHeater()).on === true;
+  }
+  if (!on) return fail('Heizung: Steckdose nach „Jetzt vorheizen“ nicht an');
+  const heating = await until(page, () =>
+    /Heizt/.test(document.querySelector('.heat-card')?.textContent ?? ''),
+  );
+  if (!heating) fail('Heizung: Karte zeigt nicht „Heizt“');
+  await shot(page, 'heizung-karte');
+  // Losfahren: die Heizung steht als Zeile in der Kühlleiste und lässt sich dort beenden
+  await fetch(`${MOCK}?ride=on`);
+  const mini = await until(page, () => document.querySelector('.heat-mini')?.hidden === false, null, 20000);
+  if (!mini) fail('Heizung: Zeile in der Kühlleiste fehlt während der Fahrt');
+  else await shot(page, 'heizung-fahrt');
+  await page.locator('[data-k="heat-stop"]:visible').first().click();
+  let off = false;
+  for (let i = 0; i < 20 && !off; i++) {
+    await sleep(500);
+    off = (await mockHeater()).on === false;
+  }
+  if (!off) fail('Heizung: Steckdose nach „Beenden“ nicht aus');
+  const gone = await until(page, () => document.querySelector('.heat-mini')?.hidden === true);
+  if (!gone) fail('Heizung: Zeile bleibt nach „Beenden“ stehen');
+  const last = await page.evaluate(() =>
+    fetch('/api/heater')
+      .then(r => r.json())
+      .then(j => j.view?.last?.message ?? ''),
+  );
+  if (!/Vorheizen beendet/.test(last)) fail(`Heizung: Ergebnis „${last}“`);
+}
+
 /** @param {import('playwright').Page} page */
 async function checkKeys(page) {
   await page.goto(`${BASE}/#/`);
@@ -518,6 +601,7 @@ try {
       await checkKeys(page);
       await checkRecording(page);
       await checkFtpTest(page);
+      await checkHeater(page);
       await checkBle(page);
       await checkPerformance(page);
       await checkKickrOff(page);
@@ -580,5 +664,5 @@ if (problems.length) {
 }
 console.log(
   '✔ Browser-Smoke-Test: Handy, Tablet, Fernseher (Steuerkreuz), PC – Anmeldung, alle Ansichten, Aufzeichnung, ' +
-    'FTP-Test, Tastenkürzel, Geräteauswahl, Leistung, KICKR-Ausfall, andere Hardware – ohne Fehler',
+    'FTP-Test, Heizung, Tastenkürzel, Geräteauswahl, Leistung, KICKR-Ausfall, andere Hardware – ohne Fehler',
 );
