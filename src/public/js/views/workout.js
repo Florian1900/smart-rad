@@ -6,7 +6,16 @@
 // Gerechnet wird in ../history-model.js; hier wird nur gezeichnet und gesendet. Geladen wird einmal beim
 // Öffnen (AbortController), danach nur gezielt: Aktualisieren-Knopf, Ende der laufenden Einheit, nach dem Speichern.
 // Außerdem: Bausteine, die auch die Liste (views/history.js) nutzt (Abschnitt, Zonen- und Bestwert-Liste).
-import {bestEfforts, levelName, fanSegments, fanEvalView, stravaUploadView, stravaDefaults} from '../core.js';
+import {
+  bestEfforts,
+  levelName,
+  fanSegments,
+  fanEvalView,
+  stravaUploadView,
+  stravaDefaults,
+  stravaCardModel,
+} from '../core.js';
+import {stravaCardBlob, saveCard} from '../strava-card.js';
 import {segmented} from './settings/kit.js';
 import {ChartGroup, TimeChart, LaneChart, PowerCurve, tok, nearest} from '../charts.js';
 import {api, confirmDialog, feedback, icon} from '../ui.js';
@@ -1000,7 +1009,9 @@ export function mount(main, ctx, id, {onDeleted} = {}) {
               icon('exit'),
               h('span', null, 'Auf Strava ansehen'),
             ),
+            imageButton(() => defaults.name),
           ),
+          imageHint(),
         );
       if (v.mode === 'processing') {
         const check = /** @type {HTMLButtonElement} */ (
@@ -1031,6 +1042,43 @@ export function mount(main, ctx, id, {onDeleted} = {}) {
       if (v.mode === 'form') nodes.push(form());
       swap(sec.body, [...nodes, fb]);
     }
+
+    /**
+     * „Bild für Strava“: Werte und Leistungsverlauf als Bild – Strava nimmt Bilder nur in der App an.
+     * @param {() => string} title aktueller Name
+     */
+    function imageButton(title) {
+      const b = /** @type {HTMLButtonElement} */ (
+        h(
+          'button.btn',
+          {type: 'button', data: {k: 'strava-image'}},
+          icon('download'),
+          h('span', null, 'Bild für Strava'),
+        )
+      );
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          const m = stravaCardModel(w, points, stats, title());
+          const r = await saveCard(await stravaCardBlob(m), m.fileName, m.title);
+          if (disposed) return;
+          if (r === 'saved')
+            feedback(fb, 'Bild gespeichert – in der Strava-App bei der Aktivität „Foto hinzufügen“.', 'ok');
+          else if (r === 'shared') feedback(fb, 'Bild geteilt.', 'ok');
+        } catch (e) {
+          if (!disposed) feedback(fb, /** @type {Error} */ (e).message, 'crit');
+        } finally {
+          b.disabled = false;
+        }
+      });
+      return b;
+    }
+    const imageHint = () =>
+      h(
+        'p.small.faint',
+        null,
+        'Ein Bild kann nur die Strava-App anhängen: speichern, dann bei der Aktivität „Foto hinzufügen“.',
+      );
 
     /** Stand neu vom Server holen und zeichnen. */
     async function reload() {
@@ -1163,7 +1211,12 @@ export function mount(main, ctx, id, {onDeleted} = {}) {
           null,
           'Wer die Fahrt sieht, bestimmen deine Einstellungen bei Strava. Spätere Änderungen hier gehen nicht mit.',
         ),
-        h('div.btn-row', null, up),
+        h(
+          'div.btn-row',
+          null,
+          up,
+          imageButton(() => nameIn.value.trim() || defaults.name),
+        ),
       );
     }
 

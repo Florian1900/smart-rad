@@ -223,6 +223,8 @@ Smart Auto ist die adaptive Lüfterregel für „Aus + drei Stufen“. „Klassi
 - **Hochladen:** _Verlauf → Fahrt → Strava_ – Name, Beschreibung, Art prüfen, „Zu Strava hochladen“. Danach steht
   der Link zur Aktivität an der Fahrt. Titel- oder Notizänderungen danach gehen nicht mit. Aktivität auf Strava
   gelöscht oder „verarbeitet noch“ hängt: „Verknüpfung lösen“ bzw. „Zurücksetzen“, dann neu hochladen.
+- **Bild:** „Bild für Strava“ speichert (bzw. teilt auf dem Handy über HTTPS) ein Bild mit Leistungsverlauf und
+  Werten. In der Strava-App bei der Aktivität „Foto hinzufügen“ – per API geht das nicht.
 - **Trennen:** widerruft den Zugang bei Strava; klappt das nicht (offline), unter strava.com/settings/apps
   entfernen. Andere Client-ID: erst trennen. Secret und Tokens stehen nur in `data/` (Trainingsdatenbank) – also
   auch in den Sicherungen unter `data/backups/`; die nur an sichere Orte kopieren. Nie im Einstellungs-Export.

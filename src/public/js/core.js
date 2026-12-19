@@ -1088,13 +1088,12 @@ const DEFAULT_RIDE_TITLES = new Set(['', 'indoor cycling']);
 /**
  * Vorschlag für Name und Beschreibung beim Hochladen – kurz und mit dem, was Strava selbst nicht zeigt.
  * Name: eigener Titel bleibt; sonst Tageszeit und Intensität („🔥 Abendrunde · Sweet Spot“), beim FTP-Test das Ergebnis.
- * Beschreibung: Notizen, dann höchstens drei Zeilen (Leistung NP/IF/TSS, Raumklima, Signatur).
+ * Beschreibung: Notizen, dann ein kurzer Block mit normalen Werten (Zeit, Leistung, Puls, Trittfrequenz, kcal, Raum).
  * @param {any} w Fahrt (title, notes, started_at, ftp_test)
  * @param {any[]} points Messpunkte (temperature, humidity)
  * @param {any} [stats] Auswertung (normalizedPower, intensityFactor, tss, normalizedPowerReliable, avgPower)
  */
 export function stravaDefaults(w, points, stats = null) {
-  const de = (/** @type {number} */ v, /** @type {number} */ d) => v.toFixed(d).replace('.', ',');
   const num = (/** @type {unknown} */ v) => typeof v === 'number' && Number.isFinite(v);
   const reliable =
     stats?.normalizedPowerReliable === true && num(stats?.intensityFactor) && stats.intensityFactor > 0;
@@ -1121,26 +1120,128 @@ export function stravaDefaults(w, points, stats = null) {
     const level = reliable ? STRAVA_INTENSITY.find(([max]) => stats.intensityFactor < max) : null;
     name = level ? `${level[2]} ${daytime} · ${level[1]}` : `🚴 ${daytime} auf der Rolle`;
   }
-  // Beschreibung
-  const mean = (/** @type {number[]} */ v) => v.reduce((s, x) => s + x, 0) / v.length;
-  const list = Array.isArray(points) ? points : [];
-  const temps = list.map(p => p?.temperature).filter(num);
-  const hums = list.map(p => p?.humidity).filter(num);
+  // Beschreibung: normale Werte, je drei in einer Zeile
+  const facts = rideFacts(points, stats);
+  const items = facts.map(f => `${f.emoji} ${f.prefix}${f.value} ${f.unit}`);
   /** @type {string[]} */
   const lines = [];
-  if (test) lines.push(`🏁 20 min mit ${test} W → FTP ${Math.round(test * 0.95)} W`);
-  if (reliable && num(stats.normalizedPower) && num(stats.tss))
-    lines.push(
-      `⚡ NP ${Math.round(stats.normalizedPower)} W · IF ${de(stats.intensityFactor, 2)} · TSS ${Math.round(stats.tss)}`,
-    );
-  else if (num(stats?.avgPower) && stats.avgPower > 0) lines.push(`⚡ Ø ${Math.round(stats.avgPower)} W`);
-  const climate = [
-    temps.length ? `🌡️ ${de(mean(temps), 1)} °C` : null,
-    hums.length ? `💧 ${Math.round(mean(hums))} %` : null,
-  ].filter(Boolean);
-  if (climate.length) lines.push(climate.join(' · '));
-  if (lines.length) lines.push('Gefahren mit SMART RAD');
+  if (test) lines.push(`🏁 FTP-Test: 20 min mit ${test} W → FTP ${Math.round(test * 0.95)} W`);
+  for (let i = 0; i < items.length; i += 3) lines.push(items.slice(i, i + 3).join(' · '));
+  if (lines.length) lines.push('Gefahren mit SMART RAD 🚴');
   const notes = typeof w?.notes === 'string' ? w.notes.trim() : '';
   const description = [notes, lines.join('\n')].filter(Boolean).join('\n\n').slice(0, 1000);
   return {name: name.slice(0, 120), description};
+}
+
+/**
+ * Normale Kennzahlen einer Fahrt für Strava-Text und -Bild (nur, was bekannt ist; Reihenfolge fest).
+ * kcal ≈ geleistete Arbeit in kJ (übliche Faustregel, Wirkungsgrad ≈ 24 %).
+ * @param {any[]} points Messpunkte (temperature)
+ * @param {any} stats Auswertung (elapsedSeconds, avgPower, avgHeartRate, avgCadence, workKj)
+ * @returns {{key: string, emoji: string, label: string, prefix: string, value: string, unit: string}[]}
+ */
+export function rideFacts(points, stats) {
+  const num = (/** @type {unknown} */ v) => typeof v === 'number' && Number.isFinite(v) && v > 0;
+  /** @type {{key: string, emoji: string, label: string, prefix: string, value: string, unit: string}[]} */
+  const out = [];
+  const secs = stats?.elapsedSeconds;
+  if (num(secs)) {
+    const min = Math.round(secs / 60);
+    out.push(
+      min >= 60
+        ? {
+            key: 'time',
+            emoji: '⏱️',
+            label: 'Zeit',
+            prefix: '',
+            value: `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`,
+            unit: 'h',
+          }
+        : {key: 'time', emoji: '⏱️', label: 'Zeit', prefix: '', value: String(Math.max(1, min)), unit: 'min'},
+    );
+  }
+  if (num(stats?.avgPower))
+    out.push({
+      key: 'power',
+      emoji: '⚡',
+      label: 'Ø Leistung',
+      prefix: 'Ø ',
+      value: String(Math.round(stats.avgPower)),
+      unit: 'W',
+    });
+  if (num(stats?.avgHeartRate))
+    out.push({
+      key: 'hr',
+      emoji: '❤️',
+      label: 'Ø Puls',
+      prefix: 'Ø ',
+      value: String(Math.round(stats.avgHeartRate)),
+      unit: 'bpm',
+    });
+  if (num(stats?.avgCadence))
+    out.push({
+      key: 'cadence',
+      emoji: '🔄',
+      label: 'Ø Trittfrequenz',
+      prefix: 'Ø ',
+      value: String(Math.round(stats.avgCadence)),
+      unit: 'rpm',
+    });
+  if (num(stats?.workKj))
+    out.push({
+      key: 'kcal',
+      emoji: '🔥',
+      label: 'Kalorien',
+      prefix: '',
+      value: String(Math.round(stats.workKj)),
+      unit: 'kcal',
+    });
+  const temps = (Array.isArray(points) ? points : [])
+    .map(p => p?.temperature)
+    .filter(v => typeof v === 'number' && Number.isFinite(v));
+  if (temps.length) {
+    const t = temps.reduce((s, x) => s + x, 0) / temps.length;
+    out.push({
+      key: 'temp',
+      emoji: '🌡️',
+      label: 'Raum',
+      prefix: '',
+      value: t.toFixed(1).replace('.', ','),
+      unit: '°C',
+    });
+  }
+  return out;
+}
+
+/**
+ * Bild zur Fahrt (für Strava zum Hinzufügen in der App): Titel, Datum, Leistungsverlauf, bis zu sechs Werte.
+ * @param {any} w Fahrt (started_at)
+ * @param {any[]} points Messpunkte (power)
+ * @param {any} stats Auswertung
+ * @param {string} title Name der Fahrt
+ */
+export function stravaCardModel(w, points, stats, title) {
+  const at = typeof w?.started_at === 'number' ? new Date(w.started_at) : null;
+  const date = at
+    ? `${at.toLocaleDateString('de-DE', {weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric'})} · ${at.toLocaleTimeString('de-DE', {hour: '2-digit', minute: '2-digit'})}`
+    : '';
+  const list = Array.isArray(points) ? points : [];
+  // Leistung in höchstens 120 Abschnitte gemittelt (Lücken = null)
+  const n = Math.min(120, list.length);
+  /** @type {(number | null)[]} */
+  const series = [];
+  for (let i = 0; i < n; i++) {
+    const part = list.slice(Math.floor((i * list.length) / n), Math.floor(((i + 1) * list.length) / n));
+    const v = part.map(p => p?.power).filter(x => typeof x === 'number' && Number.isFinite(x) && x >= 0);
+    series.push(v.length ? v.reduce((s, x) => s + x, 0) / v.length : null);
+  }
+  const known = /** @type {number[]} */ (series.filter(v => v !== null));
+  return {
+    title: String(title ?? '').trim() || 'Indoor-Fahrt',
+    date,
+    tiles: rideFacts(points, stats).slice(0, 6),
+    series: known.length >= 2 ? series : [],
+    max: known.reduce((a, v) => (v > a ? v : a), 0),
+    fileName: `smart-rad-${at ? `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}` : 'fahrt'}.png`,
+  };
 }

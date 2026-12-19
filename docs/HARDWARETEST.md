@@ -77,6 +77,7 @@ Nur an der **neuen** Heizungs-Steckdose; andere Shellys nie schalten.
 - [ ] Eine beendete Fahrt hochladen → Link „Auf Strava ansehen“ öffnet die Aktivität mit Leistung, Puls und
       Trittfrequenz; Art und Name stimmen.
 - [ ] Dieselbe Fahrt nochmal → kein zweites Mal auf Strava (Duplikat erkannt, Link bleibt).
+- [ ] „Bild für Strava“ am Handy → Bild in der Strava-App bei der Aktivität hinzufügen, sieht gut aus.
 
 ## Während der Fahrt
 

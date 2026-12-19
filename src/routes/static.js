@@ -34,6 +34,7 @@ export const MODULES = [
   'views/heater',
   'views/settings/heater',
   'views/settings/connections',
+  'strava-card',
   'history-model',
   'views/settings',
   'settings-model',

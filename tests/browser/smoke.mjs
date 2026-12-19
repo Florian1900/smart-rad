@@ -524,6 +524,14 @@ async function checkStrava(page) {
   if (!link) return fail('Strava: nach dem Hochladen kein Link „Auf Strava ansehen“');
   if (!(await page.locator('[data-k="strava-unlink"]').isVisible()))
     fail('Strava: „Verknüpfung lösen“ fehlt');
+  // Bild für Strava: PNG wird erzeugt und heruntergeladen (ohne HTTPS kein Teilen-Menü)
+  const [dl] = await Promise.all([
+    page.waitForEvent('download', {timeout: 15000}).catch(() => null),
+    page.locator('[data-k="strava-image"]').click(),
+  ]);
+  if (!dl || !/^smart-rad-\d{4}-\d{2}-\d{2}\.png$/.test(dl.suggestedFilename()))
+    fail('Strava: „Bild für Strava“ lädt kein PNG');
+  else await dl.saveAs(join(shots, `${page.viewportSize()?.width ?? 0}-strava-bild.png`));
   await page.locator('.wo-strava').scrollIntoViewIfNeeded();
   await shot(page, 'strava-hochgeladen');
 }

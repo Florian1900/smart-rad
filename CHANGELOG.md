@@ -2,6 +2,16 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [4.4.1] – 2026-12-19
+
+### Strava
+
+- **Beschreibung mit normalen Werten** statt NP/IF/TSS, z. B. „⏱️ 1:02 h · ⚡ Ø 212 W · ❤️ Ø 148 bpm“,
+  „🔄 Ø 88 rpm · 🔥 760 kcal · 🌡️ 16,3 °C“ und „Gefahren mit SMART RAD 🚴“ (kcal ≈ geleistete Arbeit in kJ).
+- **Bild für Strava:** ein Bild (1080 × 1080) mit Name, Datum, Leistungsverlauf und bis zu sechs Werten. Auf dem
+  Handy über HTTPS öffnet sich das Teilen-Menü, sonst wird es heruntergeladen. Anhängen geht nur in der Strava-App
+  („Foto hinzufügen“), die Strava-API nimmt keine Bilder an.
+
 ## [4.4.0] – 2026-12-19
 
 Fahrten per Knopf zu Strava hochladen – mit deiner eigenen Strava-API-App, ohne fremden Dienst dazwischen.

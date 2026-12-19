@@ -416,16 +416,17 @@ test('4.4: Anzeige – Einrichtung, Abschnitt an der Fahrt, Vorschlag für Name 
     avgPower: 212,
   };
   const at = (/** @type {number} */ hour) => new Date(2026, 11, 18, hour, 5).getTime();
-  // Eigener Titel bleibt; Beschreibung: Notizen, Leistung, Raumklima, Signatur
+  const full = {...stats, elapsedSeconds: 3725, avgHeartRate: 147.6, avgCadence: 88.2, workKj: 760.4};
+  // Eigener Titel bleibt; Beschreibung: Notizen, dann normale Werte zu je drei, Signatur
   const d = stravaDefaults(
     {title: ' Sweet Spot 3×10 ', notes: 'Beine gut', started_at: at(19)},
     climate,
-    stats,
+    full,
   );
   assert.equal(d.name, 'Sweet Spot 3×10');
   assert.equal(
     d.description,
-    'Beine gut\n\n⚡ NP 238 W · IF 0,86 · TSS 74\n🌡️ 16,3 °C · 💧 46 %\nGefahren mit SMART RAD',
+    'Beine gut\n\n⏱️ 1:02 h · ⚡ Ø 212 W · ❤️ Ø 148 bpm\n🔄 Ø 88 rpm · 🔥 760 kcal · 🌡️ 16,3 °C\nGefahren mit SMART RAD 🚴',
   );
   // Standardtitel: Tageszeit und Intensität
   assert.equal(
@@ -446,11 +447,43 @@ test('4.4: Anzeige – Einrichtung, Abschnitt an der Fahrt, Vorschlag für Name 
     normalizedPowerReliable: false,
   });
   assert.equal(short.name, '🚴 Nachmittagsrunde auf der Rolle');
-  assert.equal(short.description, '⚡ Ø 212 W\nGefahren mit SMART RAD');
+  assert.equal(short.description, '⚡ Ø 212 W\nGefahren mit SMART RAD 🚴');
+  assert.equal(
+    stravaDefaults({}, [], {elapsedSeconds: 1500}).description,
+    '⏱️ 25 min\nGefahren mit SMART RAD 🚴',
+  );
   // FTP-Test: Ergebnis im Namen und in der Beschreibung
   const ftp = stravaDefaults({title: 'Indoor Cycling', started_at: at(18), ftp_test: 263.4}, [], stats);
   assert.equal(ftp.name, '🏁 FTP-Test · 250 W FTP');
-  assert.match(ftp.description, /^🏁 20 min mit 263 W → FTP 250 W\n⚡ NP 238 W/);
+  assert.match(ftp.description, /^🏁 FTP-Test: 20 min mit 263 W → FTP 250 W\n⚡ Ø 212 W\nGefahren/);
+  // Bild: Titel, Datum, Werte (höchstens sechs), Leistungsverlauf gemittelt, Lücken bleiben Lücken
+  const {stravaCardModel} = await import('../src/public/js/core.js');
+  const pts = Array.from({length: 600}, (_, i) => ({
+    power: i >= 200 && i < 300 ? null : 100 + (i % 2) * 100,
+    temperature: 16,
+  }));
+  const card = stravaCardModel({started_at: at(19)}, pts, full, '🔥 Abendrunde · Sweet Spot');
+  assert.equal(card.title, '🔥 Abendrunde · Sweet Spot');
+  assert.match(card.date, /18\.12\.2026 · 19:05$/);
+  assert.equal(card.fileName, 'smart-rad-2026-12-18.png');
+  assert.deepEqual(
+    card.tiles.map(t => t.key),
+    ['time', 'power', 'hr', 'cadence', 'kcal', 'temp'],
+  );
+  assert.deepEqual(card.tiles[0], {
+    key: 'time',
+    emoji: '⏱️',
+    label: 'Zeit',
+    prefix: '',
+    value: '1:02',
+    unit: 'h',
+  });
+  assert.equal(card.series.length, 120);
+  assert.deepEqual(card.series.slice(0, 2), [140, 160], 'je 5 Punkte gemittelt');
+  assert.equal(card.series[45], null, 'Lücke ohne Leistung');
+  assert.equal(card.max, 160);
+  assert.deepEqual(stravaCardModel({}, [], null, '').series, []);
+  assert.equal(stravaCardModel({}, [], null, '').title, 'Indoor-Fahrt');
   // Nichts bekannt: schlichter Name, leere Beschreibung; Grenzen
   assert.deepEqual(stravaDefaults({title: ''}, []), {name: '🚴 Indoor-Fahrt auf der Rolle', description: ''});
   assert.equal(stravaDefaults({title: 'x', notes: 'n'.repeat(2000)}, []).description.length, 1000);
