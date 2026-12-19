@@ -25,6 +25,9 @@ Rechne für den ersten Aufbau mit einem Nachmittag, fürs Gehäuse kommen rund 1
 | Standventilator mit 433-MHz-Funkfernbedienung                                 | Kühlung                                      | –                                                   | –           |
 | Server: Raspberry Pi 4/5, Mini-PC oder NAS mit Docker                         | SMART RAD                                    | –                                                   | –           |
 
+**ESP32-S3 statt ESP32?** Sollte gehen und hätte mehr Reserven, ist aber nicht getestet. In `esphome/*.yaml` dann
+Board und Pins anpassen (GPIO22 gibt es beim S3 z. B. nicht).
+
 **Ohne Lüfter, Pulsgurt oder Temperatursensor?** Geht auch: das Teil in `data/config.json` unter `devices`
 abschalten (`"enabled": false`). Die Oberfläche blendet es dann aus.
 

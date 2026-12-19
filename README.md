@@ -10,6 +10,9 @@ macht das jetzt auch der ESP über 433 MHz, je nach Watt, Puls und Temperatur.
 
 Läuft komplett lokal in Docker. Kein Home Assistant, keine Cloud, kein Abo.
 
+> 🇬🇧 German hobby project: a self-hosted indoor cycling cockpit (smart trainer, heart rate strap and room climate via
+> two ESP32), automatic 433 MHz fan control, Strava upload and Shelly pre-heating. Docker, Node.js, no cloud.
+
 ![Fahren mit laufender Aufzeichnung](docs/bilder/fahren.png)
 
 <!-- Fotos vom echten Aufbau kommen hier noch rein -->
@@ -63,6 +66,13 @@ Dazu gebaut, zusammen so um die 30 €:
 
 Andere FTMS-Trainer und normale Bluetooth-Pulsgurte sollten auch gehen, hab ich aber nicht alle getestet. Lüfter,
 Gurt, Temperatursensor und Heizung sind optional. Schritt für Schritt: [docs/NACHBAU.md](docs/NACHBAU.md)
+
+**Ehrlich gesagt:** Das ist ein Bastelprojekt, das über Wochen gewachsen ist, und nicht alles daran ist optimal
+gebaut. Zwei klassische ESP32 hab ich genommen, weil sie da waren. Die Sensorstation macht WLAN, Webserver und zwei
+Bluetooth-Verbindungen gleichzeitig, da hat so ein alter ESP32 gut zu tun. Mit einem **ESP32-S3** (mehr Speicher,
+Bluetooth 5) läuft das wahrscheinlich runder, vielleicht reicht dann sogar einer für alles. Getestet hab ich das
+nicht: Die Firmware ist für `esp32dev` geschrieben, für einen S3 müssen Board und Pins angepasst werden (GPIO22 gibt
+es dort z. B. nicht), und im Gehäuse braucht's dann einen USB-C-Verteiler. Wer's ausprobiert, gern Bescheid geben.
 
 ```mermaid
 flowchart LR
