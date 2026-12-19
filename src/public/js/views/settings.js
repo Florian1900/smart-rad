@@ -14,6 +14,7 @@ import * as devices from './settings/devices.js';
 import * as problems from './settings/problems.js';
 import * as athlete from './settings/athlete.js';
 import * as heater from './settings/heater.js';
+import * as connections from './settings/connections.js';
 import * as display from './settings/display.js';
 import * as backup from './settings/backup.js';
 import * as log from './settings/log.js';
@@ -122,6 +123,13 @@ export const GROUPS = [
             .filter(Boolean)
             .join(' · ');
         },
+      },
+      {
+        id: 'connections',
+        title: 'Strava',
+        icon: 'upload',
+        mod: connections,
+        summary: () => 'Fahrten per Knopf zu Strava hochladen',
       },
     ],
   },

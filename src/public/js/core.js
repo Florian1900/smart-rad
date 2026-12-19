@@ -990,3 +990,157 @@ export function nextClockTime(hhmm, now = Date.now()) {
   if (d.getTime() <= now) d.setDate(d.getDate() + 1);
   return d.getTime();
 }
+
+// ---------- 4.4: Strava ----------
+/** Nur Links zu einer Strava-Aktivität (die Seite öffnet nichts anderes in einem neuen Fenster). */
+const STRAVA_ACTIVITY = /^https:\/\/www\.strava\.com\/activities\/\d{1,20}$/;
+
+/**
+ * Einstellungsseite: eingerichtet, verbunden, Kopfzeile und Fakten. Das Secret sieht die Seite nie.
+ * @param {any} info Antwort von GET /api/strava
+ * @param {string} domain Callback-Domain (Host, mit dem die Seite geöffnet ist)
+ * @returns {{configured: boolean, connected: boolean, canUpload: boolean, meta: string, facts: [string, string][]}}
+ */
+export function stravaSetupView(info, domain) {
+  const configured = info?.configured === true;
+  const connected = configured && info?.connected === true;
+  const canUpload = connected && info?.canUpload !== false;
+  /** @type {[string, string][]} */
+  const facts = configured
+    ? [
+        ['Client-ID', String(info.clientId ?? '—')],
+        ['Callback-Domain', domain],
+        [
+          'Konto',
+          connected
+            ? typeof info.athlete === 'string' && info.athlete
+              ? info.athlete
+              : 'verbunden'
+            : 'nicht verbunden',
+        ],
+      ]
+    : [];
+  if (connected && !canUpload) facts.push(['Berechtigung', 'Hochladen fehlt – neu verbinden']);
+  return {
+    configured,
+    connected,
+    canUpload,
+    meta: connected ? 'verbunden' : configured ? 'nicht verbunden' : 'nicht eingerichtet',
+    facts,
+  };
+}
+
+/**
+ * Abschnitt „Strava“ einer Fahrt: was zu tun ist und was angezeigt wird.
+ * `stale`: „verarbeitet noch“ seit über 10 min – Zurücksetzen anbieten.
+ * @param {{info: any, upload: any, running: boolean, now?: number}} s
+ * @returns {{mode: 'running' | 'setup' | 'form' | 'processing' | 'done', text: string, tone: '' | 'info' | 'ok' | 'warn', url: string | null, stale?: boolean}}
+ */
+export function stravaUploadView({info, upload, running, now = Date.now()}) {
+  if (running)
+    return {mode: 'running', text: 'Hochladen geht nach dem Beenden der Fahrt.', tone: 'info', url: null};
+  const st = upload?.status;
+  const url = typeof upload?.url === 'string' && STRAVA_ACTIVITY.test(upload.url) ? upload.url : null;
+  if (st === 'done') return {mode: 'done', text: 'Auf Strava hochgeladen.', tone: 'ok', url};
+  if (info?.configured !== true || info?.connected !== true)
+    return {mode: 'setup', text: 'Noch nicht mit Strava verbunden.', tone: '', url: null};
+  if (info.canUpload === false)
+    return {
+      mode: 'setup',
+      text: 'Strava erlaubt das Hochladen nicht – in den Einstellungen neu verbinden.',
+      tone: 'warn',
+      url: null,
+    };
+  if (st === 'processing') {
+    const stale = typeof upload.at === 'number' && now - upload.at > 10 * 60_000;
+    return {
+      mode: 'processing',
+      text: stale
+        ? 'Strava meldet sich nicht – „Status prüfen“ oder zurücksetzen und neu hochladen.'
+        : 'Strava verarbeitet die Fahrt noch …',
+      tone: stale ? 'warn' : 'info',
+      url: null,
+      stale,
+    };
+  }
+  if (st === 'failed')
+    return {
+      mode: 'form',
+      text: `Letzter Versuch: ${typeof upload.error === 'string' && upload.error ? upload.error : 'fehlgeschlagen'}`,
+      tone: 'warn',
+      url: null,
+    };
+  return {mode: 'form', text: '', tone: '', url: null};
+}
+
+/** Intensität einer Fahrt aus dem IF (NP/FTP): Wort und Symbol für den Strava-Namen. */
+const STRAVA_INTENSITY = /** @type {const} */ ([
+  [0.6, 'Locker', '🌿'],
+  [0.75, 'Grundlage', '🚴'],
+  [0.85, 'Tempo', '⚡'],
+  [0.95, 'Sweet Spot', '🔥'],
+  [1.05, 'Schwelle', '🔥'],
+  [Infinity, 'Vollgas', '💥'],
+]);
+/** Standardtitel einer Fahrt (WorkoutStore.start): dann schlägt SMART RAD einen eigenen Namen vor. */
+const DEFAULT_RIDE_TITLES = new Set(['', 'indoor cycling']);
+
+/**
+ * Vorschlag für Name und Beschreibung beim Hochladen – kurz und mit dem, was Strava selbst nicht zeigt.
+ * Name: eigener Titel bleibt; sonst Tageszeit und Intensität („🔥 Abendrunde · Sweet Spot“), beim FTP-Test das Ergebnis.
+ * Beschreibung: Notizen, dann höchstens drei Zeilen (Leistung NP/IF/TSS, Raumklima, Signatur).
+ * @param {any} w Fahrt (title, notes, started_at, ftp_test)
+ * @param {any[]} points Messpunkte (temperature, humidity)
+ * @param {any} [stats] Auswertung (normalizedPower, intensityFactor, tss, normalizedPowerReliable, avgPower)
+ */
+export function stravaDefaults(w, points, stats = null) {
+  const de = (/** @type {number} */ v, /** @type {number} */ d) => v.toFixed(d).replace('.', ',');
+  const num = (/** @type {unknown} */ v) => typeof v === 'number' && Number.isFinite(v);
+  const reliable =
+    stats?.normalizedPowerReliable === true && num(stats?.intensityFactor) && stats.intensityFactor > 0;
+  const test = num(w?.ftp_test) && w.ftp_test > 0 ? Math.round(w.ftp_test) : null;
+  // Name
+  const own = typeof w?.title === 'string' ? w.title.trim() : '';
+  let name;
+  if (!DEFAULT_RIDE_TITLES.has(own.toLowerCase())) name = own;
+  else if (test) name = `🏁 FTP-Test · ${Math.round(test * 0.95)} W FTP`;
+  else {
+    const hour = num(w?.started_at) ? new Date(w.started_at).getHours() : null;
+    const daytime =
+      hour === null
+        ? 'Indoor-Fahrt'
+        : hour >= 5 && hour < 11
+          ? 'Morgenrunde'
+          : hour >= 11 && hour < 14
+            ? 'Mittagsrunde'
+            : hour >= 14 && hour < 18
+              ? 'Nachmittagsrunde'
+              : hour >= 18 && hour < 23
+                ? 'Abendrunde'
+                : 'Nachtrunde';
+    const level = reliable ? STRAVA_INTENSITY.find(([max]) => stats.intensityFactor < max) : null;
+    name = level ? `${level[2]} ${daytime} · ${level[1]}` : `🚴 ${daytime} auf der Rolle`;
+  }
+  // Beschreibung
+  const mean = (/** @type {number[]} */ v) => v.reduce((s, x) => s + x, 0) / v.length;
+  const list = Array.isArray(points) ? points : [];
+  const temps = list.map(p => p?.temperature).filter(num);
+  const hums = list.map(p => p?.humidity).filter(num);
+  /** @type {string[]} */
+  const lines = [];
+  if (test) lines.push(`🏁 20 min mit ${test} W → FTP ${Math.round(test * 0.95)} W`);
+  if (reliable && num(stats.normalizedPower) && num(stats.tss))
+    lines.push(
+      `⚡ NP ${Math.round(stats.normalizedPower)} W · IF ${de(stats.intensityFactor, 2)} · TSS ${Math.round(stats.tss)}`,
+    );
+  else if (num(stats?.avgPower) && stats.avgPower > 0) lines.push(`⚡ Ø ${Math.round(stats.avgPower)} W`);
+  const climate = [
+    temps.length ? `🌡️ ${de(mean(temps), 1)} °C` : null,
+    hums.length ? `💧 ${Math.round(mean(hums))} %` : null,
+  ].filter(Boolean);
+  if (climate.length) lines.push(climate.join(' · '));
+  if (lines.length) lines.push('Gefahren mit SMART RAD');
+  const notes = typeof w?.notes === 'string' ? w.notes.trim() : '';
+  const description = [notes, lines.join('\n')].filter(Boolean).join('\n\n').slice(0, 1000);
+  return {name: name.slice(0, 120), description};
+}

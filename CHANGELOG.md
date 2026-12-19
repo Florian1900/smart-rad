@@ -2,6 +2,39 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [4.4.0] – 2026-12-19
+
+Fahrten per Knopf zu Strava hochladen – mit deiner eigenen Strava-API-App, ohne fremden Dienst dazwischen.
+
+### Strava
+
+- **Einrichten:** _Einstellungen → Strava_: Client-ID und Client-Secret der eigenen App von strava.com/settings/api
+  eintragen (die Seite zeigt die passende „Authorization Callback Domain“), dann „Mit Strava verbinden“. Das
+  Secret ist nur schreibbar; Secret und Tokens stehen nur in der Trainingsdatenbank (und damit in ihren
+  Sicherungen), nie in einer Antwort, im Log oder im Einstellungs-Export. Der Rücksprung von Strava ist an einen
+  einmaligen, 10 min gültigen `state` gebunden. Ausweichweg, falls der Rücksprung nicht klappt: Strava erlaubt
+  `localhost` immer – nach dem Autorisieren die Adresse aus der Leiste einfügen. „Trennen“ widerruft den Zugang bei
+  Strava, auch wenn gerade ein Zugang erneuert wird; eine andere Client-ID geht erst nach dem Trennen.
+- **Hochladen:** an jeder beendeten Fahrt der Abschnitt _Strava_ mit Vorschlag zum Anpassen:
+  - Name: der eigene Titel, sonst Tageszeit und Intensität aus dem IF (z. B. „🔥 Abendrunde · Sweet Spot“), beim
+    FTP-Test das Ergebnis.
+  - Beschreibung: Notizen und ein kurzer Block, z. B. „⚡ NP 238 W · IF 0,86 · TSS 74“, „🌡️ 16,3 °C · 💧 46 %“,
+    „Gefahren mit SMART RAD“.
+  - Art: „Radfahren drinnen“ (Trainer) oder „Virtuelle Fahrt“.
+
+  Hochgeladen wird die TCX-Datei (Leistung, Puls, Trittfrequenz; gzip), danach steht der Link „Auf Strava ansehen“
+  an der Fahrt. Ein Duplikat gilt als erledigt (mit Link), ein zweiter Klick lädt nicht doppelt; Fehler und
+  Strava-Limit stehen im Klartext. „Verknüpfung lösen“ vergisst den Strava-Stand einer Fahrt (z. B. Aktivität auf
+  Strava gelöscht), danach geht ein neuer Upload; hängt „verarbeitet noch“ über 10 min, lässt es sich zurücksetzen.
+  Hochgeladen wird nur per Knopf, nie automatisch. Wer die Fahrt sieht, bestimmen die Strava-Einstellungen. Ein Bild
+  lässt sich über die Strava-API nicht anhängen.
+
+### API
+
+- `GET /api/strava`, `POST /api/strava/app|connect|code|disconnect`, `DELETE /api/strava`,
+  `GET /api/strava/callback` (Rücksprung, ohne Anmeldung, nur mit gültigem `state`),
+  `GET|POST|DELETE /api/workouts/:id/strava`, `POST /api/workouts/:id/strava/check`.
+
 ## [4.3.0] – 2026-12-18
 
 Die Hütte heizt vor: SMART RAD schaltet eine Shelly-Steckdose mit der Heizung – jetzt oder „warm um 18:00“.

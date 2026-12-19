@@ -6,6 +6,7 @@ import {RecentHistory} from './history.js';
 import {TrainingInsights} from './insights.js';
 import {FtpTest} from './ftp-test.js';
 import {Heater} from './heater.js';
+import {Strava} from './strava.js';
 import {findRoute} from './http/router.js';
 import {log as rootLog} from './log.js';
 import {
@@ -26,6 +27,7 @@ import * as exportRoutes from './routes/export.js';
 import * as trainingRoutes from './routes/training.js';
 import * as ftpRoutes from './routes/ftp.js';
 import * as heaterRoutes from './routes/heater.js';
+import * as stravaRoutes from './routes/strava.js';
 import * as deviceRoutes from './routes/devices.js';
 import * as climateRoutes from './routes/climate.js';
 import * as replayRoutes from './routes/replay.js';
@@ -35,14 +37,20 @@ import * as appRoutes from './routes/app.js';
 
 export {MODULES, SHARED} from './routes/static.js';
 
-/** Ohne Anmeldung erreichbar: Gesundheitsprüfung und Anmeldeseite. */
-const PUBLIC = [...telemetryRoutes.publicRoutes, ...staticRoutes.publicRoutes, ...authRoutes.publicRoutes];
+/** Ohne Anmeldung erreichbar: Gesundheitsprüfung, Anmeldeseite und der Rücksprung von Strava (an state gebunden). */
+const PUBLIC = [
+  ...telemetryRoutes.publicRoutes,
+  ...staticRoutes.publicRoutes,
+  ...authRoutes.publicRoutes,
+  ...stravaRoutes.publicRoutes,
+];
 /** Nur mit gültiger Sitzung. API zuerst, statische Dateien zuletzt. */
 const PROTECTED = [
   ...authRoutes.routes,
   ...appRoutes.routes,
   ...telemetryRoutes.routes,
   ...controlRoutes.routes,
+  ...stravaRoutes.routes,
   ...workoutRoutes.routes,
   ...exportRoutes.routes,
   ...trainingRoutes.routes,
@@ -93,6 +101,8 @@ export const SERVER_LIMITS = Object.freeze({
  * @property {import('./http/router.js').SensorWriter | null} [sensor] Sensorstation (Geräteauswahl, Kalibrierung)
  * @property {import('./calibration.js').Calibration | null} [calibration]
  * @property {import('./heater.js').Heater | null} [heater] Heizung (4.3); ohne Angabe aus der Datenbank
+ * @property {import('./strava.js').Strava | null} [strava] Strava (4.4); ohne Angabe aus der Datenbank
+ * @property {string | null} [stravaBase] andere Strava-Adresse (nur der Mock)
  */
 /**
  * @param {import('./store.js').TelemetryStore} store
@@ -114,6 +124,8 @@ export function createAppServer(
     sensor = null,
     calibration = null,
     heater = undefined,
+    strava = undefined,
+    stravaBase = null,
   } = /** @type {any} */ ({}),
 ) {
   if (!auth || typeof auth.check !== 'function' || typeof auth.login !== 'function')
@@ -148,6 +160,13 @@ export function createAppServer(
               rideId: () => workouts.activeId,
               event: (kind, detail) => workouts.event(kind, detail),
             })
+          : null,
+    // 4.4: Strava – Upload per Knopf (nur mit eigener API-App und Verbindung).
+    strava:
+      strava !== undefined
+        ? strava
+        : workouts
+          ? new Strava({db: workouts.db, workouts, ...(stravaBase ? {base: stravaBase} : {})})
           : null,
   };
   if (ctx.ftpTest || ctx.heater) {

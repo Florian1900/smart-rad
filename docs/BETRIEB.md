@@ -209,6 +209,25 @@ Smart Auto ist die adaptive Lüfterregel für „Aus + drei Stufen“. „Klassi
 - **Im Mock:** `./dev.sh mock` startet eine simulierte Steckdose auf Port 3102 (Adresse `127.0.0.1:3102`);
   Szenarien `/mock?heater=on|off|nodraw|down`.
 
+## Strava (4.4)
+
+- **Einmal einrichten (ca. 5 min):** Auf strava.com/settings/api eine App anlegen (Name z. B. „SMART RAD“,
+  Kategorie „Training“, Website beliebig). Als **Authorization Callback Domain** den Host eintragen, mit dem
+  SMART RAD beim Verbinden geöffnet ist – ohne `http://` und ohne Port (z. B. `192.168.1.201` oder der
+  `….ts.net`-Name); _Einstellungen → Strava_ zeigt ihn an. Dann dort Client-ID und Client-Secret eintragen,
+  „Speichern“, „Mit Strava verbinden“, bei Strava zustimmen. Verbinden muss man nur einmal; hochladen geht danach
+  über jede Adresse.
+- **Klappt der Rücksprung nicht:** in SMART RAD „Rücksprung klappt nicht?“ → „Strava öffnen“, zustimmen, dann die
+  Adresse aus der Adressleiste (lädt nicht, das ist richtig) einfügen. Strava erlaubt `localhost` immer – an der
+  Callback-Domain nichts ändern.
+- **Hochladen:** _Verlauf → Fahrt → Strava_ – Name, Beschreibung, Art prüfen, „Zu Strava hochladen“. Danach steht
+  der Link zur Aktivität an der Fahrt. Titel- oder Notizänderungen danach gehen nicht mit. Aktivität auf Strava
+  gelöscht oder „verarbeitet noch“ hängt: „Verknüpfung lösen“ bzw. „Zurücksetzen“, dann neu hochladen.
+- **Trennen:** widerruft den Zugang bei Strava; klappt das nicht (offline), unter strava.com/settings/apps
+  entfernen. Andere Client-ID: erst trennen. Secret und Tokens stehen nur in `data/` (Trainingsdatenbank) – also
+  auch in den Sicherungen unter `data/backups/`; die nur an sichere Orte kopieren. Nie im Einstellungs-Export.
+- **Im Mock:** `./dev.sh mock` startet ein nachgebautes Strava (Client-ID `12345`, Secret 40× `f`).
+
 ## Temperatur kalibrieren (Firmware 3.0)
 
 Die Sensorstation in der Box misst ihre eigene Abwärme mit. Firmware 3.0 zieht die geschätzte Eigenwärme ab

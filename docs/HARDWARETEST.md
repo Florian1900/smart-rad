@@ -70,6 +70,14 @@ Nur an der **neuen** Heizungs-Steckdose; andere Shellys nie schalten.
       „Heizung lief ohne Vorheizen“. Während des Vorheizens die Taste drücken → Vorheizen endet mit Meldung und
       schaltet nicht wieder ein.
 
+## Strava (ab 4.4)
+
+- [ ] _Einstellungen → Strava_: Client-ID und Secret eintragen, „Mit Strava verbinden“ → nach dem Zustimmen zurück
+      in SMART RAD, Konto steht da.
+- [ ] Eine beendete Fahrt hochladen → Link „Auf Strava ansehen“ öffnet die Aktivität mit Leistung, Puls und
+      Trittfrequenz; Art und Name stimmen.
+- [ ] Dieselbe Fahrt nochmal → kein zweites Mal auf Strava (Duplikat erkannt, Link bleibt).
+
 ## Während der Fahrt
 
 - [ ] **ESP-Neustart während der Fahrt:** Sensorstation neu starten → SMART RAD zeigt „Sensorstation getrennt“,

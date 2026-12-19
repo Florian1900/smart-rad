@@ -133,6 +133,16 @@ export function openWorkoutDatabase(file) {
       start_c REAL, reached_at INTEGER, reach_c REAL, ended_at INTEGER, end_c REAL,
       wh REAL NOT NULL DEFAULT 0, workout_id INTEGER, outcome TEXT, tone TEXT
     );`);
+  // 4.4: Verbindungen zu Diensten (Strava: Client-ID, Secret und Tokens als JSON – nie in einer Antwort oder im
+  // Export) und der Upload-Stand je Fahrt und Dienst.
+  db.exec(`CREATE TABLE IF NOT EXISTS integrations (
+      service TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS uploads (
+      workout_id INTEGER NOT NULL REFERENCES workouts(id) ON DELETE CASCADE,
+      service TEXT NOT NULL, status TEXT NOT NULL, upload_id TEXT, activity_id TEXT, error TEXT, at INTEGER NOT NULL,
+      PRIMARY KEY (workout_id, service)
+    );`);
   return db;
 }
 

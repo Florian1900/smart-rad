@@ -15,6 +15,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {FakeEsphome} from './fake-esphome.mjs';
 import {FakeShelly} from './fake-shelly.mjs';
+import {FakeStrava} from './fake-strava.mjs';
 import {hashPin} from '../src/auth.js';
 import {FAN_BUTTONS} from '../src/devices.js';
 
@@ -184,6 +185,9 @@ const [sensorUrl, fanUrl] = [await sensor.listen(), await fan.listen()];
 // Heizung die Adresse 127.0.0.1:<PORT+2> eingeben. MOCK_SHELLY=0 schaltet sie ab.
 const shelly = process.env.MOCK_SHELLY === '0' ? null : new FakeShelly({heaterW: 1500});
 if (shelly) await shelly.listen(PORT + 2, process.env.MOCK_BIND ?? '127.0.0.1');
+// 4.4: nachgebautes Strava auf PORT+3 (Client-ID 12345, Secret 40× „f“). MOCK_STRAVA=0 schaltet es ab.
+const strava = process.env.MOCK_STRAVA === '0' ? null : new FakeStrava();
+if (strava) await strava.listen(PORT + 3, '127.0.0.1');
 http
   .createServer((req, res) => {
     const q = new URL(req.url ?? '/', 'http://x').searchParams;
@@ -223,6 +227,7 @@ Object.assign(process.env, {
   CONTROL_FILE: join(dir, 'control.json'),
   SESSION_FILE: join(dir, 'sessions.json'),
   CONFIG_FILE: join(dir, 'config.json'), // nie die echte data/config.json des Repos lesen
+  ...(strava ? {STRAVA_BASE_URL: `http://127.0.0.1:${PORT + 3}`} : {}),
 });
 // MOCK_HISTORY=12 oder --history=12: vergangene Beispiel-Einheiten für Verlauf und Statistik
 // (scripts/mock-history.mjs).
@@ -240,6 +245,7 @@ if (historyRides) {
 }
 console.log(
   `DEV-MOCK: http://127.0.0.1:${PORT}  PIN ${PIN}  ·  Szenarien: http://127.0.0.1:${PORT + 1}/mock?kickr=off` +
-    (shelly ? `  ·  Heizung (Shelly): 127.0.0.1:${PORT + 2}` : ''),
+    (shelly ? `  ·  Heizung (Shelly): 127.0.0.1:${PORT + 2}` : '') +
+    (strava ? '  ·  Strava (nachgebaut): Client-ID 12345, Secret 40× f' : ''),
 );
 await import('../src/server.js');

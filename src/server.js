@@ -168,6 +168,10 @@ function run() {
     bind: config.server.bind,
     sensor,
     calibration: new Calibration({db: workouts.db, store, sensor}),
+    // Nur für den Mock (scripts/dev-mock.mjs): nachgebautes Strava auf dieser Maschine – nie eine fremde Adresse
+    stravaBase: /^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(process.env.STRAVA_BASE_URL ?? '')
+      ? /** @type {string} */ (process.env.STRAVA_BASE_URL)
+      : null,
   });
   if (config.server.bind === '0.0.0.0')
     log.warn(

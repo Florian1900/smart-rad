@@ -21,6 +21,7 @@
  * @property {import('../calibration.js').Calibration | null} calibration Kalibrierung der Eigenwärme (3.1)
  * @property {import('../ftp-test.js').FtpTest | null} [ftpTest] geführter FTP-Test (4.2)
  * @property {import('../heater.js').Heater | null} [heater] Hütte vorheizen (4.3)
+ * @property {import('../strava.js').Strava | null} [strava] Strava-Upload (4.4)
  */
 /**
  * @typedef {{setText(name: string, value: string): Promise<boolean>, setNumber?(name: string, value: number):

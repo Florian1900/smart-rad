@@ -461,6 +461,73 @@ async function checkHeater(page) {
   if (!/Vorheizen beendet/.test(last)) fail(`Heizung: Ergebnis „${last}“`);
 }
 
+/**
+ * 4.4: Strava (nachgebaut) einrichten, verbinden (Sprung zu „Strava“ und zurück) und eine Fahrt hochladen.
+ * @param {import('playwright').Page} page
+ */
+async function checkStrava(page) {
+  await page.goto(`${BASE}/#/settings/connections`);
+  const ready = await until(page, () => Boolean(document.getElementById('stravaId')?.offsetParent));
+  if (!ready) return fail('Strava: Einrichtung nicht sichtbar');
+  await page.fill('#stravaId', '12345');
+  await page.fill('#stravaSecret', 'f'.repeat(40));
+  await page.locator('[data-k="strava-save"]').click();
+  const saved = await until(page, () =>
+    Boolean(
+      /** @type {HTMLElement | null} */ (document.querySelector('[data-k="strava-connect"]'))?.offsetParent,
+    ),
+  );
+  if (!saved) return fail('Strava: nach „Speichern“ kein „Mit Strava verbinden“');
+  await page.locator('[data-k="strava-connect"]').click();
+  const back = await until(
+    page,
+    () =>
+      location.hash === '#/settings/connections' &&
+      Boolean(
+        /** @type {HTMLElement | null} */ (document.querySelector('[data-k="strava-disconnect"]'))
+          ?.offsetParent,
+      ),
+    null,
+    20000,
+  );
+  if (!back) return fail(`Strava: nach dem Verbinden nicht zurück (${page.url()})`);
+  await shot(page, 'strava-verbunden');
+  // Älteste Beispielfahrt (beendet) hochladen
+  await page.goto(`${BASE}/#/history`);
+  await until(page, () => document.querySelectorAll('a[href^="#/history/"]').length > 0);
+  const href = await page.locator('a[href^="#/history/"]').last().getAttribute('href');
+  await page.goto(`${BASE}/${href}`);
+  const form = await until(page, () =>
+    Boolean(
+      /** @type {HTMLElement | null} */ (document.querySelector('[data-k="strava-upload"]'))?.offsetParent,
+    ),
+  );
+  if (!form) return fail('Strava: Knopf „Zu Strava hochladen“ fehlt an der Fahrt');
+  const desc = await page.inputValue('#stravaDesc');
+  if (!/🌡️ \d+,\d °C/.test(desc) || !/Gefahren mit SMART RAD/.test(desc))
+    fail(`Strava: Beschreibung ohne Raumklima/Signatur („${desc}“)`);
+  const proposed = await page.inputValue('#stravaName');
+  if (!proposed.trim()) fail('Strava: kein Name vorgeschlagen');
+  await page.locator('[data-k="strava-sport-VirtualRide"]').click();
+  await page.locator('.wo-strava').scrollIntoViewIfNeeded();
+  await shot(page, 'strava-formular');
+  await page.locator('[data-k="strava-upload"]').click();
+  const link = await until(
+    page,
+    () =>
+      /^https:\/\/www\.strava\.com\/activities\/\d+$/.test(
+        document.querySelector('[data-k="strava-open"]')?.getAttribute('href') ?? '',
+      ),
+    null,
+    20000,
+  );
+  if (!link) return fail('Strava: nach dem Hochladen kein Link „Auf Strava ansehen“');
+  if (!(await page.locator('[data-k="strava-unlink"]').isVisible()))
+    fail('Strava: „Verknüpfung lösen“ fehlt');
+  await page.locator('.wo-strava').scrollIntoViewIfNeeded();
+  await shot(page, 'strava-hochgeladen');
+}
+
 /** @param {import('playwright').Page} page */
 async function checkKeys(page) {
   await page.goto(`${BASE}/#/`);
@@ -602,6 +669,7 @@ try {
       await checkRecording(page);
       await checkFtpTest(page);
       await checkHeater(page);
+      await checkStrava(page);
       await checkBle(page);
       await checkPerformance(page);
       await checkKickrOff(page);
@@ -664,5 +732,5 @@ if (problems.length) {
 }
 console.log(
   '✔ Browser-Smoke-Test: Handy, Tablet, Fernseher (Steuerkreuz), PC – Anmeldung, alle Ansichten, Aufzeichnung, ' +
-    'FTP-Test, Heizung, Tastenkürzel, Geräteauswahl, Leistung, KICKR-Ausfall, andere Hardware – ohne Fehler',
+    'FTP-Test, Heizung, Strava, Tastenkürzel, Geräteauswahl, Leistung, KICKR-Ausfall, andere Hardware – ohne Fehler',
 );

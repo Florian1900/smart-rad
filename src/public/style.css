@@ -4091,6 +4091,34 @@
       grid-area: heat;
     }
   }
+
+  /* ---------- 4.4: Strava ---------- */
+  .strava-stack,
+  .wo-strava-form {
+    display: grid;
+    gap: var(--s3);
+  }
+  .strava-steps {
+    margin: 0;
+    padding-left: 1.25rem;
+    display: grid;
+    gap: var(--s2);
+  }
+  .strava-hint {
+    display: block;
+    margin-top: var(--s1);
+    color: var(--text-2);
+  }
+  .strava-note {
+    margin: 0;
+    color: var(--text-2);
+  }
+  .wo-strava .note {
+    margin: 0 0 var(--s3);
+  }
+  .wo-strava-form textarea {
+    resize: vertical;
+  }
 }
 
 @layer device {

@@ -6,7 +6,8 @@
 // Gerechnet wird in ../history-model.js; hier wird nur gezeichnet und gesendet. Geladen wird einmal beim
 // Öffnen (AbortController), danach nur gezielt: Aktualisieren-Knopf, Ende der laufenden Einheit, nach dem Speichern.
 // Außerdem: Bausteine, die auch die Liste (views/history.js) nutzt (Abschnitt, Zonen- und Bestwert-Liste).
-import {bestEfforts, levelName, fanSegments, fanEvalView} from '../core.js';
+import {bestEfforts, levelName, fanSegments, fanEvalView, stravaUploadView, stravaDefaults} from '../core.js';
+import {segmented} from './settings/kit.js';
 import {ChartGroup, TimeChart, LaneChart, PowerCurve, tok, nearest} from '../charts.js';
 import {api, confirmDialog, feedback, icon} from '../ui.js';
 import {h, swap, text, data, show} from '../dom.js';
@@ -371,6 +372,7 @@ export function mount(main, ctx, id, {onDeleted} = {}) {
     const fan = fanSection();
     parts.push(fan.node);
     parts.push(h('div.wo-cols', null, notesSection(w), exportSection(w, hd)));
+    parts.push(stravaSection(w, points, hd, a, signal));
     swap(body, parts);
     buildCharts(w, points, analysis, a, hd, labels);
     loadFan(w.id, fan, signal);
@@ -950,6 +952,231 @@ export function mount(main, ctx, id, {onDeleted} = {}) {
       }
     });
     sec.body.append(area, h('div.wo-notes-foot', null, count, save), fb);
+    return sec.node;
+  }
+
+  /**
+   * 4.4: Zu Strava hochladen (nur per Knopf), danach der Link zur Aktivität.
+   * @param {any} w @param {any[]} points @param {ReturnType<typeof detailHead>} hd @param {any} stats Auswertung
+   * @param {AbortSignal} signal
+   */
+  function stravaSection(w, points, hd, stats, signal) {
+    const sec = section('Strava', {cls: '.wo-strava'});
+    const fb = h('p.feedback', {attrs: {role: 'status'}});
+    const defaults = stravaDefaults(w, points, stats);
+    let sport = 'Ride';
+    /** @type {any} */
+    let info = null;
+    sec.body.append(h('p.hist-empty', null, 'Lädt …'));
+
+    /** @param {any} upload */
+    function draw(upload) {
+      const v = stravaUploadView({info, upload, running: hd.running});
+      /** @type {HTMLElement[]} */
+      const nodes = [];
+      if (v.text)
+        nodes.push(h('p.note.wo-strava-state', {data: {tone: v.tone || null, k: 'strava-state'}}, v.text));
+      if (v.mode === 'setup')
+        nodes.push(
+          h(
+            'div.btn-row',
+            null,
+            h(
+              'a.btn',
+              {href: '#/settings/connections', data: {k: 'strava-setup'}},
+              icon('edit'),
+              h('span', null, 'Strava einrichten'),
+            ),
+          ),
+        );
+      if (v.mode === 'done' && v.url)
+        nodes.push(
+          h(
+            'div.btn-row',
+            null,
+            h(
+              'a.btn.primary',
+              {href: v.url, data: {k: 'strava-open'}, attrs: {target: '_blank', rel: 'noopener noreferrer'}},
+              icon('exit'),
+              h('span', null, 'Auf Strava ansehen'),
+            ),
+          ),
+        );
+      if (v.mode === 'processing') {
+        const check = /** @type {HTMLButtonElement} */ (
+          h(
+            'button.btn',
+            {type: 'button', data: {k: 'strava-check'}},
+            icon('search'),
+            h('span', null, 'Status prüfen'),
+          )
+        );
+        check.addEventListener('click', async () => {
+          check.disabled = true;
+          try {
+            const r = await api.post(`/api/workouts/${w.id}/strava/check`, {});
+            if (!disposed) draw(r.upload);
+          } catch (e) {
+            if (disposed) return;
+            // Der Stand kann sich trotzdem geändert haben (z. B. „fehlgeschlagen“): neu laden und zeichnen
+            await reload();
+            feedback(fb, /** @type {Error} */ (e).message, 'crit');
+          }
+        });
+        nodes.push(
+          h('div.btn-row', null, check, ...(v.stale ? [unlink('Zurücksetzen', 'strava-reset')] : [])),
+        );
+      }
+      if (v.mode === 'done') nodes.push(h('div.btn-row', null, unlink('Verknüpfung lösen', 'strava-unlink')));
+      if (v.mode === 'form') nodes.push(form());
+      swap(sec.body, [...nodes, fb]);
+    }
+
+    /** Stand neu vom Server holen und zeichnen. */
+    async function reload() {
+      try {
+        const u = await api.get(`/api/workouts/${w.id}/strava`);
+        if (!disposed) draw(u?.upload ?? null);
+      } catch {
+        /* Meldung zeigt der Aufrufer */
+      }
+    }
+
+    /**
+     * Verknüpfung lösen bzw. hängendes „verarbeitet noch“ zurücksetzen – die Aktivität auf Strava bleibt.
+     * @param {string} label @param {string} k
+     */
+    function unlink(label, k) {
+      const b = /** @type {HTMLButtonElement} */ (
+        h('button.btn.ghost', {type: 'button', data: {k}}, icon('close'), h('span', null, label))
+      );
+      b.addEventListener('click', async () => {
+        const ok = await confirmDialog({
+          title: `${label}?`,
+          body: [
+            'SMART RAD vergisst nur den Strava-Stand dieser Fahrt; auf Strava ändert sich nichts.',
+            'Danach lässt sich die Fahrt neu hochladen – z. B. wenn du die Aktivität auf Strava gelöscht hast.',
+          ],
+          confirmLabel: label,
+          tone: 'warn',
+        });
+        if (!ok || disposed) return;
+        b.disabled = true;
+        try {
+          await api.del(`/api/workouts/${w.id}/strava`);
+          if (disposed) return;
+          draw(null);
+          feedback(fb, 'Gelöst – die Fahrt lässt sich neu hochladen.', 'ok');
+        } catch (e) {
+          if (disposed) return;
+          feedback(fb, /** @type {Error} */ (e).message, 'crit');
+          b.disabled = false;
+        }
+      });
+      return b;
+    }
+
+    function form() {
+      const nameIn = /** @type {HTMLInputElement} */ (
+        h('input.input', {
+          id: 'stravaName',
+          type: 'text',
+          maxLength: 120,
+          value: defaults.name,
+          data: {k: 'strava-name'},
+        })
+      );
+      const descIn = /** @type {HTMLTextAreaElement} */ (
+        h('textarea.input', {
+          id: 'stravaDesc',
+          rows: 5,
+          maxLength: 1000,
+          value: defaults.description,
+          data: {k: 'strava-desc'},
+        })
+      );
+      const seg = segmented(
+        'Art',
+        [
+          {value: 'Ride', label: 'Radfahren drinnen', title: 'Rolle/Trainer (Strava: Fahrt, „Trainer“)'},
+          {value: 'VirtualRide', label: 'Virtuelle Fahrt', title: 'Strava: Virtuelle Fahrt'},
+        ],
+        {
+          value: sport,
+          k: 'strava-sport',
+          onChange: v => {
+            sport = v;
+            seg.set(v);
+          },
+        },
+      );
+      const up = /** @type {HTMLButtonElement} */ (
+        h(
+          'button.btn.primary',
+          {type: 'button', data: {k: 'strava-upload'}},
+          icon('upload'),
+          h('span', null, 'Zu Strava hochladen'),
+        )
+      );
+      up.addEventListener('click', async () => {
+        const name = nameIn.value.trim();
+        if (!name) {
+          nameIn.focus();
+          return;
+        }
+        up.disabled = true;
+        feedback(fb, 'Lade zu Strava hoch …');
+        try {
+          const r = await api.post(`/api/workouts/${w.id}/strava`, {
+            name,
+            description: descIn.value.trim() || null,
+            sportType: sport,
+          });
+          if (disposed) return;
+          draw(r.upload);
+          const done = r.upload?.status === 'done';
+          feedback(
+            fb,
+            r.duplicate
+              ? 'Die Fahrt war schon auf Strava – verknüpft.'
+              : done
+                ? 'Hochgeladen.'
+                : 'Strava verarbeitet die Fahrt noch – später „Status prüfen“.',
+            done ? 'ok' : 'info',
+          );
+          if (done) ctx.session.log(`Zu Strava hochgeladen: ${name}`, 'ok');
+        } catch (e) {
+          if (disposed) return;
+          // z. B. „Strava lehnt den Upload ab“: der Stand der Fahrt hat sich geändert – neu zeichnen, Meldung zeigen
+          await reload();
+          feedback(fb, /** @type {Error} */ (e).message, 'crit');
+        }
+      });
+      return h(
+        'div.wo-strava-form',
+        null,
+        h('label.field', {attrs: {for: 'stravaName'}}, h('span', null, 'Name'), nameIn),
+        h('label.field', {attrs: {for: 'stravaDesc'}}, h('span', null, 'Beschreibung'), descIn),
+        seg.node,
+        h(
+          'p.small.faint',
+          null,
+          'Wer die Fahrt sieht, bestimmen deine Einstellungen bei Strava. Spätere Änderungen hier gehen nicht mit.',
+        ),
+        h('div.btn-row', null, up),
+      );
+    }
+
+    Promise.all([api.get('/api/strava'), api.get(`/api/workouts/${w.id}/strava`)])
+      .then(([i, u]) => {
+        if (signal.aborted || disposed) return;
+        info = i;
+        draw(u?.upload ?? null);
+      })
+      .catch(e => {
+        if (signal.aborted || disposed) return;
+        swap(sec.body, [h('p.hist-empty', null, `Strava: ${/** @type {Error} */ (e).message}`)]);
+      });
     return sec.node;
   }
 

@@ -33,6 +33,7 @@ export const MODULES = [
   'views/ftp',
   'views/heater',
   'views/settings/heater',
+  'views/settings/connections',
   'history-model',
   'views/settings',
   'settings-model',
