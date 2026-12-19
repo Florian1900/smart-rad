@@ -2,6 +2,14 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [4.4.2] – 2026-12-19
+
+### Anmeldung
+
+- **PIN-Feld ohne Platzhalter:** Statt sechs leerer Kreise, an die ab der 7. Ziffer weitere angehängt wurden,
+  zeigt ein Feld fester Größe (Platz für 12 Ziffern) einen Punkt je Ziffer. Leer steht „6–12 Ziffern“ darin, ab
+  6 Ziffern werden die Punkte grün. Nichts springt, und die Seite verrät die Länge der PIN nicht.
+
 ## [4.4.1] – 2026-12-19
 
 ### Strava

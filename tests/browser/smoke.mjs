@@ -155,6 +155,28 @@ async function loginDpad(page, pin) {
 }
 
 /**
+ * PIN-Feld: keine Platzhalter (verraten keine Länge), ein Punkt je Ziffer, feste Breite auch über 6 Ziffern.
+ * @param {import('playwright').Page} page
+ */
+async function checkPinField(page) {
+  const field = page.locator('#pinField');
+  const count = () => page.locator('#dots > i').count();
+  const width = async () => (await field.boundingBox())?.width ?? 0;
+  if ((await count()) !== 0) fail(`PIN-Feld: ${await count()} Punkte vor der Eingabe`);
+  const before = await width();
+  await page.keyboard.type('1234567');
+  if ((await count()) !== 7) fail(`PIN-Feld: ${await count()} Punkte nach 7 Ziffern`);
+  if (Math.abs((await width()) - before) > 0.5)
+    fail(`PIN-Feld wächst beim Tippen: ${before} → ${await width()} px`);
+  if (!(await field.evaluate(el => el.classList.contains('ready'))))
+    fail('PIN-Feld: ab 6 Ziffern nicht „bereit“');
+  await sleep(400); // Übergänge abwarten
+  await shot(page, 'pin');
+  for (let i = 0; i < 7; i++) await page.keyboard.press('Backspace');
+  if ((await count()) !== 0) fail(`PIN-Feld: ${await count()} Punkte nach dem Löschen`);
+}
+
+/**
  * @param {import('playwright').Page} page
  * @param {string} device
  */
@@ -166,6 +188,7 @@ async function login(page, device) {
     for (const d of PIN) await page.tap(`[data-key="${d}"]`);
     await page.tap('#loginButton');
   } else {
+    await checkPinField(page);
     await page.keyboard.type(PIN);
     await page.keyboard.press('Enter');
   }

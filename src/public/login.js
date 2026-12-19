@@ -5,20 +5,23 @@ const form = /** @type {HTMLFormElement} */ (document.getElementById('loginForm'
 const output = /** @type {HTMLElement} */ (document.getElementById('message'));
 const okButton = /** @type {HTMLButtonElement} */ (document.getElementById('loginButton'));
 const pinInput = /** @type {HTMLInputElement} */ (document.getElementById('pin'));
+const field = /** @type {HTMLElement} */ (document.getElementById('pinField'));
 const dots = /** @type {HTMLElement} */ (document.getElementById('dots'));
 const keypad = /** @type {HTMLElement} */ (document.getElementById('keypad'));
 const keys = /** @type {HTMLButtonElement[]} */ ([...keypad.querySelectorAll('button')]);
 const MAX = 12;
 let busy = false;
 
-/** Punkte zeigen, wie viele Ziffern eingegeben sind (mindestens 6 Plätze). */
+/**
+ * Ein Punkt je Ziffer. Das Feld ist fest für bis zu 12 Ziffern bemessen: keine leeren Platzhalter, die eine
+ * Länge vortäuschen oder verraten, und nichts wächst nach. Ab 6 Ziffern (Mindestlänge) werden die Punkte grün.
+ */
 function renderDots() {
   const n = pinInput.value.length;
-  const slots = Math.max(6, n);
-  if (dots.childElementCount !== slots) {
-    dots.replaceChildren(...Array.from({length: slots}, () => document.createElement('i')));
-  }
-  [...dots.children].forEach((d, i) => d.classList.toggle('on', i < n));
+  while (dots.childElementCount < n) dots.append(document.createElement('i'));
+  while (dots.childElementCount > n) dots.lastElementChild?.remove();
+  field.classList.toggle('empty', n === 0);
+  field.classList.toggle('ready', n >= 6);
   // aria-disabled statt disabled: die Taste bleibt mit der Fernbedienung erreichbar (von „9“ nach unten);
   // abgeschickt wird trotzdem erst ab 6 Ziffern (siehe submit).
   okButton.setAttribute('aria-disabled', String(busy || n < 6));
@@ -30,7 +33,7 @@ function press(key) {
   if (key === 'del') pinInput.value = pinInput.value.slice(0, -1);
   else if (/^\d$/.test(key) && pinInput.value.length < MAX) pinInput.value += key;
   output.textContent = '';
-  dots.classList.remove('shake');
+  field.classList.remove('shake');
   renderDots();
 }
 
@@ -106,8 +109,8 @@ form.addEventListener('submit', async e => {
           ? (data?.error ?? 'Zu viele Versuche – kurz warten')
           : (data?.error ?? 'PIN nicht korrekt');
       pinInput.value = '';
-      void dots.offsetWidth; // Animation neu starten
-      dots.classList.add('shake');
+      void field.offsetWidth; // Animation neu starten
+      field.classList.add('shake');
       return;
     }
     pinInput.value = '';

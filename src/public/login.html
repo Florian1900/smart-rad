@@ -29,7 +29,7 @@
       </div>
       <h1 id="loginTitle">PIN</h1>
       <form id="loginForm" class="pin-form" autocomplete="off">
-        <!-- Echtes Feld für Tastatur, Passwortmanager und Screenreader; die Punkte darunter zeigen den Stand. -->
+        <!-- Echtes Feld für Tastatur, Passwortmanager und Screenreader; das Punktefeld darunter zeigt den Stand. -->
         <input
           id="pin"
           class="pin-input"
@@ -43,7 +43,10 @@
           aria-describedby="message"
           required
         />
-        <div class="pin-dots" id="dots" aria-hidden="true"></div>
+        <div class="pin-field empty" id="pinField" aria-hidden="true">
+          <span class="pin-hint">6–12 Ziffern</span>
+          <div class="pin-dots" id="dots"></div>
+        </div>
         <div class="keypad" id="keypad" role="group" aria-label="Ziffernblock">
           <button type="button" data-key="1">1</button>
           <button type="button" data-key="2">2</button>
