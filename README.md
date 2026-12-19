@@ -10,7 +10,7 @@ macht das jetzt auch der ESP über 433 MHz, je nach Watt, Puls und Temperatur.
 
 Läuft komplett lokal in Docker. Kein Home Assistant, keine Cloud, kein Abo.
 
-![Übersicht](docs/bilder/overview.png)
+![Fahren mit laufender Aufzeichnung](docs/bilder/fahren.png)
 
 <!-- Fotos vom echten Aufbau kommen hier noch rein -->
 
@@ -18,7 +18,8 @@ Läuft komplett lokal in Docker. Kein Home Assistant, keine Cloud, kein Abo.
 
 - **Live:** Watt, Zonen, Puls, Kadenz und Runden auf Handy, Tablet, PC und Fernseher. Auf dem Fire TV komplett
   mit der Fernbedienung.
-- **Aufzeichnung** mit 1 Hz direkt auf dem Server. Browser zu oder Server-Neustart ist egal.
+- **Aufzeichnung** mit 1 Hz direkt auf dem Server. Browser zu ist egal, nach einem kurzen Server-Neustart läuft
+  die Fahrt einfach weiter.
 - **Auswertung:** NP, IF, TSS, Zonen, Bestwerte, Leistungskurve, Fitness & Form und Wochen-/Monatsumfang.
 - **Smart Auto:** Der Lüfter regelt sich selbst nach Leistung, Puls und Raumtemperatur, mit Hysterese statt
   Dauergeklicke. Weiß er, ob der Lüfter an ist, schaltet er ihn auch selbst ein und aus.
@@ -31,9 +32,17 @@ Läuft komplett lokal in Docker. Kein Home Assistant, keine Cloud, kein Abo.
 - **Kein Gefummel:** ESP32 werden per mDNS gefunden, Gurt und Trainer per Bluetooth. Keine IPs oder MAC-Adressen
   eintragen.
 
-| Fahrt                          | Vollbild                                 | Kühlung                             |
-| ------------------------------ | ---------------------------------------- | ----------------------------------- |
-| ![Fahrt](docs/bilder/ride.png) | ![Cockpit](docs/bilder/cockpit-race.png) | ![Kühlung](docs/bilder/cooling.png) |
+| Vollbild für den Fernseher            | Auswertung einer Fahrt                 | Verlauf                             |
+| ------------------------------------- | -------------------------------------- | ----------------------------------- |
+| ![Vollbild](docs/bilder/vollbild.png) | ![Auswertung](docs/bilder/einheit.png) | ![Verlauf](docs/bilder/verlauf.png) |
+
+<p>
+  <img src="docs/bilder/handy.png" alt="Am Handy" width="240">
+  &nbsp;
+  <img src="docs/bilder/strava-bild.png" alt="Bild für Strava" width="360">
+</p>
+
+Links am Handy, rechts das Bild, das SMART RAD für Strava macht.
 
 ## Hardware
 
