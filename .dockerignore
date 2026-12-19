@@ -12,4 +12,5 @@ README.md
 .gitignore
 .update-previous
 *.zip
+hardware
 node_modules

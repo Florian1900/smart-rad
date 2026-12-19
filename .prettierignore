@@ -5,5 +5,7 @@ package-lock.json
 src/public/fonts/
 # ESPHome-Dateien werden nicht automatisch umformatiert (eigene Konventionen).
 esphome/
+# Druckdateien (Slicer-Profil) bleiben, wie der Slicer sie schreibt.
+hardware/
 # Vom Vertragstest erzeugt (UPDATE_CONTRACT=1).
 tests/fixtures/

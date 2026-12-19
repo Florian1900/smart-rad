@@ -13,7 +13,7 @@ export const SHELLY_USER = 'admin';
 const TIMEOUT_MS = 4000;
 /** Host: IPv4, Name oder Name.local, optional mit Port – nichts, was die URL verbiegen könnte. */
 const HOST_RE = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:\d{1,5})?$/i;
-/** Geräte-ID wie „shellyplugsg3-d885ac174dd4“. */
+/** Geräte-ID wie „shellyplugsg3-aabbccddeeff“. */
 export const DEVICE_ID_RE = /^shelly[a-z0-9]+-[a-f0-9]{6,16}$/;
 
 export class ShellyError extends Error {

@@ -3,27 +3,33 @@
 [![CI](https://github.com/Florian1900/smart-rad/actions/workflows/ci.yml/badge.svg)](https://github.com/Florian1900/smart-rad/actions/workflows/ci.yml)
 [![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-blue.svg)](LICENSE)
 
-Mein Trainings-Cockpit für die Rolle. Zwei ESP32 lesen Trainer, Pulsgurt und Raumtemperatur aus, ein kleiner
+Mein Trainings-Cockpit für die Rolle. Zwei ESP32 lesen Trainer, Pulsgurt und Raumklima aus, ein kleiner
 Node-Server zeichnet alles auf und zeigt es live im Browser oder auf dem Fernseher. Und weil mir beim Fahren
 irgendwann zu warm wurde und ich keine Lust mehr hatte, ständig an der Fernbedienung vom Ventilator rumzudrücken,
 macht das jetzt auch der ESP über 433 MHz, je nach Watt, Puls und Temperatur.
 
-Läuft komplett lokal in Docker. Kein Home Assistant, keine Cloud.
+Läuft komplett lokal in Docker. Kein Home Assistant, keine Cloud, kein Abo.
 
 ![Übersicht](docs/bilder/overview.png)
 
+<!-- Fotos vom echten Aufbau kommen hier noch rein -->
+
 ## Was es kann
 
-- Live-Anzeige mit Watt, Zonen, Puls, Kadenz und Runden, auf Handy, Tablet, Fernseher und PC. Auf dem Fire TV
-  komplett mit der Fernbedienung bedienbar.
-- Aufzeichnung mit 1 Hz direkt auf dem Server, Browser zu oder Server-Neustart ist egal.
-- Export als CSV und TCX, z. B. für Strava oder intervals.icu
-- NP, IF, TSS, Zonenzeiten, Bestwerte, Leistungskurve, Fitness & Form (CTL/ATL/TSB) und Wochen-/Monatsumfang
-- Lüfter mit bis zu 8 Stufen, mit Hysterese damit er nicht dauernd hin und her schaltet.
-  Ist bekannt, ob er an oder aus ist, schaltet die Automatik ihn auch selbst ein und aus (entprellt, abschaltbar).
-- Wenn ein Sensor weg ist sieht man das sofort. Lücken in der Aufzeichnung bleiben Lücken, da wird nichts
-  geschönt.
-- ESP32 werden per mDNS gefunden, Gurt und Trainer per Bluetooth. Keine IPs oder MAC-Adressen eintragen.
+- **Live:** Watt, Zonen, Puls, Kadenz und Runden auf Handy, Tablet, PC und Fernseher. Auf dem Fire TV komplett
+  mit der Fernbedienung.
+- **Aufzeichnung** mit 1 Hz direkt auf dem Server. Browser zu oder Server-Neustart ist egal.
+- **Auswertung:** NP, IF, TSS, Zonen, Bestwerte, Leistungskurve, Fitness & Form und Wochen-/Monatsumfang.
+- **Smart Auto:** Der Lüfter regelt sich selbst nach Leistung, Puls und Raumtemperatur, mit Hysterese statt
+  Dauergeklicke. Weiß er, ob der Lüfter an ist, schaltet er ihn auch selbst ein und aus.
+- **FTP:** schätzt die FTP aus deinen Fahrten und hat einen geführten 20-min-Test.
+- **Hütte vorheizen:** schaltet eine Shelly-Steckdose mit Heizung, „jetzt auf 15 °C“ oder „warm um 18:00“. Mit
+  Sicherheitsnetz, und der Shelly schaltet von selbst ab, wenn der Server weg ist.
+- **Strava:** Fahrt per Knopf hochladen, mit Namen, Werten und einem Bild zum Teilen. Export als TCX und CSV
+  geht natürlich auch.
+- **Ehrlich:** Fehlt ein Sensor, sieht man das sofort. Lücken in der Aufzeichnung bleiben Lücken.
+- **Kein Gefummel:** ESP32 werden per mDNS gefunden, Gurt und Trainer per Bluetooth. Keine IPs oder MAC-Adressen
+  eintragen.
 
 | Fahrt                          | Vollbild                                 | Kühlung                             |
 | ------------------------------ | ---------------------------------------- | ----------------------------------- |
@@ -31,25 +37,35 @@ Läuft komplett lokal in Docker. Kein Home Assistant, keine Cloud.
 
 ## Hardware
 
-Bei mir: Wahoo KICKR CORE 2, COROS-Pulsgurt, Vacmaster-Standventilator mit Funkfernbedienung und ein Raspberry Pi.
+Bei mir: Wahoo KICKR CORE 2, COROS-Pulsgurt, Vacmaster-Standventilator mit Funkfernbedienung und ein kleiner
+Debian-Server.
 
-Dazu gebaut:
+Dazu gebaut, zusammen so um die 30 €:
 
 - **Sensorstation:** ESP32 + SHT31, holt sich Trainer und Gurt per Bluetooth
 - **Funkstation:** ESP32 + FS1000A (433 MHz), drückt die Tasten der Lüfter-Fernbedienung
+- **Gehäuse:** beide ESP32 in einer gedruckten Box, ein Kabel raus, ohne Schrauben →
+  [hardware/gehaeuse-v5](hardware/gehaeuse-v5/)
+- optional eine **Shelly-Steckdose** (Gen2+/Gen3) für die Heizung
 
-Kostet zusammen so um die 30 €. Andere FTMS-Trainer und normale Bluetooth-Pulsgurte sollten auch gehen, hab ich
-aber nicht alle getestet. Lüfter, Gurt und Temperatursensor sind optional. Bauanleitung:
-[docs/NACHBAU.md](docs/NACHBAU.md)
+| Gehäuse                              | Innen                                    |
+| ------------------------------------ | ---------------------------------------- |
+| ![Gehäuse](docs/bilder/gehaeuse.jpg) | ![Innen](docs/bilder/gehaeuse-innen.jpg) |
 
+Andere FTMS-Trainer und normale Bluetooth-Pulsgurte sollten auch gehen, hab ich aber nicht alle getestet. Lüfter,
+Gurt, Temperatursensor und Heizung sind optional. Schritt für Schritt: [docs/NACHBAU.md](docs/NACHBAU.md)
+
+```mermaid
+flowchart LR
+  T[Trainer] -- BLE --> S[Sensorstation · ESP32]
+  G[Pulsgurt] -- BLE --> S
+  K[SHT31] -- I²C --> S
+  S --> R((SMART RAD))
+  R --> B[Browser / TV]
+  R --> F[Funkstation · ESP32] -- 433 MHz --> L[Lüfter]
+  R --> P[Shelly] --> H[Heizung]
+  R -. per Knopf .-> V[Strava]
 ```
-Trainer   ──BLE──┐
-Pulsgurt  ──BLE──┤ Sensorstation (ESP32) ──SSE──┐
-SHT31     ──I²C──┘                              ├─► SMART RAD (Docker) ─► Browser / TV
-Lüfter    ◄─433 MHz── Funkstation (ESP32) ◄─HTTP┘
-```
-
-Mehr dazu in [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
 
 ## Installieren
 
@@ -63,11 +79,9 @@ cd smart-rad
 
 Das Skript fragt Adresse, ESP-Passwort und PIN ab. Danach `http://<server>:3000` aufmachen.
 
-- Einstellungen: `data/config.json` (Vorlage: `config.example.json`)
+- Einstellungen: in der Oberfläche oder in `data/config.json` (Vorlage: `config.example.json`)
 - PIN ändern: `./install.sh --pin`
 - Update: `./update.sh`, falls was kaputt geht `./update.sh --rollback`
-
-Backup und Betrieb: [docs/BETRIEB.md](docs/BETRIEB.md)
 
 ## Ohne Hardware testen
 
@@ -75,8 +89,9 @@ Backup und Betrieb: [docs/BETRIEB.md](docs/BETRIEB.md)
 ./dev.sh mock
 ```
 
-Startet zwei simulierte ESP32, dann `http://127.0.0.1:3100` mit PIN `135790`. Über
-`http://127.0.0.1:3101/mock?kickr=off` oder `?fan=drop` kann man Ausfälle simulieren.
+Startet zwei simulierte ESP32, eine simulierte Heizungs-Steckdose und ein nachgebautes Strava. Dann
+`http://127.0.0.1:3100` mit PIN `135790`. Über `http://127.0.0.1:3101/mock?kickr=off` oder `?fan=drop` kann man
+Ausfälle simulieren.
 
 ## Entwickeln
 
@@ -89,7 +104,13 @@ Node muss nicht installiert sein, läuft alles über Docker:
 ./dev.sh smoke
 ```
 
-Siehe auch [CONTRIBUTING.md](CONTRIBUTING.md) und [CHANGELOG.md](CHANGELOG.md).
+## Doku
+
+- [NACHBAU](docs/NACHBAU.md): Teile, Verkabelung, Flashen, Gehäuse, erste Fahrt
+- [BETRIEB](docs/BETRIEB.md): Update, Backup, Zugriff, Smart Auto, FTP, Heizung, Strava
+- [HARDWARETEST](docs/HARDWARETEST.md): Checkliste, bevor's ernst wird
+- [ARCHITEKTUR](docs/ARCHITEKTUR.md): wie's innen aussieht
+- [CHANGELOG](CHANGELOG.md) und [CONTRIBUTING](CONTRIBUTING.md)
 
 ## Sonstiges
 
@@ -100,4 +121,4 @@ Wenn's bei dir mit anderer Hardware läuft, freu ich mich über eine kurze Rück
 MIT-Lizenz, siehe [LICENSE](LICENSE). Die Schrift Barlow Semi Condensed steht unter der SIL Open Font License
 (`src/public/fonts/OFL-Barlow.txt`).
 
-Privates Bastelprojekt, hat nichts mit Wahoo, COROS, Vacmaster & Co. zu tun.
+Privates Bastelprojekt, hat nichts mit Wahoo, COROS, Vacmaster, Shelly, Strava & Co. zu tun.

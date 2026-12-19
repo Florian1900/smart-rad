@@ -17,7 +17,7 @@ import {FakeShelly} from '../scripts/fake-shelly.mjs';
 
 const MIN = 60_000;
 const HEATER_IP = '192.168.1.60';
-const OTHER_IP = '192.168.1.94';
+const OTHER_IP = '192.168.1.77';
 
 /**
  * Hütte mit Heizungs-Steckdose, einer fremden Steckdose (an, versorgt etwas) und simuliertem Raum.

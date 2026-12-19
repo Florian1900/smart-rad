@@ -4,7 +4,7 @@ Diese Anleitung führt Schritt für Schritt von der Teileliste bis zur ersten Fa
 Programmierkenntnisse, aber etwas Geduld beim Löten oder Stecken und einen Rechner mit Linux, macOS oder Windows
 zum ersten Flashen der ESP32.
 
-Rechne für den ersten Aufbau mit einem Nachmittag.
+Rechne für den ersten Aufbau mit einem Nachmittag, fürs Gehäuse kommen rund 15 h Druckzeit dazu.
 
 ## 1. Teileliste
 
@@ -17,6 +17,9 @@ Rechne für den ersten Aufbau mit einem Nachmittag.
 | Draht ca. 20 cm (z. B. Klingeldraht)                                          | Antennen 17,3 cm                             | Baumarkt                                            | –           |
 | Steckbrett-Kabel (Dupont, Buchse–Buchse)                                      | Verkabelung ohne Löten                       | Maker-Shops                                         | 3 €         |
 | 2 × USB-Netzteil (5 V, 1 A) + USB-Kabel                                       | Stromversorgung der ESP32                    | vorhanden oder Elektronikmarkt                      | –           |
+| _oder_ Micro-USB-Y-Ladeverteiler (z. B. Delock 65440) + 1 Netzteil 5 V / 2 A  | ein Kabel für beide ESP32 im Gehäuse         | Elektronik-Versand                                  | ca. 5 €     |
+| Gehäuse aus dem 3D-Drucker (optional)                                         | beide ESP32 in einer Box                     | [hardware/gehaeuse-v5](../hardware/gehaeuse-v5/)    | 232 g PETG  |
+| Shelly-Steckdose Gen2+/Gen3, z. B. Plug S Gen3 (optional)                     | Hütte vorheizen                              | Elektronikmarkt, Online-Shops                       | ca. 20 €    |
 | Smart-Trainer mit Bluetooth-FTMS (z. B. Wahoo KICKR, Tacx, Elite)             | Leistung, Kadenz, Geschwindigkeit            | –                                                   | –           |
 | Bluetooth-Pulsgurt (Heart Rate Profile, z. B. COROS, Polar, Garmin HRM-Dual)  | Puls                                         | –                                                   | –           |
 | Standventilator mit 433-MHz-Funkfernbedienung                                 | Kühlung                                      | –                                                   | –           |
@@ -56,6 +59,17 @@ weiter als etwa 3 m vom Trainer entfernt stehen.
 
 **Warum 17,3 cm?** Das ist ein Viertel der Wellenlänge bei 433,92 MHz (λ/4 ≈ 17,3 cm). Ohne Antenne reicht der
 Sender oft nur einen Meter weit. Den Draht gerade nach oben oder zur Seite führen.
+
+### Gehäuse (optional)
+
+Beide ESP32 passen in eine gedruckte Box: ein Kabel raus, keine Schrauben, kein Steckbrett. Innen hängen beide
+Boards an einem Y-Ladeverteiler. Dateien, Druckwerte und Kurzanleitung: [hardware/gehaeuse-v5](../hardware/gehaeuse-v5/),
+die bebilderte Anleitung mit Schablone in [START.pdf](../hardware/gehaeuse-v5/START.pdf).
+
+Erst alles offen aufbauen und testen (Abschnitte 3–8), dann einbauen. Zum Flashen per USB den Y-Verteiler
+abziehen und nur den einen ESP32 an den PC hängen.
+
+![Gehäuse innen](bilder/gehaeuse-innen.jpg)
 
 ## 3. ESPHome vorbereiten
 
@@ -193,10 +207,22 @@ Gerätenamen für die Oberfläche (z. B. „KICKR CORE 2“, „COROS“) in `da
    passende Stufe und regelt dann nach Leistung, Puls und Raumtemperatur. Die Schwellen stellst du unter
    _Einstellungen → Regelung_ ein. Mit **Nur simulieren (sendet nichts)** kannst du die Regel erst einmal
    beobachten.
-6. Nach der Fahrt: **Beenden** – die Einheit erscheint unter _Verlauf_ mit Auswertung und Export (TCX für
-   Strava & Co.).
+6. Nach der Fahrt: **Beenden** – die Einheit erscheint unter _Verlauf_ mit Auswertung, Export (TCX, CSV) und
+   Strava-Upload per Knopf.
 
-## 9. Fehlersuche
+## 9. Extras
+
+Alles optional, alles in der Oberfläche einzurichten:
+
+- **FTP schätzen und testen:** SMART RAD schlägt aus deinen Fahrten eine neue FTP vor, dazu gibt's einen
+  geführten 20-min-Test. → [BETRIEB.md](BETRIEB.md#ftp-schätzen-und-testen-42)
+- **Hütte vorheizen:** eine Shelly-Steckdose mit Heizung – „jetzt auf 15 °C“ oder „warm um 18:00“, mit
+  Sicherheitsnetz und Rückfall-Timer im Shelly. → [BETRIEB.md](BETRIEB.md#hütte-vorheizen-43), vor dem ersten
+  echten Einsatz [HARDWARETEST.md](HARDWARETEST.md)
+- **Strava:** eigene Strava-API-App anlegen, einmal verbinden, dann jede Fahrt per Knopf hochladen, mit Bild
+  zum Teilen. → [BETRIEB.md](BETRIEB.md#strava-44)
+
+## 10. Fehlersuche
 
 | Anzeige / Problem                                               | Ursache und Lösung                                                                                                                                                                                                                                                                                                                             |
 | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
