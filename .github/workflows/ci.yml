@@ -29,7 +29,7 @@ jobs:
       - name: ShellCheck
         run: docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:v0.10.0 install.sh update.sh dev.sh
       - name: Typprüfung
-        run: npx tsc -p tsconfig.json && npx tsc -p tsconfig.web.json
+        run: npx tsc -p tsconfig.json && npx tsc -p src/public/tsconfig.json
       - name: Tests
         run: node --test tests/*.test.js
         env:
@@ -63,7 +63,7 @@ jobs:
     name: Browser-Smoke-Test
     runs-on: ubuntu-24.04
     container:
-      image: mcr.microsoft.com/playwright:v1.55.0-noble
+      image: mcr.microsoft.com/playwright:v1.55.1-noble
       options: --ipc=host
     steps:
       - uses: actions/checkout@v4

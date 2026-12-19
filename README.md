@@ -129,12 +129,12 @@ Node muss nicht installiert sein, läuft alles über Docker:
 - [BETRIEB](docs/BETRIEB.md): Update, Backup, Zugriff, Smart Auto, FTP, Heizung, Strava
 - [HARDWARETEST](docs/HARDWARETEST.md): Checkliste, bevor's ernst wird
 - [ARCHITEKTUR](docs/ARCHITEKTUR.md): wie's innen aussieht
-- [CHANGELOG](CHANGELOG.md) und [CONTRIBUTING](CONTRIBUTING.md)
+- [CHANGELOG](docs/CHANGELOG.md) und [CONTRIBUTING](.github/CONTRIBUTING.md)
 
 ## Sonstiges
 
 Ich fahr damit fast jeden Tag, das Ding wird also benutzt. Bugs gern als
-[Issue](https://github.com/Florian1900/smart-rad/issues), Sicherheitsprobleme bitte nach [SECURITY.md](SECURITY.md).
+[Issue](https://github.com/Florian1900/smart-rad/issues), Sicherheitsprobleme bitte nach [SECURITY.md](.github/SECURITY.md).
 Wenn's bei dir mit anderer Hardware läuft, freu ich mich über eine kurze Rückmeldung.
 
 MIT-Lizenz, siehe [LICENSE](LICENSE). Die Schrift Barlow Semi Condensed steht unter der SIL Open Font License

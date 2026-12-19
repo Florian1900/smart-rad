@@ -36,7 +36,7 @@ cmd_lint() {
     docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:v0.10.0 install.sh update.sh dev.sh
 }
 cmd_format() { deps; run "$IMAGE" npx prettier --write .; }
-cmd_check() { deps; run "$IMAGE" npx tsc -p tsconfig.json && run "$IMAGE" npx tsc -p tsconfig.web.json; }
+cmd_check() { deps; run "$IMAGE" npx tsc -p tsconfig.json && run "$IMAGE" npx tsc -p src/public/tsconfig.json; }
 
 cmd_mock() {
   # Fester Name + Aufräumen: Der Container endet auch, wenn nur dieses Skript beendet wird.
@@ -68,7 +68,7 @@ cmd_firmware() {
     done'
 }
 
-PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.55.0-noble
+PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.55.1-noble
 cmd_smoke() {
   deps
   run --init --ipc=host "$PLAYWRIGHT_IMAGE" node tests/browser/smoke.mjs

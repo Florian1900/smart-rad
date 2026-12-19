@@ -41,4 +41,4 @@ Docker-Image baut und seine Module lädt, sowie den Browser-Test (Playwright).
 
 ## Aufbau
 
-Siehe [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
+Siehe [docs/ARCHITEKTUR.md](../docs/ARCHITEKTUR.md).

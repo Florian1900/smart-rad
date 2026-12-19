@@ -13,4 +13,5 @@ README.md
 .update-previous
 *.zip
 hardware
+src/public/tsconfig.json
 node_modules

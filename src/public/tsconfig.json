@@ -12,5 +12,5 @@
     "strict": false,
     "skipLibCheck": true
   },
-  "include": ["src/public/**/*.js"]
+  "include": ["**/*.js"]
 }
