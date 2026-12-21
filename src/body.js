@@ -39,6 +39,8 @@ const BAND_W = 25;
 const BAND_SLACK_W = 20;
 /** Unter dieser Leistung wird nicht verglichen (W). */
 const DRIFT_MIN_W = 80;
+/** Fällt der Puls beim Treten aus, verblasst die Drift nur so langsam (s). */
+const DRIFT_HOLD_TAU_S = 90 * 60;
 /** So viel Anstieg gilt noch als normal (bpm), danach Prozentpunkte Kühlbedarf je bpm, höchstens DRIFT_MAX. */
 const DRIFT_FREE_BPM = 5;
 const DRIFT_PER_BPM = 1.2;
@@ -52,7 +54,8 @@ export const DRIFT_MAX = 15;
 export const newDrift = () => ({power: null, hr: null, band: null, bandSeconds: 0, low: {}, bpm: 0});
 
 /**
- * Einen Schritt weiterrechnen (verändert d). Fehlt der Puls oder wird nicht getreten, klingt die Drift ab.
+ * Einen Schritt weiterrechnen (verändert d). Ohne Treten klingt die Drift ab; fällt nur der Puls aus, bleibt sie
+ * lange stehen – die Hitze ist ja noch da.
  * @param {Drift} d
  * @param {number} dt Sekunden
  * @param {number | null | undefined} power
@@ -60,9 +63,11 @@ export const newDrift = () => ({power: null, hr: null, band: null, bandSeconds: 
  * @returns {number} Puls-Anstieg bei gleicher Leistung (bpm)
  */
 export function stepDrift(d, dt, power, hr) {
-  if (!finite(power) || !finite(hr) || /** @type {number} */ (power) < DRIFT_MIN_W) {
+  const riding = finite(power) && /** @type {number} */ (power) >= DRIFT_MIN_W;
+  if (!riding || !finite(hr)) {
     d.bandSeconds = 0;
-    d.bpm *= Math.exp(-dt / 300);
+    d.hr = null; // nach der Lücke frisch mitteln
+    d.bpm *= Math.exp(-dt / (riding ? DRIFT_HOLD_TAU_S : 300));
     return d.bpm;
   }
   const k = 1 - Math.exp(-dt / 60);

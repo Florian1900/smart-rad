@@ -228,17 +228,19 @@ export function coolSheetView(snap) {
   const power = c.smart?.fanPower;
   const known = power === 'an' || power === 'aus';
   const autoPower = Boolean(c.powerButton) && c.smart?.autoPower !== false;
+  // 4.5: Eine Stufentaste schaltet den Lüfter ein – dann gibt es „Aus“ statt Power, und der Zustand ist egal.
+  const levelStarts = Boolean(c.smart?.levelStarts);
   // Start mit ausgeschaltetem Lüfter: Smart Auto wärmt ohne Wind auf, oder die Automatik schaltet selbst ein.
   const offOk = (c.algorithm === 'smart' && smartOk) || autoPower;
   const canStart = !running && Boolean(c.canArm?.ok);
   /** @type {{action: string, label: string, primary: boolean}[]} */
   const starts = !canStart
     ? []
-    : autoPower && known && (power === 'an' || offOk)
+    : autoPower && (levelStarts || (known && (power === 'an' || offOk)))
       ? // Zustand bekannt und Smart Auto schaltet selbst: ein Knopf genügt.
         [
           {
-            action: power === 'an' ? 'auto_start_on' : 'auto_start_off',
+            action: levelStarts ? 'auto_start_any' : power === 'an' ? 'auto_start_on' : 'auto_start_off',
             label: 'Automatik starten',
             primary: true,
           },
@@ -260,7 +262,7 @@ export function coolSheetView(snap) {
       action: `manual_${i + 1}`,
       short: shortLevel(label),
       label,
-      sent: sent === i + 1,
+      sent: sent === i + 1 && !(levelStarts && power === 'aus'),
     })),
     lastCommand: c.lastCommand ?? null,
     power: c.powerButton
@@ -272,6 +274,9 @@ export function coolSheetView(snap) {
         }
       : null,
     autoPower: c.powerButton && c.smart ? autoPower : null,
+    levelStarts: c.powerButton && c.smart ? levelStarts : null,
+    // Stufe von Hand hält Smart Auto nicht an, „Klassisch“ schon (Server: control.js chooseLevel).
+    handStops: !(c.mode === 'Automatik' && c.algorithm === 'smart' && c.smart?.autoPower !== false),
     starts,
     suppressed: Boolean(c.smart?.autoSuppressed),
     recommendation: smart?.recommendation ?? null,
@@ -368,7 +373,7 @@ export function migrateRideFields(p) {
 }
 
 /** Senden sofort über die Funkstation (Stufen, Power, Boost) – ohne Verbindung gesperrt. */
-const RADIO_ACTIONS = new Set(['boost_start', 'toggle_power', 'fan_power_on', 'fan_power_off']);
+const RADIO_ACTIONS = new Set(['boost_start', 'toggle_power', 'fan_off', 'fan_power_on', 'fan_power_off']);
 
 /**
  * Geht die Lüfter-Aktion gerade nicht, weil die Funkstation getrennt ist?
@@ -418,6 +423,7 @@ export function fanAsk(action, c) {
     case 'boost_start':
       // Lüfter an, oder bekannt aus und Smart Auto schaltet selbst ein: ohne Rückfrage.
       return c?.smart?.fanPower === 'an' ||
+        c?.smart?.levelStarts ||
         (c?.smart?.fanPower === 'aus' && c?.powerButton && c?.smart?.autoPower !== false)
         ? {confirm: '', dialog: null}
         : {
@@ -447,10 +453,12 @@ export function fanAsk(action, c) {
       return {confirm: 'FAN_ON', dialog: null};
     case 'auto_start_off':
       return {confirm: 'FAN_OFF', dialog: null};
+    case 'auto_start_any':
+      return {confirm: 'FAN_ANY', dialog: null};
     default:
       return {confirm: '', dialog: null};
   }
 }
 
 /** Server-Aktion zu einer Oberflächen-Aktion (zwei Startknöpfe, eine Server-Aktion). @param {string} a */
-export const serverAction = a => (a === 'auto_start_on' || a === 'auto_start_off' ? 'auto_start' : a);
+export const serverAction = a => (/^auto_start_(on|off|any)$/.test(a) ? 'auto_start' : a);

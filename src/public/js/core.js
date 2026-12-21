@@ -723,7 +723,7 @@ export function smartPanelView(c) {
     ? 'Ein/Aus von Hand (ohne Power-Taste).'
     : s.autoPower === false
       ? 'Ein/Aus nur als Empfehlung.'
-      : s.fanPower === 'an' || s.fanPower === 'aus'
+      : s.levelStarts || s.fanPower === 'an' || s.fanPower === 'aus'
         ? 'Smart Auto schaltet den Lüfter selbst ein und aus.'
         : 'Lüfterzustand unbekannt – bitte „an“ oder „aus“ angeben.';
   const hint = !s.available
@@ -759,7 +759,7 @@ export function smartPanelView(c) {
     canStartOff: active && !running,
     autoPower: Boolean(c.powerButton) && s.autoPower !== false,
     fanPower: s.fanPower ?? 'unbekannt',
-    fanUnknown: Boolean(c.powerButton) && s.fanPower !== 'an' && s.fanPower !== 'aus',
+    fanUnknown: Boolean(c.powerButton) && !s.levelStarts && s.fanPower !== 'an' && s.fanPower !== 'aus',
     suppressed: Boolean(s.autoSuppressed),
   };
 }
@@ -826,7 +826,8 @@ export function coolbarView(c, fanPresent = true) {
     show.push('comfort_cold', 'comfort_ok', 'comfort_warm');
     show.push(boostLeft > 0 ? 'boost_stop' : 'boost_start');
     // Zustand unbekannt (Fernbedienung, Fehlschlag): kurze Angabe, dann schaltet die Automatik wieder selbst.
-    if (c.powerButton && s && s.fanPower !== 'an' && s.fanPower !== 'aus' && !s.powerBusy)
+    // Schaltet eine Stufentaste ein (4.5), braucht es die Angabe nicht.
+    if (c.powerButton && s && !s.levelStarts && s.fanPower !== 'an' && s.fanPower !== 'aus' && !s.powerBusy)
       show.push('fan_state_on', 'fan_state_off');
     else if (askFan) show.push('fan_state_off');
   }

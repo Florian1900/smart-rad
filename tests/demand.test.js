@@ -214,7 +214,8 @@ test('4.1: Wärmestau baut sich in Pausen ab und zählt in der Kälte erst bei h
   assert.ok(peak > 15, `Wärmestau ${peak}`);
   assert.ok(out.at(-1).heat < peak * 0.45, `nach 15 min Pause noch ${out.at(-1).heat}`);
   const cold = simulate(() => 0.6 * FTP, {seconds: minute(40), temp: 4}).out;
-  assert.equal(cold.at(-1).heat, 0, 'locker bei 4 °C: kein Wärmestau');
+  assert.ok(cold.at(-1).heat < 12, 'locker bei 4 °C: wenig Wärmestau');
+  assert.ok(cold.every(o => o.level === 0));
 });
 
 test('4.1: Wärmestau zählt die Leistung, nicht den Puls (der steigt selbst mit der Wärme)', () => {

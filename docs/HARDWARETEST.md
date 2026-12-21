@@ -17,7 +17,10 @@ Jeden Punkt abhaken; bei einem Fehler das Log des ESP32 (`esphome logs sensorsta
 - [ ] SMART RAD → Einstellungen → Geräte und Verbindungen: Funkstation „Verbunden“, Adresse mit „(mDNS)“
       (oder „fest konfiguriert“).
 - [ ] Fahren → Kühlung → Stufe von Hand: I, II, III einzeln senden – Lüfter wechselt jeweils hörbar.
-- [ ] Power-Taste (mit Bestätigung): Lüfter schaltet um.
+- [ ] **Lüfter aus, dann Stufe I senden:** Er läuft los → _Kühlung → Ein und aus_ „Stufentaste schaltet den Lüfter
+      ein“ bleibt an. Läuft er nicht los: Schalter aus.
+- [ ] „Aus“ (Kühlung → Stufe von Hand) schaltet aus – auch direkt danach noch einmal gedrückt (kurz an, dann aus).
+      Mit dem Schalter auf aus steht dort die Power-Taste: Lüfter schaltet um.
 - [ ] Ab Firmware 3.1: im Webinterface der Funkstation zweimal schnell „Power umschalten“ → nur einmal gefunkt,
       Log „Power-Taste verworfen“. Stufe und Power direkt nacheinander → beide kommen an.
 

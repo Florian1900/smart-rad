@@ -60,7 +60,12 @@ test(
       assert.equal(rig.fan.presses.length, presses + 1);
       assert.equal(rig.fan.presses.at(-1), 'Stufe III');
       const status = await rig.status();
-      assert.equal(status.control.mode, 'Manuell', 'manuelle Taste beendet die Automatik');
+      assert.equal(
+        status.control.mode,
+        'Automatik',
+        'Stufe von Hand gilt 10 min, Smart Auto läuft weiter (4.5)',
+      );
+      assert.equal(status.control.smart.fanPower, 'an', 'eine gesendete Stufe schaltet den Lüfter ein');
 
       // Sensorstation startet neu: Neustart gezählt, Verbindung kommt von selbst wieder, Daten fließen.
       rig.sim.uptime = 0;

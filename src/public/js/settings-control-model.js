@@ -621,6 +621,7 @@ export function atLimit(raw, dir, spec) {
 /** Aktionen des Servers (src/control.js record) in Worten. Texte ohne Eintrag zeigt die Liste wie geliefert. */
 export const ACTION_LABELS = {
   toggle_power: 'Power-Taste gesendet',
+  fan_off: 'Lüfter aus (von Hand)',
   auto_start: 'Automatik freigegeben',
   auto_stop: 'Automatik gestoppt',
   simulation_start: 'Simulation gestartet',

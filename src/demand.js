@@ -72,25 +72,39 @@ export const HEAT = Object.freeze({
  * Prozentpunkte je Anstrengung, schneller auf und ab, und mit Wind auch negativ (Auskühlen).
  */
 export const COLD = Object.freeze({
-  gain: 50,
-  riseTau: 12 * 60,
+  gain: 140,
+  riseTau: 6 * 60,
   fallTau: 8 * 60,
+  /** Grenzen der Wärmebilanz: Stau (nähert sich an, statt mit harter Arbeit immer weiter zu wachsen), Auskühlung */
+  maxHeat: 27,
   minHeat: -15,
+  /** Dicke Kleidung und Schweiß: ruhende kalte Luft führt nur diesen Anteil von stillAirCapacity ab */
+  stillAir: 0.5,
   /** Belastungsspeicher klingt um diesen Anteil schneller ab */
   fallFaster: 0.4,
   /** Anteil, zu dem beim Lockerlassen das 15-s-Mittel statt des trägen 3-min-Mittels zählt */
   easeQuick: 0.7,
-  /** Stufe I beginnt so viele Prozentpunkte früher: im Kalten nicht erst durchschwitzen, dann friert man */
-  firstEarlier: 4,
+  /**
+   * Schwellen verschieben (Prozentpunkte, Index = Stufe): I früher – nicht erst durchschwitzen, sonst friert man im
+   * Wind; II und III später – starker Wind kühlt in der Kälte viel mehr als im warmen Raum.
+   */
+  shiftAt: [0, -4, 12, 6],
+  /** Haltezeit I → II länger (s): erst wirken lassen */
+  secondHoldMore: 60,
   /** Haltezeit I → Aus kürzer (s) */
   offHoldLess: 80,
 });
+/** 4.5: Puls gegen Leistung: Mittelung (s), und so langsam verblasst der Anteil, wenn der Puls fehlt (s). */
+const HR_EXTRA_TAU_S = 180;
+const HR_HOLD_TAU_S = 90 * 60;
 /** 4.5: Aus-Wunsch bis zum Ausschalten (s): normal und in der Kälte während der Fahrt. */
 export const OFF_DELAY_S = 120;
 export const OFF_DELAY_COLD_S = 45;
 /** 4.5: Rückmeldung – so lange bleibt die gewünschte Stufe mindestens (s), Abklingen des Rests, Abstand zur Schwelle. */
 export const FEEDBACK_HOLD_S = 300;
 export const FEEDBACK_TAU_S = 20 * 60;
+/** 4.5: „Stufe von Hand“ bei laufendem Smart Auto: so lange gilt genau diese Stufe (s), danach regelt es weiter. */
+export const CHOICE_HOLD_S = 600;
 const FEEDBACK_MARGIN = 4;
 const FEEDBACK_MIN = 6;
 /** Persönliche Verschiebung (gelernt + gerade gemeldet) höchstens so groß. */
@@ -251,12 +265,16 @@ export function stillAirCapacity(temp, trust, s = SMART_DEFAULTS) {
 const levelName = l => (l === 0 ? 'Aus' : ['I', 'II', 'III'][l - 1]);
 const round1 = (/** @type {number} */ v) => Math.round(v * 10) / 10;
 const de1 = (/** @type {number} */ v) => v.toFixed(1).replace('.', ',');
-/** Aufwärtsschwelle: Stufe I im Kalten etwas früher. @param {number} l @param {number} [cold] */
+/** Schwellen aufwärts und abwärts, in der Kälte verschoben (COLD). @param {number} l @param {number} [cold] */
 const up = (l, cold = 0) => {
   const {at, hold} = /** @type {{at: number, hold: number}} */ (UP[l]);
-  return {at: l === 1 ? at - COLD.firstEarlier * cold : at, hold};
+  return {at: at + COLD.shiftAt[l] * cold, hold: hold + (l === 2 ? COLD.secondHoldMore * cold : 0)};
 };
-const down = (/** @type {number} */ l) => /** @type {{at: number, hold: number}} */ (DOWN[l]);
+/** @param {number} l @param {number} [cold] */
+const down = (l, cold = 0) => {
+  const {at, hold} = /** @type {{at: number, hold: number}} */ (DOWN[l]);
+  return l === 1 ? {at, hold: hold - COLD.offHoldLess * cold} : {at: at + COLD.shiftAt[l] * cold, hold};
+};
 
 /** Alles, was sich der Automat merkt – ein reines Datenobjekt, damit der Ausblick auf einer Kopie rechnen kann. */
 const newMemory = () => ({
@@ -277,9 +295,14 @@ const newMemory = () => ({
   /** @type {{level: number, since: number} | null} */
   candidate: null,
   drift: newDrift(),
+  /** So viel mehr Anstrengung zeigt der Puls als die Leistung (gemittelt, 0…1) – für den Fall, dass er ausfällt */
+  hrExtra: 0,
   /** Rest der letzten Rückmeldung über das Gelernte hinaus (Prozentpunkte), klingt ab */
   moment: 0,
-  /** @type {{dir: number, level: number, until: number} | null} Rückmeldung: Stufe bis dahin nicht zurücknehmen */
+  /**
+   * Rückmeldung: Stufe bis dahin nicht zurücknehmen; exact (von Hand gewählt): genau diese Stufe.
+   * @type {{dir: number, level: number, until: number, exact?: boolean} | null}
+   */
   pin: null,
   /** Kühlbedarf ohne Rückmeldung und Gelerntes, ungedeckelt (für die nächste Rückmeldung) */
   base: 0,
@@ -328,9 +351,62 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}, sample
     m.candidate = null;
     m.floorUntil = null;
     m.drift = newDrift();
+    m.hrExtra = 0;
     m.moment = 0;
     m.pin = null;
   };
+
+  /**
+   * Eine Rückmeldung verarbeiten: Stufe setzen und halten, Kühlbedarf passend verschieben, merken.
+   * @param {number} t
+   * @param {-1 | 0 | 1} dir mehr Wind, weniger Wind, passt
+   * @param {number} from Stufe, die weht
+   * @param {number} to gewünschte Stufe
+   * @param {number} holdSeconds
+   * @param {boolean} exact genau diese Stufe halten (von Hand gewählt)
+   * @param {string | null} at Zeitstempel fürs Gedächtnis, null = nicht merken
+   * @returns {FeedbackResult}
+   */
+  function tell(t, dir, from, to, holdSeconds, exact, at) {
+    const before = learnedNow() + m.moment;
+    let total = before;
+    if (dir !== 0) {
+      // Genau so weit verschieben, dass die neue Stufe auch ohne Haltezeit bestehen bleibt. Geht es nicht mehr
+      // höher oder tiefer, nur ein kleiner Schritt.
+      const eff = m.base + before;
+      const need =
+        dir > 0
+          ? up(Math.max(1, to), m.cold).at + FEEDBACK_MARGIN
+          : down(to + 1, m.cold).at - FEEDBACK_MARGIN;
+      const step = to === from ? 0 : need - eff;
+      const by = dir > 0 ? Math.max(FEEDBACK_MIN, step) : Math.min(-FEEDBACK_MIN, step);
+      total = clamp(before + by, -SHIFT_MAX, SHIFT_MAX);
+      if (dir > 0) m.warmDone = Infinity;
+      else m.floorUntil = null;
+    }
+    if (dir !== 0 || exact) {
+      m.level = to;
+      m.pin = {dir, level: to, until: t + holdSeconds * 1000, exact};
+      m.candidate = null;
+    }
+    /** @type {import('./body.js').ComfortSample | null} */
+    let sample = null;
+    if (at !== null) {
+      sample = {
+        at,
+        temp: m.temp === null ? null : round1(m.temp),
+        load: Math.round(clamp(m.load, 0, 110)),
+        shift: round1(total),
+        label: dir > 0 ? 'zu warm' : dir < 0 ? 'zu kalt' : 'passt',
+      };
+      const repeat =
+        lastFeedback !== null && lastFeedback.dir === dir && t - lastFeedback.t < FEEDBACK_MERGE_S * 1000;
+      known = [...(repeat ? known.slice(0, -1) : known), sample].slice(-COMFORT_MEMORY);
+      lastFeedback = {t, dir};
+    }
+    m.moment = total - learnedNow();
+    return {from, to, limit: dir !== 0 && to === from, sample};
+  }
 
   const auto = {
     get state() {
@@ -371,7 +447,7 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}, sample
       m.floorUntil = t + minutes * 60_000;
       if (m.level === 0) m.level = 1;
       m.candidate = null;
-      if (m.pin && m.pin.dir < 0) m.pin = null;
+      if (m.pin && (m.pin.dir < 0 || m.pin.level === 0)) m.pin = null;
     },
     /** Bekannter Zustand von außen (manuell geschaltet, Boost vorbei …). @param {number} l */
     assume(l) {
@@ -398,40 +474,21 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}, sample
       let to = m.level;
       if (dir > 0) to = Math.max(m.level, Math.min(3, from + 1));
       else if (dir < 0) to = Math.min(m.level, Math.max(0, from - 1));
-      const before = learnedNow() + m.moment;
-      let total = before;
-      if (dir !== 0) {
-        // Genau so weit verschieben, dass die neue Stufe auch ohne Haltezeit bestehen bleibt. Geht es nicht mehr
-        // höher oder tiefer, nur ein kleiner Schritt.
-        const eff = m.base + before;
-        const need =
-          dir > 0 ? up(Math.max(1, to), m.cold).at + FEEDBACK_MARGIN : down(to + 1).at - FEEDBACK_MARGIN;
-        const step = to === from ? 0 : need - eff;
-        const by = dir > 0 ? Math.max(FEEDBACK_MIN, step) : Math.min(-FEEDBACK_MIN, step);
-        total = clamp(before + by, -SHIFT_MAX, SHIFT_MAX);
-        if (dir > 0) m.warmDone = Infinity;
-        else m.floorUntil = null;
-        m.level = to;
-        m.pin = {dir, level: to, until: t + FEEDBACK_HOLD_S * 1000};
-        m.candidate = null;
-      }
-      /** @type {import('./body.js').ComfortSample | null} */
-      let sample = null;
-      if (learn) {
-        sample = {
-          at,
-          temp: m.temp === null ? null : round1(m.temp),
-          load: Math.round(clamp(m.load, 0, 110)),
-          shift: round1(total),
-          label: dir > 0 ? 'zu warm' : dir < 0 ? 'zu kalt' : 'passt',
-        };
-        const repeat =
-          lastFeedback !== null && lastFeedback.dir === dir && t - lastFeedback.t < FEEDBACK_MERGE_S * 1000;
-        known = [...(repeat ? known.slice(0, -1) : known), sample].slice(-COMFORT_MEMORY);
-        lastFeedback = {t, dir};
-      }
-      m.moment = total - learnedNow();
-      return {from, to, limit: dir !== 0 && to === from, sample};
+      return tell(t, dir, from, to, FEEDBACK_HOLD_S, false, learn ? at : null);
+    },
+    /**
+     * 4.5: Stufe von Hand gewählt (0 = Aus), während Smart Auto regelt: gilt CHOICE_HOLD_S lang genau so. Danach
+     * regelt Smart Auto weiter – der Kühlbedarf ist dann so verschoben, dass die Stufe zur Lage passt.
+     * @param {number} t
+     * @param {number} level 0…3
+     * @param {{fan?: number | null, learn?: boolean, at?: string}} [o] wie bei feedback
+     * @returns {FeedbackResult}
+     */
+    choose(t, level, {fan = null, learn = true, at = new Date().toISOString()} = {}) {
+      const from = typeof fan === 'number' ? clamp(Math.round(fan), 0, 3) : m.level;
+      const to = clamp(Math.round(level), 0, 3);
+      const dir = to > from ? 1 : to < from ? -1 : 0;
+      return tell(t, dir, from, to, CHOICE_HOLD_S, true, learn ? at : null);
     },
     /**
      * 4.5: Ausblick – nächster Stufenwechsel, wenn alles so bleibt wie jetzt (rechnet auf einer Kopie).
@@ -506,17 +563,24 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}, sample
         parts.power !== null && now15 !== null
           ? parts.power - Math.max(0, parts.power - now15) * COLD.easeQuick * cold
           : null;
-      const target = 100 * Math.max(eased ?? 0, parts.hr ?? 0);
+      // Fällt der Puls mitten in der Fahrt aus (Gurt still), bleibt sein Anteil: Wer gerade noch mehr Puls hatte,
+      // als die Leistung erwarten lässt, kühlt nicht ab, nur weil der Gurt schweigt.
+      if (parts.hr !== null && parts.power !== null && pedaling)
+        m.hrExtra += (Math.max(0, parts.hr - parts.power) - m.hrExtra) * (1 - Math.exp(-dt / HR_EXTRA_TAU_S));
+      else if (parts.hr === null) m.hrExtra *= Math.exp(-dt / HR_HOLD_TAU_S);
+      const hr = parts.hr ?? (eased !== null && pedaling ? eased + m.hrExtra : 0);
+      const target = 100 * Math.max(eased ?? 0, hr);
       const tau = target > m.load ? s.riseTau : s.fallTau * (1 - COLD.fallFaster * cold);
       m.load += (target - m.load) * (1 - Math.exp(-dt / tau));
       m.load = clamp(m.load, 0, 110);
       // Wärmebilanz: Arbeit (Leistung, sonst Puls) gegen das, was ruhende Luft und – in der Kälte – der Wind abführen.
       const heatIn = parts.power ?? parts.hr ?? 0;
       const fan = typeof inputs.fan === 'number' ? clamp(Math.round(inputs.fan), 0, 3) : m.level;
-      const surplus = heatIn - stillAirCapacity(inputs.temp, trust, s) - WIND[fan] * cold;
+      const surplus =
+        heatIn - stillAirCapacity(inputs.temp, trust, s) * mix(1, COLD.stillAir) - WIND[fan] * cold;
       const heatTarget =
         surplus >= 0
-          ? mix(HEAT.gain, COLD.gain) * surplus
+          ? mix(HEAT.gain * surplus, COLD.maxHeat * (1 - Math.exp((-COLD.gain * surplus) / COLD.maxHeat)))
           : fan > 0
             ? Math.max(COLD.minHeat * cold, COLD.gain * cold * surplus)
             : 0;
@@ -558,9 +622,11 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}, sample
           want = l;
           break;
         }
-      if (want === m.level && m.level > 0 && demand <= down(m.level).at) want = m.level - 1;
+      if (want === m.level && m.level > 0 && demand <= down(m.level, cold).at) want = m.level - 1;
       // Während des Aufwärmens bleibt der Lüfter aus – außer bei sehr hoher Belastung (≥ Schwelle III).
       if (warming && want > 0 && demand < up(3).at) want = 0;
+      // In der Kälte sanft anfangen: von Aus immer erst Stufe I.
+      if (m.level === 0 && cold >= 0.5) want = Math.min(want, 1);
       // Vom Nutzer angefordert: nicht unter Stufe I.
       if (m.floorUntil !== null) {
         if (t >= m.floorUntil) m.floorUntil = null;
@@ -569,6 +635,7 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}, sample
       // Rückmeldung: die gemeldete Richtung wird eine Weile nicht zurückgenommen.
       if (m.pin !== null) {
         if (t >= m.pin.until) m.pin = null;
+        else if (m.pin.exact) want = m.pin.level;
         else want = m.pin.dir > 0 ? Math.max(want, m.pin.level) : Math.min(want, m.pin.level);
       }
 
@@ -576,8 +643,7 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}, sample
       let next = null;
       if (want !== m.level) {
         if (m.candidate?.level !== want) m.candidate = {level: want, since: t};
-        const hold =
-          want > m.level ? up(want).hold : down(m.level).hold - (m.level === 1 ? COLD.offHoldLess * cold : 0);
+        const hold = want > m.level ? up(want, cold).hold : down(m.level, cold).hold;
         const left = hold - (t - m.candidate.since) / 1000;
         if (left <= 0) {
           m.level = want;
@@ -587,7 +653,9 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}, sample
 
       const pct = Math.round(demand);
       let reason;
-      if (m.pin !== null)
+      if (m.pin?.exact)
+        reason = `Von Hand ${levelName(m.level)} – noch ${Math.max(1, Math.ceil((m.pin.until - t) / 60_000))} min, dann regelt Smart Auto · Kühlbedarf ${pct} %`;
+      else if (m.pin !== null)
         reason = `„${m.pin.dir > 0 ? 'Zu warm' : 'Zu kalt'}“ gemeldet → ${levelName(m.level)} · Kühlbedarf ${pct} %`;
       else if (warming)
         reason = `Aufwärmen ohne Wind: noch ${Math.ceil(warmupLeftSeconds / 60)} min (Raum ${temp !== null ? de1(temp) + ' °C' : 'unbekannt'}) · Kühlbedarf ${pct} %`;
@@ -628,7 +696,7 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}, sample
  * @returns {'kühl' | 'angenehm' | 'warm'}
  */
 export function feelAt(sum, fan, cold = 0) {
-  const lo = fan === 0 ? -20 : down(fan).at,
+  const lo = fan === 0 ? -20 : down(fan, cold).at,
     hi = fan === 3 ? 105 : up(fan + 1, cold).at;
   const p = (sum - lo) / (hi - lo);
   return p < 0.15 ? 'kühl' : p > 0.85 ? 'warm' : 'angenehm';

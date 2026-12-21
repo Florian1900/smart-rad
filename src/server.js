@@ -128,7 +128,7 @@ function run() {
         athlete: () => workouts?.athlete() ?? null,
         // Ohne Freigabe: Smart Auto ist frei und die Automatik startet beim Losfahren (abschaltbar unter
         // Kühlung). Power drückt sie weiterhin nie.
-        smartDefaults: {released: true, algorithm: 'smart', autoArm: true},
+        smartDefaults: {released: true, algorithm: 'smart', autoArm: true, levelStarts: true},
       })
     : null;
   let auth, workouts;

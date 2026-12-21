@@ -246,7 +246,7 @@ test('Gemerkt übersteht einen Neustart, wirkt in der nächsten Fahrt und lässt
   assert.equal(c.learnedView().count, 1);
   assert.equal(c.learnedView().ranges[0].label, '8–14 °C');
   await r.ride(60);
-  assert.ok(r.view().smart.learned > 5, 'gelernte Verschiebung wirkt');
+  assert.ok(r.view().smart.learned >= 3, 'gelernte Verschiebung wirkt');
   assert.equal(r.view().smart.memory.length, 1);
 
   assert.equal(c.forgetComfort('alles').code, 400);

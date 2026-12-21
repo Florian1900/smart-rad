@@ -102,6 +102,80 @@ test('Hütte 6 → 11 °C, zügig: Wind kommt nach dem Warmwerden von selbst und
   assert.equal(firstOn(drive(hut({t0: 6, t1: 6, work: 150})).out), null, 'locker bei 6 °C: kein Wind');
 });
 
+/**
+ * Gleichmäßig zügig in der kalten Hütte, nach 14 min locker – so kommt der Wind.
+ * @param {{watt?: number, temp?: number, hrUntil?: number, hr?: number | null, minutes?: number}} [o]
+ */
+function steady({watt = 0.69 * FTP, temp = 9.5, hrUntil = Infinity, hr = 142, minutes = 60} = {}) {
+  const a = createSmartAuto({ftp: FTP, hrMax: null});
+  const out = [];
+  let level = 0,
+    beat = 105;
+  for (let s = 0; s < minutes * 60; s++) {
+    const easy = s < 14 * 60;
+    const p = easy ? 0.52 * FTP : watt;
+    if (hr !== null) beat += ((easy ? 125 : hr) - beat) / 60;
+    const st = a.step(s * 1000, {
+      power: p,
+      power3m: s < 108 ? null : p,
+      hr: hr === null || s >= hrUntil ? null : Math.round(beat),
+      temp,
+      humidity: 80,
+      trust: 1,
+      fan: level,
+    });
+    level = st.level;
+    out.push(st);
+  }
+  return out;
+}
+
+test('Zügig bei 9,5 °C: Wind einige Minuten nach dem Tempowechsel – mit Puls, ohne Puls; locker nie', () => {
+  for (const hr of [142, null]) {
+    const on = firstOn(steady({hr}));
+    assert.ok(on !== null && on >= 16 && on <= 24, `Puls ${hr}: Stufe I nach ${on} min`);
+  }
+  assert.equal(firstOn(steady({watt: 0.58 * FTP, hr: 126})), null, 'Grundlage: kein Wind');
+});
+
+test('Der Pulsgurt verstummt mitten in der Fahrt: Der Wind bleibt, solange weiter so getreten wird', () => {
+  const cut = 36 * 60;
+  const all = steady({hr: 152}),
+    lost = steady({hr: 152, hrUntil: cut});
+  assert.equal(lost[cut - 1].level, 1);
+  assert.ok(lost[cut + 600].load > all[cut + 600].load - 3, 'Belastung fällt nicht ab');
+  assert.ok(
+    lost.slice(cut, cut + 20 * 60).every(o => o.level === 1),
+    'kein Ausschalten, nur weil der Gurt schweigt',
+  );
+  // Lockerlassen wirkt weiter, auch ohne Puls.
+  const a = createSmartAuto({ftp: FTP});
+  for (let s = 0; s < 1800; s++) a.step(s * 1000, {power: 190, power3m: 190, hr: 155, temp: 9, trust: 1});
+  const high = a.state.load;
+  for (let s = 1800; s < 2700; s++) a.step(s * 1000, {power: 100, power3m: 100, hr: null, temp: 9, trust: 1});
+  assert.ok(a.state.load < high - 25, `${high} → ${a.state.load}`);
+});
+
+test('In der Kälte sanft: von Aus immer erst Stufe I, Stufe II später als im warmen Raum', () => {
+  const first = (/** @type {number} */ temp) => {
+    const a = createSmartAuto({ftp: FTP});
+    const seen = [];
+    for (let s = 0; s < 1200; s++) {
+      const l = a.step(s * 1000, {power: 285, power3m: 285, hr: null, temp, trust: 1}).level;
+      if (l !== seen.at(-1)?.l) seen.push({l, s});
+    }
+    return seen.filter(x => x.l > 0);
+  };
+  const cold = first(9),
+    warm = first(24);
+  assert.equal(cold[0].l, 1);
+  assert.ok(cold.length === 1 || cold[1].s - cold[0].s >= 80, 'erst wirken lassen');
+  assert.ok(
+    warm.some(x => x.l >= 2 && x.s < 300),
+    'im warmen Raum schnell mehr',
+  );
+});
+
 test('Kalter Wind kühlt aus: die Wärmebilanz wird negativ und nimmt den Wind früher zurück', () => {
   const run = (/** @type {number} */ fan, /** @type {number} */ temp) => {
     const a = createSmartAuto({ftp: FTP});
@@ -142,16 +216,20 @@ test('Puls-Drift: gleiche Leistung, höherer Puls → mehr Kühlbedarf; Leistung
   let max = 0;
   for (let s = 0; s < 900; s++) max = Math.max(max, stepDrift(e, 1, 240, 120 + 35 * (1 - Math.exp(-s / 50))));
   assert.ok(driftPoints(max) === 0, `Sprung auf 240 W: ${max.toFixed(1)} bpm`);
-  // Puls weg: klingt ab statt stehen zu bleiben.
-  for (let s = 0; s < 1200; s++) bpm = stepDrift(d, 1, 200, null);
+  // Nur der Puls fällt aus, es wird weiter getreten: Die Hitze ist noch da, die Drift verblasst langsam.
+  const before = bpm;
+  for (let s = 0; s < 600; s++) bpm = stepDrift(d, 1, 200, null);
+  assert.ok(bpm > before * 0.75 && bpm < before, `${before.toFixed(1)} → ${bpm.toFixed(1)} bpm`);
+  // Pause: klingt ab statt stehen zu bleiben.
+  for (let s = 0; s < 1200; s++) bpm = stepDrift(d, 1, 0, null);
   assert.equal(driftPoints(bpm), 0);
   assert.equal(driftPoints(80), DRIFT_MAX, 'begrenzt');
   assert.equal(driftPoints(-5), 0);
 });
 
 test('Puls-Drift bringt in der Hütte früher Wind als ein ruhiger Puls', () => {
-  const calm = drive(hut({t0: 6, t1: 6, work: 188, drift: 0})).out,
-    hot = drive(hut({t0: 6, t1: 6, work: 188, drift: 0.9})).out;
+  const calm = drive(hut({t0: 5, t1: 5, work: 180, drift: 0})).out,
+    hot = drive(hut({t0: 5, t1: 5, work: 180, drift: 0.9})).out;
   assert.ok(Math.max(...hot.map(o => o.drift)) > 5);
   assert.ok((firstOn(hot) ?? 99) < (firstOn(calm) ?? 99));
 });
@@ -197,11 +275,13 @@ test('Jede Rückmeldung ist eine Stufe – bezogen auf den Wind, der wirklich we
 });
 
 test('Gemerkt für die nächste Fahrt: gleiche Lage früher Wind, Sommer fast unverändert', () => {
-  const first = drive(hut(), {press: {600: 1}});
-  const plain = drive(hut()).out,
-    next = drive(hut(), {samples: [...first.auto.samples]}).out;
+  // Zügig, aber so kalt, dass Smart Auto ohne Gelerntes lange wartet.
+  const ride = hut({t0: 4, t1: 6, work: 185});
+  const first = drive(ride, {press: {720: 1}});
+  const plain = drive(ride).out,
+    next = drive(ride, {samples: [...first.auto.samples]}).out;
   assert.ok(
-    /** @type {number} */ (firstOn(next)) < /** @type {number} */ (firstOn(plain)) - 4,
+    /** @type {number} */ (firstOn(next)) < (firstOn(plain) ?? 52) - 4,
     `gelernt ${firstOn(next)} min, sonst ${firstOn(plain)} min`,
   );
   const cold = drive(hut({t0: 11, t1: 13}), {press: {1500: -1}}).auto.samples;

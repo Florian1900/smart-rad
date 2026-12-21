@@ -155,6 +155,7 @@ export function fingerprint(snap) {
                 'warmupScale',
                 'canUndo',
                 'autoPower',
+                'levelStarts',
                 'learn',
               ])
             : null,

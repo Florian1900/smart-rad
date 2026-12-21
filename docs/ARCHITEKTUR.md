@@ -134,7 +134,8 @@ stateDiagram-v2
   Manuell --> Automatik: Selbststart nach 30 s Treten<br/>(autoArm, nicht vom Nutzer gesperrt)
   Manuell --> Simulation: Simulation starten
   Simulation --> Manuell: Stopp / manuelle Taste
-  Automatik --> Manuell: Stopp / manuelle Taste / Neustart
+  Automatik --> Manuell: Stopp / Power-Taste / Neustart<br/>(„Klassisch“: auch jede Stufentaste)
+  Automatik --> Automatik: Stufe von Hand gilt 10 min<br/>(Smart Auto, chooseLevel)
   Automatik --> Manuell: Selbst-Stopp nach 5 min ohne Treten<br/>(nur wenn selbst gestartet)
 
   state Automatik {
@@ -158,8 +159,13 @@ stateDiagram-v2
   (90 s Abstand, 3 min Mindestzeit, höchstens 4 je Stunde, darüber Empfehlung) und **nie wiederholt** – ein
   fehlgeschlagener Druck macht den Zustand `unbekannt`. Bei `unbekannt` nur Stufen, bis der Nutzer
   „Lüfter ist an/aus“ angibt (`fan_state_on`/`fan_state_off`, ohne Funk). Nie in einer Datenlücke.
+- **Stufentaste schaltet ein** (`smart.levelStarts`, 4.5, über `server.js` Standard an): Jede bestätigte Stufe macht
+  den Zustand `an` (in `press()`). Einschalten ist dann nur die Stufe, Ausschalten immer „Stufe I, dann Power“ als
+  ein Auftrag – Power also nie ohne unmittelbar davor bestätigtes `an`. Aus `unbekannt` heraus nur auf Wunsch des
+  Nutzers („zu kalt“, „Aus“), nie von selbst. `tests/fan-level-start.test.js` prüft das gegen einen nachgebauten
+  Lüfter.
 - Funkbefehle laufen durch eine **Warteschlange**: nie zwei gleichzeitig zur Funkstation. Einschalten ist ein
-  Auftrag (Power, 1,5 s Pause, Stufe); solange er läuft, wird kein weiterer Power-Druck angenommen.
+  Auftrag (Power, 1,5 s Pause, Stufe – bzw. nur die Stufe); solange er läuft, wird kein weiterer Power-Druck angenommen.
 - Nach einem Neustart von SMART RAD ist die Automatik zunächst **aus**; der Selbststart greift beim
   Weitertreten wieder – außer der Nutzer hat sie in dieser Fahrt gestoppt (`smart.suppress`, gilt bis 5 min
   ohne Treten, auch über den Neustart).

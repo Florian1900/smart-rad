@@ -151,16 +151,23 @@ Smart Auto ist die adaptive Lüfterregel für „Aus + drei Stufen“. „Klassi
    wieder. Abschalten mit dem Schalter „Selbststart“ im Kühlung-Blatt (_Fahren → Kühlung_) oder unter
    _Einstellungen → Kühlung_; die Wahl bleibt über Neustarts.
    Ohne Trainer zählt ein gültiger Puls als Treten.
-2. **Vorrang:** Wer selbst eingreift („Automatik stoppen“, eine Stufentaste, Power), hat bis zum Ende der Fahrt
-   Ruhe vor dem Selbststart – auch über einen Neustart. Nach 5 min ohne Treten gilt die nächste Fahrt wieder als
-   neu.
-3. **Ein/Aus (Power):** Die Power-Taste ist ein Umschalter, der Lüfter meldet nichts zurück. Deshalb merkt sich
-   SMART RAD den Zustand (an/aus, wer ihn gesetzt hat, wann) und speichert ihn über Neustarts. Ist er
-   **bekannt**, schaltet die Automatik selbst: ein, sobald Smart Auto Wind will (Power, 1,5 s Pause, dann die
+2. **Vorrang:** „Automatik stoppen“ gilt bis zum Ende der Fahrt – auch über einen Neustart. Nach 5 min ohne Treten
+   gilt die nächste Fahrt wieder als neu. **Eine Stufe von Hand (ab 4.5)** stoppt ein laufendes Smart Auto nicht:
+   Sie gilt sofort und 10 min lang genau so, dann regelt Smart Auto weiter und hat die Wahl gelernt. Bei
+   „Klassisch“, vor dem Selbststart und mit der Power-Taste gilt weiter: Hand stoppt die Automatik.
+3. **Ein/Aus (Power):** Die Power-Taste ist ein Umschalter, der Lüfter meldet nichts zurück.
+   **Schaltet eine Stufentaste den Lüfter ein (Standard ab 4.5):** Dann ist der Zustand egal. Einschalten ist
+   einfach die Stufe; ausschalten ist „Stufe I, 1,5 s Pause, Power“ – das endet immer bei aus, auch wenn SMART RAD
+   sich geirrt hatte oder jemand die Fernbedienung benutzt hat. Kommt die Stufe nicht an, wird Power nicht gedrückt.
+   _Probe:_ Lüfter ausschalten, Stufe I drücken. Läuft er nicht los, unter _Einstellungen → Kühlung → Ein und aus_
+   den Schalter „Stufentaste schaltet den Lüfter ein“ ausschalten (`POST /api/control/smart {"levelStarts": false}`).
+   **Ohne diese Eigenschaft** merkt sich SMART RAD den Zustand (an/aus, wer ihn gesetzt hat, wann) und speichert ihn
+   über Neustarts. Ist er **bekannt**, schaltet die Automatik selbst: ein, sobald Smart Auto Wind will (Power, 1,5 s Pause, dann die
    Stufe – ein Auftrag); aus, wenn Smart Auto 2 min lang „Aus“ will (nach seiner eigenen Haltezeit) und am
    Fahrtende (5 min ohne Treten). Klassisch schaltet nur ein, aus nur am Fahrtende. Nie in einer Datenlücke.
    - **Entprellt:** mindestens 90 s zwischen zwei Power-Drücken, mindestens 3 min an bzw. aus, höchstens 4
      automatische Umschaltungen je Stunde – darüber nur noch Empfehlung (Klick) und ein Protokolleintrag.
+     Einschalten über eine Stufentaste ist kein Power-Druck und zählt nicht mit.
    - **Nie wiederholt:** Schlägt ein Power-Druck fehl (Zeitüberschreitung, Netz), ist der Zustand
      „unbekannt“. Dann sendet die Automatik nur Stufen, bis jemand „Lüfter ist an/aus“ angibt (ohne Funk).
    - **Boost** bei bekannt ausgeschaltetem Lüfter schaltet ihn ein und geht auf die höchste Stufe; bei
@@ -173,8 +180,16 @@ Smart Auto ist die adaptive Lüfterregel für „Aus + drei Stufen“. „Klassi
    beider Algorithmen (Wechsel, Zeit je Stufe, Reaktion auf Intervalle).
 5. **Zurück:** _Klassisch_ wählen – wirkt sofort, auch während die Automatik läuft, und bleibt über Neustarts.
    Ein Wechsel des Algorithmus oder des Reglers mitten in der Fahrt behält Stufe und Aufwärmen.
-6. **So rechnet Smart Auto (4.1):** Kühlbedarf = Belastung (Leistung zur FTP, Puls zur HFmax – das Stärkere) +
+6. **So rechnet Smart Auto:** Kühlbedarf = Belastung (Leistung zur FTP, Puls zur HFmax – das Stärkere) +
    Raum + Wärmestau + persönlicher Regler/Komfort. Stufe I ab 30 %, II ab 65 %, III ab 88 %, mit Haltezeiten.
+   - **In der Kälte (ab 4.5, unter 20 °C gleitend, ab 10 °C voll):** Die Wärmebilanz rechnet mit dem Wind, der
+     wirklich weht: Zügiges Treten staut in Minuten Wärme, Wind kühlt wieder aus. Stufe I kommt etwas früher (26 %),
+     II später (77 %), von Aus geht es immer erst auf I. Lockerlassen wirkt schneller, Aus kommt nach 45 s.
+   - **Puls-Drift (ab 4.5):** Steigt der Puls bei gleicher Leistung um mehr als 5 Schläge, ist dir zu warm – bis zu
+     15 Punkte mehr. **Fällt der Puls aus,** während du weitertrittst, bleibt sein Anteil stehen: Der Lüfter geht
+     nicht aus, nur weil der Gurt schweigt.
+   - **„Zu warm“/„zu kalt“ (ab 4.5):** wirkt sofort um eine Stufe, bleibt mindestens 5 min und wird für ähnliche
+     Lagen (Temperatur, Belastung) gemerkt. _Einstellungen → Kühlung → Gelernt_ zeigt und löscht es.
    - **Raum:** 20 °C neutral, je Grad 4 Punkte (bis +24 bei 26 °C), unter 16 °C je Grad 2 Punkte bis 0 °C
      (−48). Feuchte über 60 % gibt im Warmen bis zu 6 Punkte mehr.
    - **Aufwärmen ohne Wind:** je nach Raum 15 min (bis 10 °C) bis sofort (ab 22 °C); harte Arbeit und ein

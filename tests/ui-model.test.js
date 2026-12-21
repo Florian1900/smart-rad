@@ -23,7 +23,7 @@ import {
   migrateRideFields,
   radioBlocked,
 } from '../src/public/js/model.js';
-import {PRESETS} from '../src/public/js/core.js';
+import {PRESETS, coolbarView} from '../src/public/js/core.js';
 
 const v = (value, status = 'valid') => ({value, status});
 const control = (over = {}) => ({
@@ -215,6 +215,31 @@ test('Kühlung-Blatt: Stufen, Start nur mit Freigabe, Start bei ausgeschaltetem 
   assert.equal(running?.startBlocked, null);
   assert.equal(coolSheetView(snap({control: null})), null);
   assert.equal(coolSheetView(snap({control: control({powerButton: false})}))?.power, null);
+});
+
+test('Kühlung-Blatt: Stufentaste schaltet ein (4.5) – „Aus“, ein Startknopf, keine Rückfragen', () => {
+  const withLevel = (/** @type {any} */ smart = {}, /** @type {any} */ over = {}) =>
+    control({...over, smart: {...control().smart, levelStarts: true, ...smart}});
+  const s = coolSheetView(snap({control: withLevel()}));
+  assert.equal(s?.levelStarts, true);
+  assert.deepEqual(s?.starts, [{action: 'auto_start_any', label: 'Automatik starten', primary: true}]);
+  assert.deepEqual(fanAsk('auto_start_any', withLevel()), {confirm: 'FAN_ANY', dialog: null});
+  assert.equal(serverAction('auto_start_any'), 'auto_start');
+  assert.deepEqual(fanAsk('boost_start', withLevel()), {confirm: '', dialog: null}, 'Zustand ist egal');
+  assert.deepEqual(fanAsk('fan_off', withLevel()), {confirm: '', dialog: null});
+  assert.equal(s?.handStops, true, 'Automatik läuft nicht');
+  assert.equal(coolSheetView(snap({control: withLevel({}, {mode: 'Automatik'})}))?.handStops, false);
+  assert.equal(
+    coolSheetView(snap({control: withLevel({}, {mode: 'Automatik', algorithm: 'klassisch'})}))?.handStops,
+    true,
+  );
+  const off = coolSheetView(snap({control: withLevel({fanPower: 'aus'})}));
+  assert.ok(!off?.levels.some(l => l.sent), 'Lüfter aus: keine Stufe hervorgehoben');
+  const bar = coolbarView(withLevel({}, {mode: 'Automatik'}));
+  assert.ok(!bar?.show.includes('fan_state_on'), 'keine Frage nach „an/aus“');
+  assert.ok(coolbarView(control({mode: 'Automatik'}))?.show.includes('fan_state_on'), 'ohne schon');
+  assert.equal(coolSheetView(snap())?.levelStarts, false);
+  assert.equal(coolSheetView(snap({control: control({powerButton: false})}))?.levelStarts, null);
 });
 
 test('Kühlung-Blatt: Lüfter an/aus mit Herkunft, ein Startknopf bei bekanntem Zustand', () => {

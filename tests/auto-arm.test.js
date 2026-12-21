@@ -150,7 +150,7 @@ test('Ohne Trainer zählt ein gültiger Puls als Treten (Selbststart und Fahrten
   assert.equal(r.c.mode, 'Manuell');
 });
 
-test('Anlauf mit langen Lücken zählt nicht; Nutzer-Stopp und manuelle Stufe gelten bis zum Fahrtende', async () => {
+test('Anlauf mit langen Lücken zählt nicht; Nutzer-Stopp gilt bis zum Fahrtende, eine Stufe von Hand stoppt Smart Auto nicht', async () => {
   const r = rig();
   for (let i = 0; i < 4; i++) {
     await r.ride(10, {power: 150});
@@ -167,7 +167,8 @@ test('Anlauf mit langen Lücken zählt nicht; Nutzer-Stopp und manuelle Stufe ge
   assert.equal(r.c.mode, 'Automatik', 'neue Fahrt → wieder von selbst');
   assert.equal((await r.c.execute('manual_2')).code, 202);
   await r.ride(3 * 60, {power: 200});
-  assert.equal(r.c.mode, 'Manuell', 'manuelle Stufe hat Vorrang');
+  assert.equal(r.c.mode, 'Automatik', 'Stufe von Hand gilt 10 min, die Automatik läuft weiter (4.5)');
+  assert.match(r.c.view().smart.level, /Stufe II$/);
   assert.equal(starts(r.c), 2);
   // Selbst gestartet, dann vom Nutzer übernommen: kein Selbst-Stopp mehr.
   await r.ride(AUTO_DISARM_SECONDS + 5, {power: 0});
