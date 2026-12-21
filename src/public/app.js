@@ -3,7 +3,7 @@
 // Ansichten liegen unter js/views/ und melden sich nur für die Themen an, die sie zeichnen.
 // mount(main, ctx, route, scope): scope (js/shell.js) räumt beim Verlassen automatisch ab.
 import {effectiveMeasurements, dataIssues, worstLevel, clockTime, duration} from './js/core.js';
-import {$, $$, icon, setDialogHistory} from './js/ui.js';
+import {$, $$, icon, prefs, setDialogHistory} from './js/ui.js';
 import {h, swap, text, show, rebuild} from './js/dom.js';
 import {createStore} from './js/store.js';
 import {createNav} from './js/nav.js';
@@ -13,7 +13,7 @@ import {createStream, STALE_MS} from './js/stream.js';
 import {createSession} from './js/session.js';
 import {createAwake, stayAwake} from './js/awake.js';
 import {createScope, mountView, unmountView, topPill} from './js/shell.js';
-import {moving} from './js/model.js';
+import {moving, lapsOn} from './js/model.js';
 import * as rideView from './js/views/ride.js';
 import * as fullView from './js/views/full.js';
 import * as historyView from './js/views/history.js';
@@ -329,7 +329,7 @@ document.addEventListener('keydown', e => {
     return;
   if ($('#dialog').open || $('#sheet').dataset.open === 'true') return;
   const k = e.key.toLowerCase();
-  if ((k === 'l' || e.key === 'MediaPlayPause') && st.active) {
+  if ((k === 'l' || e.key === 'MediaPlayPause') && st.active && lapsOn(prefs)) {
     session.lap();
     e.preventDefault();
   } else if (k === 'f') {

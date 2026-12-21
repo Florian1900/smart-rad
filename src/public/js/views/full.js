@@ -3,10 +3,10 @@
 // (CSS). Die Bedienleiste erscheint bei Tippen oder Taste und verschwindet nach 7 s; am Fire TV holt die
 // erste Taste nur die Leiste hervor, ohne etwas auszulösen. Oben steht das wichtigste Problem (Aufnahmefehler,
 // fehlende Sensoren) – die Statuszeile der App ist im Vollbild ausgeblendet.
-import {FIELDS, fieldValue, clockTime, topIssue, ftpTestView} from '../core.js';
+import {FIELDS, fieldValue, clockTime, topIssue, ftpTestView, warmthView, hardwareOf} from '../core.js';
 import {icon, prefs} from '../ui.js';
 import {h, text, data, show} from '../dom.js';
-import {powerView, hrView, valueView, sessionView} from '../model.js';
+import {powerView, hrView, valueView, sessionView, lapsOn} from '../model.js';
 import {metric, coolbar, deviceRow, openCoolSheet} from './parts.js';
 import {Trace} from './trace.js';
 
@@ -99,7 +99,8 @@ export function mount(main, ctx, _route) {
   const cad = metric('Kadenz', 'rpm', 'big');
   const speed = metric('Speed', 'km/h');
   const cadBox = h('section.full-cad', null, cad.node, speed.node);
-  // Runde
+  // Runde (nur eingeschaltet, oder die Phase des FTP-Tests) – sonst steht hier das Wärme-Feld
+  const laps = lapsOn(prefs);
   const lapNum = h('span.num');
   const lapTitle = h('span', null, 'Runde ');
   const lapTime = h('span.lap-time.num', null, '—');
@@ -119,6 +120,33 @@ export function mount(main, ctx, _route) {
       lapStats.map(s => s.m.node),
     ),
     lapCmp,
+  );
+  // 4.5: Wärme – geschätztes Empfinden, Ausblick und immer sichtbare große Knöpfe für die Rückmeldung
+  const warmLabel = h('span.metric-label');
+  const warmTitle = h('span.warmth-value', null, '—');
+  const warmSub = h('p.faint.warmth-sub');
+  const warmBtns = /** @type {HTMLButtonElement[]} */ (
+    [
+      ['comfort_cold', 'Zu kalt', 'cold'],
+      ['comfort_ok', 'Passt', 'check'],
+      ['comfort_warm', 'Zu warm', 'warm'],
+    ].map(([a, label, ic]) =>
+      h(
+        'button.btn.xl',
+        {type: 'button', data: {k: `full-${a}`, action: a}, onclick: () => ctx.session.fan(a)},
+        icon(ic),
+        h('span', null, label),
+      ),
+    )
+  );
+  const warmRow = h('div.warmth-btns', {attrs: {role: 'group', 'aria-label': 'Rückmeldung'}}, warmBtns);
+  const warmth = h(
+    'section.full-warmth',
+    {attrs: {'aria-label': 'Wärme'}},
+    warmLabel,
+    warmTitle,
+    warmSub,
+    warmRow,
   );
   // Kurve
   const traceHost = h('div.trace-host');
@@ -206,6 +234,7 @@ export function mount(main, ctx, _route) {
     hr,
     cadBox,
     lap,
+    warmth,
     traceBox,
     stripBox,
     cool.node,
@@ -242,14 +271,18 @@ export function mount(main, ctx, _route) {
       e.preventDefault();
       e.stopImmediatePropagation();
       showBar();
-      /** @type {HTMLElement | undefined} */ ([startBtn, lapBtn].find(b => !b.hidden))?.focus({
+      /** @type {HTMLElement | undefined} */ ([startBtn, lapBtn, coolBtn].find(b => !b.hidden))?.focus({
         preventScroll: true,
       });
       return;
     }
     if (root.dataset.bar === 'true') showBar();
   }
-  const onPointer = () => showBar();
+  // Tippen holt die Leiste – außer auf einem Knopf: Sie klappte sonst darüber auf und finge den Tipp ab.
+  const onPointer = (/** @type {PointerEvent} */ e) => {
+    const btn = /** @type {HTMLElement} */ (e.target).closest('button');
+    if (!btn || bar.contains(btn)) showBar();
+  };
   window.addEventListener('keydown', onKey, true);
   root.addEventListener('pointerdown', onPointer);
   showBar();
@@ -294,6 +327,22 @@ export function mount(main, ctx, _route) {
     data(lap, 'rec', String(s.recording));
     // 4.2: FTP-Test – Phase statt Rundennummer, Restzeit statt Rundenzeit, Hinweis statt Vergleich
     const tv = s.recording ? ftpTestView(st.snap?.training?.ftpTest) : null;
+    const wv = laps || tv || ctx.stale ? null : warmthView(st.snap?.control, hardwareOf(st.snap).fan.present);
+    show(lap, laps || Boolean(tv));
+    show(warmth, wv !== null);
+    // Die Knöpfe stehen dann schon groß im Wärme-Feld, nicht noch einmal in der Kühlleiste.
+    data(root, 'warmth', wv?.buttons ? 'true' : null);
+    if (wv) {
+      text(warmLabel, wv.label);
+      text(warmTitle, wv.title);
+      data(warmth, 'tone', wv.tone);
+      text(warmSub, wv.sub);
+      show(warmRow, wv.buttons);
+      for (const b of warmBtns) {
+        b.disabled = ctx.session.busy;
+        b.setAttribute('aria-pressed', String(wv.pressed === b.dataset.action));
+      }
+    }
     data(lap, 'test', tv?.tone ?? null);
     text(lapTitle, tv ? `${tv.label}${tv.sub ? ` · ${tv.sub}` : ''} ` : 'Runde ');
     text(lapNum, tv ? '' : s.recording ? String(s.lap) : '');
@@ -304,7 +353,7 @@ export function mount(main, ctx, _route) {
     cool.render();
     const busy = ctx.session.busy;
     show(startBtn, !s.recording);
-    show(lapBtn, s.recording);
+    show(lapBtn, s.recording && laps);
     show(stopBtn, s.recording);
     for (const b of [startBtn, lapBtn, stopBtn]) /** @type {HTMLButtonElement} */ (b).disabled = busy;
     const t = Date.now();

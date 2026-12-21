@@ -1943,14 +1943,14 @@ export class FanController {
     return {code: 202, accepted: true, applied};
   }
 
-  /** Aktuelle Rückmeldung, solange sie noch wirkt. @param {number} t */
+  /** Aktuelle Rückmeldung, solange sie noch wirkt (fresh: in den ersten 5 min). @param {number} t */
   comfortView(t) {
     if (!this.comfort) return null;
     const {label, at} = this.comfort;
-    if (this.algorithm !== 'smart') return this.classicShift(t) ? {label, bias: 0} : null;
+    const fresh = t - at < FEEDBACK_HOLD_S * 1000;
+    if (this.algorithm !== 'smart') return this.classicShift(t) ? {label, bias: 0, fresh} : null;
     const bias = Math.round(this.smartState?.moment ?? 0);
-    if (t - at >= FEEDBACK_HOLD_S * 1000 && bias === 0) return null;
-    return {label, bias};
+    return fresh || bias !== 0 ? {label, bias, fresh} : null;
   }
   /** 4.5: Übersicht „Gelernt“ für die Einstellungen. */
   learnedView() {

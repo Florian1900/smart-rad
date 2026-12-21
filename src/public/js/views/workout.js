@@ -18,7 +18,8 @@ import {
 import {stravaCardBlob, saveCard} from '../strava-card.js';
 import {segmented} from './settings/kit.js';
 import {ChartGroup, TimeChart, LaneChart, PowerCurve, tok, nearest} from '../charts.js';
-import {api, confirmDialog, feedback, icon} from '../ui.js';
+import {lapsOn} from '../model.js';
+import {api, confirmDialog, feedback, icon, prefs} from '../ui.js';
 import {h, swap, text, data, show} from '../dom.js';
 import {
   detailHead,
@@ -375,7 +376,8 @@ export function mount(main, ctx, id, {onDeleted} = {}) {
       );
     parts.push(kpiSection(w, a, hd, points));
     parts.push(curveSection(hd));
-    parts.push(lapSection(analysis?.laps ?? [], hd));
+    // 4.5: ohne Runden (und ausgeschaltet) kein leerer Abschnitt
+    if (lapsOn(prefs) || (analysis?.laps ?? []).length > 1) parts.push(lapSection(analysis?.laps ?? [], hd));
     parts.push(h('div.wo-cols', null, ...zoneSections(a)));
     parts.push(h('div.wo-cols', null, bestSection(points, hd, a), climateSection(points, hd, labels)));
     const fan = fanSection();

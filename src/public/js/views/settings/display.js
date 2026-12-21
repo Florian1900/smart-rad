@@ -4,10 +4,19 @@
 import {h, text} from '../../dom.js';
 import {prefs, icon} from '../../ui.js';
 import {FIELDS, PRESETS} from '../../core.js';
-import {rideFields, presetRideFields, ridePreset, migrateRideFields, RIDE_FIELD_COUNT} from '../../model.js';
+import {
+  rideFields,
+  presetRideFields,
+  ridePreset,
+  migrateRideFields,
+  isLapField,
+  lapsOn,
+  LAPS_PREF,
+  RIDE_FIELD_COUNT,
+} from '../../model.js';
 import {PROFILE_LABELS, profilePref, setProfilePref, currentProfile} from '../../device.js';
 import {WAKE_PREF, wakeMode} from '../../awake.js';
-import {placeField, SHORTCUTS} from '../../settings-model.js';
+import {placeField, shortcutRows} from '../../settings-model.js';
 import {section, segmented, kv, button} from './kit.js';
 
 const WINDOWS = [1, 5, 15];
@@ -36,19 +45,21 @@ export function mount(host, ctx) {
   const fieldsSec = section('Zusatzfelder', {meta: `${RIDE_FIELD_COUNT} unter den großen Werten`});
   const list = h('div.list');
   // Schnellwahl: Voreinstellungen (core.js PRESETS) setzen alle vier Felder; welche, steht im title.
+  // Ohne Runden (Schalter unten) fallen Rundenfelder überall weg.
   const names = (/** @type {string[]} */ keys) => keys.map(k => FIELDS[k].label).join(' · ');
+  const chosen = () => rideFields(prefs.get('srad.fields4', null), {laps: lapsOn(prefs)});
   const presets = segmented(
     'Voreinstellung',
     Object.entries(PRESETS).map(([value, p]) => ({
       value,
       label: p.label,
-      title: names(presetRideFields(value)),
+      title: names(presetRideFields(value, {laps: lapsOn(prefs)})),
     })),
     {
-      value: ridePreset(rideFields(prefs.get('srad.fields4', null))),
+      value: ridePreset(chosen(), {laps: lapsOn(prefs)}),
       k: 'preset',
       onChange: v => {
-        prefs.set('srad.fields4', presetRideFields(v));
+        prefs.set('srad.fields4', presetRideFields(v, {laps: lapsOn(prefs)}));
         renderFields();
         ctx.session.log(`Zusatzfelder: ${PRESETS[v]?.label ?? v}`);
       },
@@ -56,8 +67,8 @@ export function mount(host, ctx) {
   );
   fieldsSec.body.append(presets.node, list);
   function renderFields() {
-    const keys = rideFields(prefs.get('srad.fields4', null));
-    presets.set(ridePreset(keys));
+    const keys = chosen();
+    presets.set(ridePreset(keys, {laps: lapsOn(prefs)}));
     list.replaceChildren(
       ...keys.map((k, i) =>
         h(
@@ -84,6 +95,7 @@ export function mount(host, ctx) {
     ctx.sheet.open(`Feld ${i + 1} wählen`, body => {
       const grid = h('div.set-pick');
       for (const [k, f] of Object.entries(FIELDS)) {
+        if (isLapField(k) && !lapsOn(prefs)) continue;
         grid.append(
           h(
             'button.btn.set-pick-btn',
@@ -120,6 +132,31 @@ export function mount(host, ctx) {
   });
   fieldsSec.body.append(h('div.btn-row', null, resetFields));
   renderFields();
+
+  // ---------- Runden ----------
+  const lapSec = section('Runden');
+  const lapSwitch = /** @type {HTMLInputElement} */ (
+    h('input.switch', {type: 'checkbox', checked: lapsOn(prefs), data: {k: 'laps'}})
+  );
+  lapSwitch.addEventListener('change', () => {
+    prefs.set(LAPS_PREF, lapSwitch.checked);
+    renderFields();
+    renderKeys();
+    ctx.session.log(`Runden: ${lapSwitch.checked ? 'an' : 'aus'}`);
+  });
+  lapSec.body.append(
+    h(
+      'label.row.setting',
+      null,
+      h(
+        'span.row-main',
+        null,
+        h('span.row-title', null, 'Runden anzeigen'),
+        h('span.row-sub', null, 'Knopf, Rundenzeit und Taste – der FTP-Test braucht es nicht'),
+      ),
+      lapSwitch,
+    ),
+  );
 
   // ---------- Zeitfenster ----------
   const winSec = section('Kurven beim Fahren');
@@ -198,8 +235,7 @@ export function mount(host, ctx) {
   const keysSec = section('Tastenkürzel');
   const keyList = h('dl.kv.set-keys');
   function renderKeys() {
-    const p = currentProfile();
-    const rows = p === 'tv' ? SHORTCUTS.tv : p === 'desktop' ? SHORTCUTS.desktop : SHORTCUTS.touch;
+    const rows = shortcutRows(currentProfile(), {laps: lapsOn(prefs)});
     keyList.replaceChildren(
       ...rows.flatMap(([k, v]) => [h('dt', null, h('kbd', null, k)), h('dd', null, v)]),
     );
@@ -215,7 +251,7 @@ export function mount(host, ctx) {
     // Sperre bzw. Video kommen nach der Wahl verzögert (nächster Takt, Anfrage beim System).
     ctx.store.on(['route', 'state', 'tick'], renderWake),
   ];
-  host.append(fieldsSec.node, winSec.node, devSec.node, wakeSec.node, keysSec.node);
+  host.append(fieldsSec.node, lapSec.node, winSec.node, devSec.node, wakeSec.node, keysSec.node);
   return {
     unmount() {
       for (const off of offs) off();

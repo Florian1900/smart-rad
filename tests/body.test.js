@@ -348,3 +348,9 @@ test('Wiedergabe rechnet Rückmeldungen und das damals Gelernte mit', () => {
   assert.ok(Math.abs(on({feedback: [{at: 600_000, dir: 1}]}) - 10) < 0.1, 'Wind genau beim Druck');
   assert.ok(on({smart: {memory: [[7.5, 46, 25]]}}) < plain - 3, 'mit Gelerntem früher');
 });
+
+test('Kalte Hütte bleibt kalt: „zu warm“ löst dort keinen Mindestwind für warme Räume aus', () => {
+  const {out} = drive(hut({t0: 8, t1: 8}), {press: {600: 1, 620: 1}});
+  assert.equal(out[620].level, 2);
+  assert.ok(out.every(o => !o.warmFloor));
+});

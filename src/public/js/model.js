@@ -299,16 +299,28 @@ export const RIDE_FIELDS = ['avg3', 'avgPower', 'recordKj', 'normalizedPower'];
 export const RIDE_FIELD_COUNT = 4;
 
 /**
+ * 4.5: Runden sind auf „Fahren“ und im Vollbild aus, bis sie unter Einstellungen → Anzeige eingeschaltet werden
+ * (je Browser). Der FTP-Test setzt seine Runden unabhängig davon.
+ */
+export const LAPS_PREF = 'srad.laps';
+/** @param {{get: (key: string, fallback?: any) => any}} p prefs */
+export const lapsOn = p => p.get(LAPS_PREF, false) === true;
+/** Zusatzfeld, das nur mit Runden etwas sagt. @param {string} key */
+export const isLapField = key => key.startsWith('lap');
+
+/**
  * Gespeicherte Auswahl prüfen und auffüllen (unbekannte Felder fallen weg, keine doppelten).
  * @param {unknown} saved
+ * @param {{laps?: boolean}} [o] laps: false = Rundenfelder auslassen (die gespeicherte Auswahl bleibt)
  * @returns {string[]}
  */
-export function rideFields(saved) {
+export function rideFields(saved, {laps = true} = {}) {
   const out = [];
   for (const k of Array.isArray(saved) ? saved : [])
     if (
       typeof k === 'string' &&
       Object.hasOwn(FIELDS, k) &&
+      (laps || !isLapField(k)) &&
       !out.includes(k) &&
       out.length < RIDE_FIELD_COUNT
     )
@@ -323,18 +335,20 @@ export const RIDE_BIG = ['power', 'heartRate', 'cadence', 'speed'];
 /**
  * Zusatzfelder einer Voreinstellung (core.js PRESETS): die ersten vier, ohne die großen Werte.
  * @param {string} key race, endurance, intervals, recovery
+ * @param {{laps?: boolean}} [o]
  */
-export function presetRideFields(key) {
+export function presetRideFields(key, o) {
   const p = Object.hasOwn(PRESETS, key) ? PRESETS[/** @type {keyof typeof PRESETS} */ (key)] : null;
-  return rideFields(p ? p.fields.filter(k => !RIDE_BIG.includes(k)) : null);
+  return rideFields(p ? p.fields.filter(k => !RIDE_BIG.includes(k)) : null, o);
 }
 
 /**
  * Welche Voreinstellung entspricht den Feldern? '' = eigene Auswahl.
  * @param {string[]} keys
+ * @param {{laps?: boolean}} [o]
  */
-export const ridePreset = keys =>
-  Object.keys(PRESETS).find(k => presetRideFields(k).join() === keys.join()) ?? '';
+export const ridePreset = (keys, o) =>
+  Object.keys(PRESETS).find(k => presetRideFields(k, o).join() === keys.join()) ?? '';
 
 /**
  * Alte Auswahl einmalig übernehmen, solange 'srad.fields4' fehlt: 3.x 'srad.fields' (sechs Felder),

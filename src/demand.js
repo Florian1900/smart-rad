@@ -528,7 +528,9 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}, sample
       m.moment *= Math.exp(-dt / FEEDBACK_TAU_S);
       if (Math.abs(m.moment) < 0.5) m.moment = 0;
       m.base = m.load + room + m.heat + drift + (inputs.bias ?? 0) + s.personalBias;
-      const comfort = (inputs.bias ?? 0) + s.personalBias + learned + m.moment;
+      // Mehr Wind gewünscht verschiebt die Grenze des Mindestwinds höchstens um 5 °C: Eine kalte Hütte wird durch
+      // „zu warm“ kein warmer Raum. Weniger Wind darf ihn ganz abschalten.
+      const comfort = Math.min(PERSONAL_BIAS_LIMIT, (inputs.bias ?? 0) + s.personalBias + learned + m.moment);
       const sum = m.base + learned + m.moment;
       const raw = clamp(sum, 0, 100);
       // Mindestwind im warmen Raum (mit Abstand beim Abschalten); Regler und Komfort verschieben die Grenze.

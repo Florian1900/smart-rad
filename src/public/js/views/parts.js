@@ -9,10 +9,10 @@ import {h, text, data, show, rebuild} from '../dom.js';
 /** @typedef {import('../../app.js').Ctx} Ctx */
 
 const COOL_BUTTONS = /** @type {const} */ ([
-  ['cooling_now', 'Jetzt Kühlung', 'bolt', 'primary'],
   ['comfort_cold', 'Zu kalt', 'cold', ''],
   ['comfort_ok', 'Passt', 'check', ''],
   ['comfort_warm', 'Zu warm', 'warm', ''],
+  ['cooling_now', 'Jetzt Kühlung', 'bolt', 'primary'],
   ['boost_start', 'Boost', 'bolt', 'warn'],
   ['boost_stop', 'Boost aus', 'close', ''],
   // Lüfterzustand unbekannt: kurz angeben, dann schaltet die Automatik wieder selbst.

@@ -1273,9 +1273,17 @@
     gap: var(--s2);
   }
   .cb-actions > .btn {
-    flex: 1 1 6.5rem;
+    flex: 1 1 calc(50% - var(--s2));
     padding: 0 var(--s3);
     font-size: 1rem;
+  }
+  /* Rückmeldung immer als Dreierreihe, Symbol über dem Text – passt auch auf schmale Handys */
+  .cb-actions > [data-k^='comfort_'] {
+    flex: 1 1 calc(33.333% - var(--s2));
+    flex-direction: column;
+    gap: 0.125rem;
+    padding: var(--s1);
+    line-height: 1.1;
   }
 
   /* ---------- Fahren: Bereit ---------- */
@@ -2611,6 +2619,47 @@
     font-size: clamp(2.5rem, 10vw, 5rem);
     line-height: 1;
   }
+  /* 4.5: Wärme-Feld statt Runde – Rückmeldung mit großen Knöpfen, ohne erst die Leiste zu holen */
+  .full-warmth {
+    grid-area: lap;
+    display: grid;
+    gap: var(--s1);
+    align-content: start;
+  }
+  .warmth-value {
+    font-size: clamp(1.75rem, 7vw, 3rem);
+    font-weight: 700;
+    line-height: 1.1;
+  }
+  .full-warmth[data-tone='kühl'] .warmth-value {
+    color: var(--info);
+  }
+  .full-warmth[data-tone='angenehm'] .warmth-value {
+    color: var(--ok);
+  }
+  .full-warmth[data-tone='warm'] .warmth-value {
+    color: var(--warn);
+  }
+  .warmth-sub {
+    min-height: 1.4em;
+  }
+  .warmth-btns {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--s2);
+    margin-top: var(--s2);
+  }
+  .warmth-btns > .btn {
+    flex-direction: column;
+    gap: var(--s1);
+    min-width: 0;
+    padding: var(--s2) var(--s1);
+    font-size: 1rem;
+    line-height: 1.1;
+  }
+  .full[data-warmth] > .coolbar .cb-actions > [data-k^='comfort_'] {
+    display: none;
+  }
   .full-sub {
     display: flex;
     flex-wrap: wrap;
@@ -2669,7 +2718,8 @@
   .full-strip .metric-line {
     font-size: 1.375rem;
   }
-  .full:not([data-bar]) > .coolbar .cb-actions {
+  /* Ohne Leiste nur die Frage „Lüfter ist an/aus“, falls sie offen ist */
+  .full:not([data-bar]) > .coolbar .cb-actions > :not([data-k^='fan_state_']) {
     display: none;
   }
   .full-bar {
@@ -2688,6 +2738,21 @@
     border-radius: calc(var(--r-lg) + var(--s2));
     background: var(--raised);
     box-shadow: 0 4px 16px rgb(0 0 0 / 0.4);
+  }
+  /* Handy hochkant: eine Zeile, damit die Leiste die Rückmelde-Knöpfe darüber nicht verdeckt */
+  @media (orientation: portrait) and (max-width: 600px) {
+    .full-bar {
+      flex-wrap: nowrap;
+      width: calc(100vw - 2 * var(--pad));
+    }
+    .full-bar > .btn {
+      flex: 1 1 0;
+      flex-direction: column;
+      gap: var(--s1);
+      min-width: 0;
+      padding: var(--s1);
+      font-size: 0.9375rem;
+    }
   }
   .full:not([data-bar]) > .full-bar {
     display: none;
@@ -2729,6 +2794,15 @@
     }
     .full .lap-time {
       font-size: clamp(2rem, 9vh, 5rem);
+    }
+    .full .warmth-value {
+      font-size: clamp(1.5rem, 7vh, 3.5rem);
+    }
+    .full .warmth-sub {
+      font-size: clamp(0.8125rem, 2.8vh, 1.125rem);
+    }
+    .warmth-btns > .btn {
+      font-size: clamp(0.8125rem, 2.7vh, 1.125rem);
     }
     .full .metric.big .metric-line {
       font-size: clamp(1.75rem, 7vh, 4.5rem);

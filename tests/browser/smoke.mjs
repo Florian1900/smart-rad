@@ -273,6 +273,31 @@ async function checkFull(page) {
 }
 
 /**
+ * 4.5: Handy im Vollbild – „Zu warm“ ist ohne Bedienleiste direkt antippbar und wird bestätigt.
+ * @param {import('playwright').Page} page
+ */
+async function checkWarmth(page) {
+  // Die Automatik startet 30 s nach dem Losfahren von selbst; die Leiste ist dann längst ausgeblendet.
+  const ready = await until(
+    page,
+    () =>
+      !document.querySelector('.full')?.hasAttribute('data-bar') &&
+      /** @type {HTMLElement | null} */ (document.querySelector('[data-k="full-comfort_warm"]'))
+        ?.offsetParent,
+    null,
+    45000,
+  );
+  if (!ready) return fail('Vollbild: „Zu warm“ erscheint nicht');
+  await page.locator('[data-k="full-comfort_warm"]').tap();
+  const said = await until(page, () =>
+    /Gemeldet\s*zu warm/.test(document.querySelector('.full-warmth')?.textContent ?? ''),
+  );
+  if (!said) fail('Vollbild: „Zu warm“ wird nicht bestätigt');
+  if (await page.locator('.full .full-lap:visible').count()) fail('Vollbild: Runde sichtbar, obwohl aus');
+  await shot(page, 'vollbild-warm');
+}
+
+/**
  * Fernseher: nur Steuerkreuz. Von „Fahren“ über die Navigation in den Verlauf, eine Einheit öffnen,
  * mit Zurück wieder hinaus.
  * @param {import('playwright').Page} page
@@ -340,7 +365,19 @@ async function checkRecording(page) {
   await page.locator('[data-k="start"]:visible').first().click();
   const started = await until(page, () => document.querySelector('[data-k="rec"]') !== null, null, 8000);
   if (!started) return fail('Training startet nicht');
+  // 4.5: Runden sind aus, bis man sie einschaltet – keine Anzeige, keine Taste, L tut nichts.
+  const lapUi = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.ride-lap, [data-k="lap"]')].some(
+        el => /** @type {HTMLElement} */ (el).offsetParent !== null,
+      ),
+    );
+  if (await lapUi()) fail('Runden sind aus, aber auf „Fahren“ zu sehen');
+  await page.goto(`${BASE}/#/settings/display`);
+  await page.locator('[data-k="laps"]').first().click();
+  await page.goto(`${BASE}/#/`);
   await sleep(3000);
+  if (!(await lapUi())) fail('Runden eingeschaltet, aber auf „Fahren“ nicht zu sehen');
   const before = await page.evaluate(() => document.querySelector('.ride-lap')?.textContent ?? '');
   await page.keyboard.press('l');
   const lapped = await until(
@@ -694,6 +731,7 @@ try {
     await checkHistory(page);
     await checkSettings(page);
     await checkFull(page);
+    if (profile.device === 'phone') await checkWarmth(page);
     if (profile.device === 'tv') await checkDpad(page);
     if (profile.device === 'desktop') {
       await checkKeys(page);
