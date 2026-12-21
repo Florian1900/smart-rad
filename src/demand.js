@@ -16,6 +16,21 @@
 //    und Komfort verschieben die Grenze (4 Punkte = 1 °C).
 // 3. Aufwärmen ohne Wind: Dauer nach Raumtemperatur, hohe Belastung verkürzt. Danach entscheidet die Belastung.
 // 4. Stufen mit eigenen Schwellen und Haltezeiten, nie Takten; runter immer nur eine Stufe auf einmal.
+// 5. 4.5 Körpermodell (body.js): In der Kälte zählt mit, wie viel Wind gerade wirklich weht (auskühlen/stauen), das
+//    Ausrollen wird schneller, und steigender Puls bei gleicher Leistung bringt früher Wind. Ab 20 °C wie 4.1.
+// 6. 4.5 Rückmeldung: „zu warm“/„zu kalt“ wirkt sofort um eine Stufe, hält mindestens FEEDBACK_HOLD_S und wird für
+//    ähnliche Lagen gemerkt. Der Kühlbedarf verschiebt sich genau so weit, dass die neue Stufe bestehen bleibt.
+
+import {
+  coldness,
+  WIND,
+  newDrift,
+  stepDrift,
+  driftPoints,
+  personalShift,
+  validSamples,
+  COMFORT_MEMORY,
+} from './body.js';
 
 /**
  * @typedef {{personalBias: number, riseTau: number, fallTau: number, neutralTemp: number, perDegree: number,
@@ -52,6 +67,40 @@ export const HEAT = Object.freeze({
   stillAir: 0.02,
   stillAirMax: 0.4,
 });
+/**
+ * 4.5: So wirkt die Wärmebilanz in einem voll kalten Raum (10 °C und darunter; dazwischen stufenlos): mehr
+ * Prozentpunkte je Anstrengung, schneller auf und ab, und mit Wind auch negativ (Auskühlen).
+ */
+export const COLD = Object.freeze({
+  gain: 50,
+  riseTau: 12 * 60,
+  fallTau: 8 * 60,
+  minHeat: -15,
+  /** Belastungsspeicher klingt um diesen Anteil schneller ab */
+  fallFaster: 0.4,
+  /** Anteil, zu dem beim Lockerlassen das 15-s-Mittel statt des trägen 3-min-Mittels zählt */
+  easeQuick: 0.7,
+  /** Stufe I beginnt so viele Prozentpunkte früher: im Kalten nicht erst durchschwitzen, dann friert man */
+  firstEarlier: 4,
+  /** Haltezeit I → Aus kürzer (s) */
+  offHoldLess: 80,
+});
+/** 4.5: Aus-Wunsch bis zum Ausschalten (s): normal und in der Kälte während der Fahrt. */
+export const OFF_DELAY_S = 120;
+export const OFF_DELAY_COLD_S = 45;
+/** 4.5: Rückmeldung – so lange bleibt die gewünschte Stufe mindestens (s), Abklingen des Rests, Abstand zur Schwelle. */
+export const FEEDBACK_HOLD_S = 300;
+export const FEEDBACK_TAU_S = 20 * 60;
+const FEEDBACK_MARGIN = 4;
+const FEEDBACK_MIN = 6;
+/** Persönliche Verschiebung (gelernt + gerade gemeldet) höchstens so groß. */
+export const SHIFT_MAX = 70;
+/** Zwei gleiche Rückmeldungen innerhalb dieser Zeit sind eine: es zählt die letzte (s). */
+const FEEDBACK_MERGE_S = 180;
+/** 4.5: Ausblick „wenn du so weiterfährst“ höchstens so weit voraus (s), Rechenschritt (s). */
+export const FORECAST_S = 600;
+const FORECAST_STEP_S = 5;
+
 /** 4.1: Mindestwind ab dieser Raumtemperatur (°C) beim Treten; aus erst WARM_FLOOR_HYST darunter. */
 export const WARM_FLOOR_TEMP = 23;
 export const WARM_FLOOR_HYST = 1;
@@ -176,39 +225,81 @@ export function stillAirCapacity(temp, trust, s = SMART_DEFAULTS) {
  * @property {number | null} temp korrigierte Raumtemperatur
  * @property {number | null} [humidity]
  * @property {number} [trust] Vertrauen in die Temperatur 0…1 (Standard 1)
- * @property {number} [bias] Komfort-Bias in Prozentpunkten (zu kalt −, zu warm +)
+ * @property {number} [bias] zusätzliche Verschiebung in Prozentpunkten (Tests, Wiedergabe)
+ * @property {number | null} [fan] Stufe, die gerade wirklich weht (0 = Aus), null/fehlt = wie gewünscht
  * @typedef {object} SmartState
  * @property {number} level gewünschter Zustand: 0 = Aus, 1…3 = Stufe
  * @property {number} demand Kühlbedarf 0…100 %
  * @property {number} load Belastungsspeicher 0…100 %
  * @property {number} room Raumeinfluss in Prozentpunkten (4.1)
- * @property {number} heat Wärmestau in Prozentpunkten (4.1)
+ * @property {number} heat Wärmestau (+) bzw. Auskühlung (−) in Prozentpunkten (4.1, negativ ab 4.5)
+ * @property {number} drift Hitzezeichen Puls-Drift in Prozentpunkten (4.5)
+ * @property {number} learned gelernte Verschiebung für diese Lage in Prozentpunkten (4.5)
+ * @property {number} moment abklingende Rückmeldung in Prozentpunkten (4.5)
+ * @property {'kühl' | 'angenehm' | 'warm' | null} feel geschätztes Empfinden beim aktuellen Wind (4.5)
+ * @property {number} offDelaySeconds so lange „Aus“, bevor wirklich ausgeschaltet wird (4.5)
  * @property {boolean} warmFloor Mindestwind im warmen Raum greift (4.1)
  * @property {'Aufwärmen ohne Wind' | 'Kühlen' | 'Datenlücke' | 'Bereit'} phase
  * @property {number} warmupLeftSeconds
  * @property {{level: number, inSeconds: number} | null} next anstehender Wechsel
  * @property {string} reason Erklärsatz
+ * @typedef {{from: number, to: number, limit: boolean, sample: import('./body.js').ComfortSample | null}} FeedbackResult
+ *   limit: höher bzw. niedriger geht es nicht
  */
+
+/** @param {number} l */
+const levelName = l => (l === 0 ? 'Aus' : ['I', 'II', 'III'][l - 1]);
+const round1 = (/** @type {number} */ v) => Math.round(v * 10) / 10;
+const de1 = (/** @type {number} */ v) => v.toFixed(1).replace('.', ',');
+/** Aufwärtsschwelle: Stufe I im Kalten etwas früher. @param {number} l @param {number} [cold] */
+const up = (l, cold = 0) => {
+  const {at, hold} = /** @type {{at: number, hold: number}} */ (UP[l]);
+  return {at: l === 1 ? at - COLD.firstEarlier * cold : at, hold};
+};
+const down = (/** @type {number} */ l) => /** @type {{at: number, hold: number}} */ (DOWN[l]);
+
+/** Alles, was sich der Automat merkt – ein reines Datenobjekt, damit der Ausblick auf einer Kopie rechnen kann. */
+const newMemory = () => ({
+  level: 0,
+  load: 0,
+  heat: 0,
+  warmFloor: false,
+  /** @type {number | null} */
+  lastT: null,
+  /** @type {number | null} */
+  riding: null,
+  /** @type {number | null} */
+  lastRideT: null,
+  /** Sekunden „Aufwärmen“ (mit Belastung gewichtet) */
+  warmDone: 0,
+  /** @type {number | null} „Jetzt Kühlung anfordern“: mindestens Stufe I bis dahin */
+  floorUntil: null,
+  /** @type {{level: number, since: number} | null} */
+  candidate: null,
+  drift: newDrift(),
+  /** Rest der letzten Rückmeldung über das Gelernte hinaus (Prozentpunkte), klingt ab */
+  moment: 0,
+  /** @type {{dir: number, level: number, until: number} | null} Rückmeldung: Stufe bis dahin nicht zurücknehmen */
+  pin: null,
+  /** Kühlbedarf ohne Rückmeldung und Gelerntes, ungedeckelt (für die nächste Rückmeldung) */
+  base: 0,
+  /** @type {number | null} */
+  temp: null,
+  /** Wie kalt ist der Raum (0…1) */
+  cold: 0,
+});
 
 /**
  * Smart Auto als Zustandsautomat über die Zeit.
- * @param {{ftp?: number | null, hrMax?: number | null, settings?: Partial<SmartSettings>}} [opts]
+ * @param {{ftp?: number | null, hrMax?: number | null, settings?: Partial<SmartSettings>,
+ *   samples?: readonly import('./body.js').ComfortSample[]}} [opts] samples: gemerkte Rückmeldungen (älteste zuerst)
  */
-export function createSmartAuto({ftp = null, hrMax = null, settings = {}} = {}) {
+export function createSmartAuto({ftp = null, hrMax = null, settings = {}, samples = []} = {}) {
   const s = {...SMART_DEFAULTS, ...settings};
-  let level = 0,
-    load = 0,
-    heat = 0,
-    warmFloor = false;
-  /** @type {number | null} */
-  let lastT = null,
-    riding = null,
-    lastRideT = null;
-  let warmDone = 0; // Sekunden „Aufwärmen“ (mit Belastung gewichtet)
-  /** @type {number | null} „Jetzt Kühlung anfordern“: mindestens Stufe I bis dahin */
-  let floorUntil = null;
-  /** @type {{level: number, since: number} | null} */
-  let candidate = null;
+  let m = newMemory();
+  let known = validSamples(samples);
+  /** @type {{t: number, dir: number} | null} letzte Rückmeldung (zwei gleiche kurz nacheinander sind eine) */
+  let lastFeedback = null;
   /** @type {SmartState} */
   let state = {
     level: 0,
@@ -216,16 +307,43 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}} = {}) 
     load: 0,
     room: 0,
     heat: 0,
+    drift: 0,
+    learned: 0,
+    moment: 0,
+    feel: null,
+    offDelaySeconds: OFF_DELAY_S,
     warmFloor: false,
     phase: 'Bereit',
     warmupLeftSeconds: 0,
     next: null,
     reason: 'Noch keine Daten',
   };
+  /** Gelernte Verschiebung für die aktuelle Lage. */
+  const learnedNow = () => (known.length ? personalShift(known, {temp: m.temp, load: m.load}) : 0);
+  /** Neue Fahrt oder Fahrtende: aufwärmen, Rückmeldung und Puls-Vergleich beginnen neu. */
+  const freshRide = () => {
+    m.riding = null;
+    m.warmDone = 0;
+    m.level = 0;
+    m.candidate = null;
+    m.floorUntil = null;
+    m.drift = newDrift();
+    m.moment = 0;
+    m.pin = null;
+  };
 
-  return {
+  const auto = {
     get state() {
       return state;
+    },
+    /** Gemerkte Rückmeldungen (älteste zuerst). */
+    get samples() {
+      return known;
+    },
+    /** @param {unknown} list */
+    setSamples(list) {
+      known = validSamples(list);
+      lastFeedback = null;
     },
     /**
      * Einstellungen oder Athletenwerte ändern, OHNE den Zustand zu verlieren (Stufe, Belastung, Aufwärmen).
@@ -239,14 +357,9 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}} = {}) 
     },
     /** Neuer Start (z. B. neue Fahrt). @param {number} [startLevel] */
     reset(startLevel = 0) {
-      level = startLevel;
-      load = 0;
-      heat = 0;
-      warmFloor = false;
-      lastT = riding = lastRideT = null;
-      warmDone = 0;
-      candidate = null;
-      floorUntil = null;
+      m = newMemory();
+      m.level = startLevel;
+      lastFeedback = null;
     },
     /**
      * „Jetzt Kühlung anfordern“: Aufwärmen beenden und für eine Weile mindestens Stufe I.
@@ -254,15 +367,91 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}} = {}) 
      * @param {number} [minutes]
      */
     requestCooling(t, minutes = 10) {
-      warmDone = Infinity;
-      floorUntil = t + minutes * 60_000;
-      if (level === 0) level = 1;
-      candidate = null;
+      m.warmDone = Infinity;
+      m.floorUntil = t + minutes * 60_000;
+      if (m.level === 0) m.level = 1;
+      m.candidate = null;
+      if (m.pin && m.pin.dir < 0) m.pin = null;
     },
     /** Bekannter Zustand von außen (manuell geschaltet, Boost vorbei …). @param {number} l */
     assume(l) {
-      level = l;
-      candidate = null;
+      m.level = l;
+      m.candidate = null;
+    },
+    /** Gerade gemeldetes vergessen (neuer Lauf der Automatik); Gelerntes bleibt. */
+    clearFeedback() {
+      m.moment = 0;
+      m.pin = null;
+      lastFeedback = null;
+    },
+    /**
+     * 4.5: Rückmeldung „zu warm“ (+1), „zu kalt“ (−1) oder „passt“ (0). Wirkt sofort: eine Stufe mehr oder weniger
+     * als der Wind, der gerade weht. „Zu warm“ beendet auch das Aufwärmen.
+     * @param {number} t
+     * @param {-1 | 0 | 1} dir
+     * @param {{fan?: number | null, learn?: boolean, at?: string}} [o] fan: Stufe, die wirklich weht (null = wie
+     *   gewünscht), learn: für ähnliche Lagen merken, at: Zeitstempel (ISO)
+     * @returns {FeedbackResult}
+     */
+    feedback(t, dir, {fan = null, learn = true, at = new Date().toISOString()} = {}) {
+      const from = typeof fan === 'number' ? clamp(Math.round(fan), 0, 3) : m.level;
+      let to = m.level;
+      if (dir > 0) to = Math.max(m.level, Math.min(3, from + 1));
+      else if (dir < 0) to = Math.min(m.level, Math.max(0, from - 1));
+      const before = learnedNow() + m.moment;
+      let total = before;
+      if (dir !== 0) {
+        // Genau so weit verschieben, dass die neue Stufe auch ohne Haltezeit bestehen bleibt. Geht es nicht mehr
+        // höher oder tiefer, nur ein kleiner Schritt.
+        const eff = m.base + before;
+        const need =
+          dir > 0 ? up(Math.max(1, to), m.cold).at + FEEDBACK_MARGIN : down(to + 1).at - FEEDBACK_MARGIN;
+        const step = to === from ? 0 : need - eff;
+        const by = dir > 0 ? Math.max(FEEDBACK_MIN, step) : Math.min(-FEEDBACK_MIN, step);
+        total = clamp(before + by, -SHIFT_MAX, SHIFT_MAX);
+        if (dir > 0) m.warmDone = Infinity;
+        else m.floorUntil = null;
+        m.level = to;
+        m.pin = {dir, level: to, until: t + FEEDBACK_HOLD_S * 1000};
+        m.candidate = null;
+      }
+      /** @type {import('./body.js').ComfortSample | null} */
+      let sample = null;
+      if (learn) {
+        sample = {
+          at,
+          temp: m.temp === null ? null : round1(m.temp),
+          load: Math.round(clamp(m.load, 0, 110)),
+          shift: round1(total),
+          label: dir > 0 ? 'zu warm' : dir < 0 ? 'zu kalt' : 'passt',
+        };
+        const repeat =
+          lastFeedback !== null && lastFeedback.dir === dir && t - lastFeedback.t < FEEDBACK_MERGE_S * 1000;
+        known = [...(repeat ? known.slice(0, -1) : known), sample].slice(-COMFORT_MEMORY);
+        lastFeedback = {t, dir};
+      }
+      m.moment = total - learnedNow();
+      return {from, to, limit: dir !== 0 && to === from, sample};
+    },
+    /**
+     * 4.5: Ausblick – nächster Stufenwechsel, wenn alles so bleibt wie jetzt (rechnet auf einer Kopie).
+     * @param {number} t
+     * @param {SmartInputs} inputs
+     * @returns {{level: number, inSeconds: number} | null} null = in den nächsten 10 min keiner
+     */
+    forecast(t, inputs) {
+      const copy = createSmartAuto({ftp, hrMax, settings: s, samples: known});
+      copy.restore(m);
+      const start = m.level;
+      for (let k = FORECAST_STEP_S; k <= FORECAST_S; k += FORECAST_STEP_S) {
+        const st = copy.step(t + k * 1000, {...inputs, fan: null});
+        if (st.level !== start) return {level: st.level, inSeconds: k};
+      }
+      return null;
+    },
+    /** Zustand einer anderen Instanz übernehmen (Kopie, für den Ausblick). @param {ReturnType<typeof newMemory>} from */
+    restore(from) {
+      m = structuredClone(from);
     },
     /**
      * @param {number} t Zeit in ms (monoton)
@@ -270,18 +459,19 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}} = {}) 
      * @returns {SmartState}
      */
     step(t, inputs) {
-      const dt = lastT === null ? 1 : clamp((t - lastT) / 1000, 0, 10);
-      lastT = t;
+      const dt = m.lastT === null ? 1 : clamp((t - m.lastT) / 1000, 0, 10);
+      m.lastT = t;
       const parts = effortParts(inputs, {ftp, hrMax});
       const e = parts.power === null && parts.hr === null ? null : Math.max(parts.power ?? 0, parts.hr ?? 0);
       if (e === null) {
         // Datenverlust: nichts lernen, Stufe halten.
-        candidate = null;
+        m.candidate = null;
         state = {
           ...state,
-          level,
+          level: m.level,
           phase: 'Datenlücke',
           next: null,
+          feel: null,
           reason: 'Weder Leistung noch Puls – Zustand wird gehalten',
         };
         return state;
@@ -291,109 +481,133 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}} = {}) 
       if (pedaling) {
         // Neue Fahrt nach mehr als 5 min ohne Treten – auch wenn dazwischen gar keine Daten kamen
         // (Trainer aus): frisch aufwärmen, Belastung über die Pause abklingen lassen.
-        if (lastRideT !== null && t - lastRideT > 300_000) {
-          load *= Math.exp(-(t - lastRideT) / 1000 / s.fallTau);
-          heat *= Math.exp(-(t - lastRideT) / 1000 / HEAT.fallTau);
-          riding = null;
-          warmDone = 0;
-          level = 0;
-          candidate = null;
-          floorUntil = null;
+        if (m.lastRideT !== null && t - m.lastRideT > 300_000) {
+          m.load *= Math.exp(-(t - m.lastRideT) / 1000 / s.fallTau);
+          m.heat *= Math.exp(-(t - m.lastRideT) / 1000 / HEAT.fallTau);
+          freshRide();
         }
-        riding ??= t;
-        lastRideT = t;
-      } else if (lastRideT !== null && t - lastRideT > 300_000) {
+        m.riding ??= t;
+        m.lastRideT = t;
+      } else if (m.lastRideT !== null && t - m.lastRideT > 300_000) {
         // Fahrt vorbei: gewünscht ist Aus; die nächste Fahrt wärmt wieder auf.
-        riding = lastRideT = null;
-        warmDone = 0;
-        level = 0;
-        candidate = null;
-        floorUntil = null;
+        m.lastRideT = null;
+        freshRide();
       }
-      // Belastungsspeicher: schnell rauf, langsam runter.
-      const target = 100 * e;
-      const tau = target > load ? s.riseTau : s.fallTau;
-      load += (target - load) * (1 - Math.exp(-dt / tau));
-      load = clamp(load, 0, 110);
       const trust = clamp(inputs.trust ?? 1, 0, 1);
-      // Wärmestau: Arbeit (Leistung, sonst Puls) über dem, was die ruhende Luft im Raum abführt.
-      const heatIn = parts.power ?? parts.hr ?? 0;
-      const heatTarget = HEAT.gain * Math.max(0, heatIn - stillAirCapacity(inputs.temp, trust, s));
-      heat += (heatTarget - heat) * (1 - Math.exp(-dt / (heatTarget > heat ? HEAT.riseTau : HEAT.fallTau)));
-      const room = roomShift(inputs.temp, inputs.humidity, trust, s);
-      const comfort = (inputs.bias ?? 0) + s.personalBias;
-      const raw = clamp(load + room + heat + comfort, 0, 100);
-      // Mindestwind im warmen Raum (mit Abstand beim Abschalten); Regler und Komfort verschieben die Grenze.
-      const felt =
-        typeof inputs.temp === 'number' && Number.isFinite(inputs.temp) && trust >= WARM_FLOOR_TRUST
-          ? inputs.temp + comfort / s.perDegree
+      const temp = typeof inputs.temp === 'number' && Number.isFinite(inputs.temp) ? inputs.temp : null;
+      m.temp = trust >= WARM_FLOOR_TRUST ? temp : null;
+      const cold = (m.cold = coldness(temp, trust));
+      const mix = (/** @type {number} */ normal, /** @type {number} */ inCold) =>
+        normal + (inCold - normal) * cold;
+      // Belastungsspeicher: schnell rauf, langsam runter – in der Kälte schneller (verschwitzt im Wind friert man).
+      // Lockerlassen im Kalten: das 15-s-Mittel zählt früher als das 3-min-Mittel.
+      const now15 = effortParts({power: inputs.power, power3m: inputs.power}, {ftp, hrMax}).power;
+      const eased =
+        parts.power !== null && now15 !== null
+          ? parts.power - Math.max(0, parts.power - now15) * COLD.easeQuick * cold
           : null;
-      if (felt === null) warmFloor = false;
-      else if (felt >= WARM_FLOOR_TEMP) warmFloor = true;
-      else if (felt < WARM_FLOOR_TEMP - WARM_FLOOR_HYST) warmFloor = false;
-      const floorNow = warmFloor && pedaling && riding !== null;
-      const demand = floorNow ? Math.max(raw, /** @type {{at: number}} */ (UP[1]).at) : raw;
-      // Aufwärmen ohne Wind: hohe Belastung lässt die Zeit schneller laufen (bis 3×).
+      const target = 100 * Math.max(eased ?? 0, parts.hr ?? 0);
+      const tau = target > m.load ? s.riseTau : s.fallTau * (1 - COLD.fallFaster * cold);
+      m.load += (target - m.load) * (1 - Math.exp(-dt / tau));
+      m.load = clamp(m.load, 0, 110);
+      // Wärmebilanz: Arbeit (Leistung, sonst Puls) gegen das, was ruhende Luft und – in der Kälte – der Wind abführen.
+      const heatIn = parts.power ?? parts.hr ?? 0;
+      const fan = typeof inputs.fan === 'number' ? clamp(Math.round(inputs.fan), 0, 3) : m.level;
+      const surplus = heatIn - stillAirCapacity(inputs.temp, trust, s) - WIND[fan] * cold;
+      const heatTarget =
+        surplus >= 0
+          ? mix(HEAT.gain, COLD.gain) * surplus
+          : fan > 0
+            ? Math.max(COLD.minHeat * cold, COLD.gain * cold * surplus)
+            : 0;
+      const heatTau = heatTarget > m.heat ? mix(HEAT.riseTau, COLD.riseTau) : mix(HEAT.fallTau, COLD.fallTau);
+      m.heat += (heatTarget - m.heat) * (1 - Math.exp(-dt / heatTau));
+      const drift = driftPoints(stepDrift(m.drift, dt, pedaling ? inputs.power : null, inputs.hr));
+      const room = roomShift(inputs.temp, inputs.humidity, trust, s);
+      const learned = learnedNow();
+      m.moment *= Math.exp(-dt / FEEDBACK_TAU_S);
+      if (Math.abs(m.moment) < 0.5) m.moment = 0;
+      m.base = m.load + room + m.heat + drift + (inputs.bias ?? 0) + s.personalBias;
+      const comfort = (inputs.bias ?? 0) + s.personalBias + learned + m.moment;
+      const sum = m.base + learned + m.moment;
+      const raw = clamp(sum, 0, 100);
+      // Mindestwind im warmen Raum (mit Abstand beim Abschalten); Regler und Komfort verschieben die Grenze.
+      const felt = temp !== null && trust >= WARM_FLOOR_TRUST ? temp + comfort / s.perDegree : null;
+      if (felt === null) m.warmFloor = false;
+      else if (felt >= WARM_FLOOR_TEMP) m.warmFloor = true;
+      else if (felt < WARM_FLOOR_TEMP - WARM_FLOOR_HYST) m.warmFloor = false;
+      const cooler = m.pin !== null && m.pin.dir < 0 && t < m.pin.until;
+      const floorNow = m.warmFloor && pedaling && m.riding !== null && !cooler;
+      const demand = floorNow ? Math.max(raw, up(1).at) : raw;
+      // Aufwärmen ohne Wind: Belastung lässt die Zeit schneller laufen (bis 3×), Gelerntes verkürzt oder verlängert.
       const need =
         warmupMinutes(inputs.trust !== undefined && inputs.trust < 0.2 ? null : inputs.temp) *
         60 *
-        s.warmupScale;
-      if (riding !== null) warmDone += dt * (1 + 2 * clamp((load - 50) / 50, 0, 1));
-      const warming = level === 0 && warmDone < need;
-      const warmupLeftSeconds = Math.max(0, Math.ceil(need - warmDone));
+        s.warmupScale *
+        clamp(1 - learned / 40, 0.4, 1.5);
+      if (m.riding !== null) m.warmDone += dt * (1 + 2 * clamp((m.load - mix(50, 35)) / 50, 0, 1));
+      const warming = m.level === 0 && m.warmDone < need;
+      const warmupLeftSeconds = Math.max(0, Math.ceil(need - m.warmDone));
 
       // Wunschstufe: höchste erreichte Aufwärtsschwelle, sonst eine Stufe runter, wenn die Abwärtsschwelle greift.
-      let want = level;
-      for (let l = 3; l > level; l--)
-        if (demand >= /** @type {{at: number}} */ (UP[l]).at) {
+      let want = m.level;
+      for (let l = 3; l > m.level; l--)
+        if (demand >= up(l, cold).at) {
           want = l;
           break;
         }
-      if (want === level && level > 0 && demand <= /** @type {{at: number}} */ (DOWN[level]).at)
-        want = level - 1;
+      if (want === m.level && m.level > 0 && demand <= down(m.level).at) want = m.level - 1;
       // Während des Aufwärmens bleibt der Lüfter aus – außer bei sehr hoher Belastung (≥ Schwelle III).
-      if (warming && want > 0 && demand < /** @type {{at: number}} */ (UP[3]).at) want = 0;
+      if (warming && want > 0 && demand < up(3).at) want = 0;
       // Vom Nutzer angefordert: nicht unter Stufe I.
-      if (floorUntil !== null) {
-        if (t >= floorUntil) floorUntil = null;
+      if (m.floorUntil !== null) {
+        if (t >= m.floorUntil) m.floorUntil = null;
         else if (want < 1) want = 1;
+      }
+      // Rückmeldung: die gemeldete Richtung wird eine Weile nicht zurückgenommen.
+      if (m.pin !== null) {
+        if (t >= m.pin.until) m.pin = null;
+        else want = m.pin.dir > 0 ? Math.max(want, m.pin.level) : Math.min(want, m.pin.level);
       }
 
       /** @type {{level: number, inSeconds: number} | null} */
       let next = null;
-      if (want !== level) {
-        if (candidate?.level !== want) candidate = {level: want, since: t};
-        const hold = (
-          want > level
-            ? /** @type {{hold: number}} */ (UP[want])
-            : /** @type {{hold: number}} */ (DOWN[level])
-        ).hold;
-        const left = hold - (t - candidate.since) / 1000;
+      if (want !== m.level) {
+        if (m.candidate?.level !== want) m.candidate = {level: want, since: t};
+        const hold =
+          want > m.level ? up(want).hold : down(m.level).hold - (m.level === 1 ? COLD.offHoldLess * cold : 0);
+        const left = hold - (t - m.candidate.since) / 1000;
         if (left <= 0) {
-          level = want;
-          candidate = null;
+          m.level = want;
+          m.candidate = null;
         } else next = {level: want, inSeconds: Math.ceil(left)};
-      } else candidate = null;
+      } else m.candidate = null;
 
-      const name = (/** @type {number} */ l) => (l === 0 ? 'Aus' : ['I', 'II', 'III'][l - 1]);
       const pct = Math.round(demand);
       let reason;
-      if (warming)
-        reason = `Aufwärmen ohne Wind: noch ${Math.ceil(warmupLeftSeconds / 60)} min (Raum ${typeof inputs.temp === 'number' ? inputs.temp.toFixed(1).replace('.', ',') + ' °C' : 'unbekannt'}) · Kühlbedarf ${pct} %`;
-      else if (next) reason = `Kühlbedarf ${pct} % → ${name(next.level)} in ${next.inSeconds} s`;
-      else if (floorUntil !== null && demand < /** @type {{at: number}} */ (UP[1]).at)
-        reason = `Kühlung angefordert – mindestens I noch ${Math.ceil((floorUntil - t) / 60_000)} min · Kühlbedarf ${pct} %`;
-      else if (floorNow && raw < /** @type {{at: number}} */ (UP[1]).at)
-        reason = `Warmer Raum (${/** @type {number} */ (inputs.temp).toFixed(1).replace('.', ',')} °C): beim Treten mindestens I`;
-      else reason = `Kühlbedarf ${pct} % → ${name(level)}`;
+      if (m.pin !== null)
+        reason = `„${m.pin.dir > 0 ? 'Zu warm' : 'Zu kalt'}“ gemeldet → ${levelName(m.level)} · Kühlbedarf ${pct} %`;
+      else if (warming)
+        reason = `Aufwärmen ohne Wind: noch ${Math.ceil(warmupLeftSeconds / 60)} min (Raum ${temp !== null ? de1(temp) + ' °C' : 'unbekannt'}) · Kühlbedarf ${pct} %`;
+      else if (next) reason = `Kühlbedarf ${pct} % → ${levelName(next.level)} in ${next.inSeconds} s`;
+      else if (m.floorUntil !== null && demand < up(1, cold).at)
+        reason = `Kühlung angefordert – mindestens I noch ${Math.ceil((m.floorUntil - t) / 60_000)} min · Kühlbedarf ${pct} %`;
+      else if (floorNow && raw < up(1).at)
+        reason = `Warmer Raum (${de1(/** @type {number} */ (temp))} °C): beim Treten mindestens I`;
+      else reason = `Kühlbedarf ${pct} % → ${levelName(m.level)}`;
       state = {
-        level,
-        demand: Math.round(demand * 10) / 10,
-        load: Math.round(load * 10) / 10,
-        room: Math.round(room * 10) / 10,
-        heat: Math.round(heat * 10) / 10,
+        level: m.level,
+        demand: round1(demand),
+        load: round1(m.load),
+        room: round1(room),
+        heat: round1(m.heat),
+        drift: round1(drift),
+        learned: round1(learned),
+        moment: round1(m.moment),
+        feel: m.riding === null ? null : feelAt(sum, fan, cold),
+        offDelaySeconds: cold >= 0.5 && !warming ? OFF_DELAY_COLD_S : OFF_DELAY_S,
         warmFloor: floorNow,
-        phase: warming ? 'Aufwärmen ohne Wind' : riding === null && level === 0 ? 'Bereit' : 'Kühlen',
+        phase: warming ? 'Aufwärmen ohne Wind' : m.riding === null && m.level === 0 ? 'Bereit' : 'Kühlen',
         warmupLeftSeconds: warming ? warmupLeftSeconds : 0,
         next,
         reason,
@@ -401,4 +615,19 @@ export function createSmartAuto({ftp = null, hrMax = null, settings = {}} = {}) 
       return state;
     },
   };
+  return auto;
+}
+
+/**
+ * 4.5: Geschätztes Empfinden: Liegt der Kühlbedarf für den Wind, der gerade weht, eher zu hoch oder zu tief?
+ * @param {number} sum Kühlbedarf ohne Deckel
+ * @param {number} fan Stufe, die weht
+ * @param {number} [cold] wie kalt der Raum ist (0…1)
+ * @returns {'kühl' | 'angenehm' | 'warm'}
+ */
+export function feelAt(sum, fan, cold = 0) {
+  const lo = fan === 0 ? -20 : down(fan).at,
+    hi = fan === 3 ? 105 : up(fan + 1, cold).at;
+  const p = (sum - lo) / (hi - lo);
+  return p < 0.15 ? 'kühl' : p > 0.85 ? 'warm' : 'angenehm';
 }

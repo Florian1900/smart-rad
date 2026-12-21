@@ -3,6 +3,7 @@
 // durch jeden Algorithmus (ohne Funk).
 import {json} from '../http/respond.js';
 import {compareRide, POLICIES} from '../replay.js';
+import {parseComfort} from '../learn.js';
 import {withWorkouts} from './workouts.js';
 import {defaultSettings, buildRule} from '../control.js';
 import {defaultLevelLabels, ALL_SIGNALS} from '../public/shared/settings.js';
@@ -23,6 +24,13 @@ export const routes = [
       const levels = c?.rule.labels ?? defaultLevelLabels(3);
       const signals = c?.rule.signals.map(s => s.key) ?? [...ALL_SIGNALS];
       const stored = w.settingsOf(id);
+      const events = w.events(id);
+      // 4.5: „zu kalt/passt/zu warm“ aus der Fahrt gehören zur Wiedergabe von Smart Auto dazu.
+      const feedback = events.flatMap(e => {
+        const c = e.kind === 'luefter' ? parseComfort(e.detail) : null;
+        const dir = /** @type {-1 | 0 | 1} */ (c?.label === 'zu warm' ? 1 : c?.label === 'zu kalt' ? -1 : 0);
+        return c ? [{at: e.at, dir}] : [];
+      });
       const result = compareRide({
         trace: w.fanTrace(id),
         stored,
@@ -33,13 +41,15 @@ export const routes = [
           smart: c?.smartSettings ?? null,
         },
         ftp: ride.ftp_at_start ?? w.athlete()?.ftp ?? null,
+        hrMax: ride.hr_max_at_start ?? w.athlete()?.hrMax ?? null,
+        feedback,
         algorithms: wanted,
       });
       json(res, 200, {
         workoutId: id,
         algorithm: stored?.algorithm ?? null,
         version: stored?.version ?? null,
-        events: w.events(id),
+        events,
         ...result,
       });
     }),

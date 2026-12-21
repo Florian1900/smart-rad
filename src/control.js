@@ -3,6 +3,8 @@
 // hat – nie, in welcher Stufe der Lüfter IST (keine Rückmeldung). Die Power-Taste ist ein Umschalter: Die
 // Automatik drückt sie nur von einem BEKANNTEN Zustand aus (an/aus), entprellt und nie wiederholt. Ist der
 // Zustand unbekannt, schaltet sie nur Stufen und bittet um die Angabe „Lüfter ist an/aus“.
+// 4.5: „zu kalt“/„zu warm“ ist ein Wunsch des Nutzers und wirkt sofort um eine Stufe (wie ein Klick auf eine
+// Empfehlung: ohne Mindestabstand, aber ebenfalls nur von einem bekannten Zustand aus und nie wiederholt).
 import {readFileSync, writeFileSync, renameSync, mkdirSync} from 'node:fs';
 import {dirname} from 'node:path';
 import {
@@ -18,17 +20,16 @@ import {
   ACTIVE_WATT,
   ACTIVE_PAUSE_SECONDS,
 } from './public/shared/settings.js';
-import {createSmartAuto, PERSONAL_BIAS_LIMIT} from './demand.js';
+import {createSmartAuto, PERSONAL_BIAS_LIMIT, FEEDBACK_HOLD_S} from './demand.js';
+import {validSamples, learnedOverview} from './body.js';
 import {PROFILES, WARMUP_SCALE_LIMITS} from './learn.js';
 
 /** 3.5: Einträge im Einstellungs-Verlauf (für Rückgängig). */
 export const HISTORY_MAX = 30;
 import {classicPolicy} from './replay.js';
 
-/** 3.3: Boost-Dauer (höchste Stufe), Komfort-Bias und dessen Abklingzeit, nötiger Schattenbetrieb. */
+/** 3.3: Boost-Dauer (höchste Stufe), nötiger Schattenbetrieb. */
 export const BOOST_MS = 120_000;
-export const COMFORT_BIAS = 12;
-export const COMFORT_DECAY_MS = 10 * 60_000;
 export const SHADOW_MINUTES_REQUIRED = 20;
 /** @param {string} mode */
 const mode0 = mode => mode !== 'Manuell';
@@ -66,6 +67,14 @@ export const POWER_MAX_PER_HOUR = 4;
 export const POWER_OFF_DELAY_MS = 120_000;
 /** Doppelklick-Schutz: so lange nach einem Power-Druck wird ein weiterer Klick abgelehnt. */
 export const POWER_CLICK_GUARD_MS = 5000;
+/** 4.5: So lange gilt „zu kalt/zu warm“ als Wunsch, der den Lüfter sofort schalten darf. */
+export const WISH_MS = 60_000;
+/** 4.5: Klassisch verschiebt nach „zu kalt/zu warm“ so lange um eine Stufe. */
+export const CLASSIC_COMFORT_MS = 15 * 60_000;
+/** 4.5: Ausblick („wenn du so weiterfährst“) so oft neu rechnen. */
+const FORECAST_EVERY_MS = 10_000;
+/** Uhrabweichung, ab der ein Stromausfall der Funkstation sicher nach der letzten Lüfter-Angabe lag. */
+const POWER_LOSS_MARGIN_MS = 60_000;
 /** Während einer gesperrten Fahrt höchstens so oft „Fahrt läuft noch“ speichern. */
 const SUPPRESS_SAVE_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -106,6 +115,10 @@ export function loadSmart(file, defaults = {}) {
     fan: null,
     /** @type {{since: string, lastRideAt: string} | null} Nutzer hat eingegriffen: kein Selbststart bis Fahrtende */
     suppress: null,
+    /** 4.5: aus „zu kalt/passt/zu warm“ lernen */
+    learn: true,
+    /** @type {import('./body.js').ComfortSample[]} 4.5: gemerkte Rückmeldungen (älteste zuerst) */
+    comfort: [],
     ...defaults,
   };
   if (!file) return out;
@@ -119,6 +132,8 @@ export function loadSmart(file, defaults = {}) {
       out.personalBias = s.personalBias;
     if (typeof s.autoArm === 'boolean') out.autoArm = s.autoArm;
     if (typeof s.autoPower === 'boolean') out.autoPower = s.autoPower;
+    if (typeof s.learn === 'boolean') out.learn = s.learn;
+    out.comfort = validSamples(s.comfort);
     const f = s.fan;
     if (f && FAN_POWER.includes(f.power))
       out.fan = {
@@ -469,7 +484,10 @@ export class FanController {
     /** @type {Record<string, number> | null} Einstellungen von Smart Auto für die Wiedergabe */
     this.smartSettings = this.effectiveSmart();
     // Ohne Athletenprofil anlegen: das Profil ist beim Bau der Steuerung evtl. noch nicht bereit (Startreihenfolge).
-    this.smartAuto = createSmartAuto({settings: this.effectiveSmart()});
+    this.smartAuto = createSmartAuto({
+      settings: this.effectiveSmart(),
+      samples: this.smartConf.learn ? this.smartConf.comfort : [],
+    });
     /** @type {import('./demand.js').SmartState | null} */
     this.smartState = null;
     /**
@@ -495,8 +513,15 @@ export class FanController {
     this.recommendation = null;
     /** @type {number | null} monoton: Boost bis */
     this.boostUntil = null;
-    /** @type {{bias: number, at: number, label: string} | null} letzte Komfort-Rückmeldung */
+    /** @type {{label: 'zu kalt' | 'zu warm', dir: -1 | 1, at: number} | null} letzte Komfort-Rückmeldung */
     this.comfort = null;
+    /** @type {number | null} monoton: bis dahin darf der Wunsch „zu kalt/zu warm“ sofort schalten */
+    this.wishUntil = null;
+    /** @type {{delta: number, until: number, now: boolean} | null} Komfort-Verschiebung in „Klassisch“ (Stufen) */
+    this.classicComfort = null;
+    /** @type {{level: number, inSeconds: number} | null} Ausblick: nächster Wechsel, wenn alles so bleibt */
+    this.outlook = null;
+    this.outlookT = -Infinity;
     /** @type {{t: number, v: number}[]} Leistung der letzten 3 min (für Smart Auto) */
     this.powerRing = [];
     /** @type {ReturnType<typeof classicPolicy> | null} „Klassisch“ im Schatten, wenn Smart Auto regelt */
@@ -719,7 +744,7 @@ export class FanController {
   /**
    * Echten Lüfterzustand setzen und speichern (übersteht einen Neustart).
    * @param {FanPower} power
-   * @param {FanPowerSource} source
+   * @param {FanPowerSource | null} source
    */
   setFanPower(power, source) {
     this.fanPower = power;
@@ -730,14 +755,53 @@ export class FanController {
     if (err) this.record('Lüfterzustand', `nicht gespeichert: ${err}`);
   }
   /**
+   * 4.5: War der Strom der Funkstation weg (z. B. Umzug, Hauptschalter), nachdem der Lüfter zuletzt als „an“
+   * bekannt war? Dann läuft er wohl nicht mehr – sicher ist es nicht: Zustand unbekannt, der Nutzer gibt ihn an.
+   * „aus“ bleibt „aus“. Ohne das hält die Automatik einen stehenden Lüfter für an und schaltet ihn nie ein.
+   * @param {number} now
+   */
+  checkPowerLoss(now) {
+    if (this.fanPower !== 'an' || this.powerBusy) return;
+    const boot = this.store.fanPoweredUpAt(now);
+    if (boot === null || !(Date.parse(this.fanPowerAt ?? '') < boot - POWER_LOSS_MARGIN_MS)) return;
+    this.setFanPower('unbekannt', null);
+    this.current = null;
+    this.record('Lüfterzustand', 'Strom war weg – jetzt unbekannt, bitte „Lüfter ist an/aus“ angeben');
+  }
+  /** 4.5: Stufe, die gerade weht: 0 = Aus, null = unbekannt. */
+  get blowing() {
+    if (this.power === 'aus') return 0;
+    if (this.mode === 'Simulation') return this.sim;
+    return this.mode === 'Automatik' ? this.current : this.lastSentLevel;
+  }
+  /** „Zu warm“ gerade gemeldet, Lüfter gilt als an – vielleicht steht er doch? @param {number} t monoton */
+  askFan(t) {
+    return (
+      this.fanPower === 'an' &&
+      this.mode === 'Automatik' &&
+      !this.powerBusy &&
+      this.comfort?.dir === 1 &&
+      t - this.comfort.at < WISH_MS
+    );
+  }
+  /** Gilt gerade ein Wunsch „zu kalt/zu warm“? @param {number} t monoton */
+  wishing(t) {
+    return this.wishUntil !== null && t < this.wishUntil;
+  }
+  /**
    * Warum die Automatik jetzt nicht umschalten darf (null = darf): höchstens POWER_MAX_PER_HOUR je Stunde,
    * POWER_GAP_MS nach jedem Power-Versuch, POWER_DWELL_MS nach jedem Umschalten.
    * @param {number} t monoton
-   * @param {{urgent?: boolean}} [o] urgent (Fahrtende, Boost): ohne Mindestabstand und Mindestzeit
+   * @param {{urgent?: boolean, wish?: boolean}} [o] urgent (Fahrtende, Boost): ohne Mindestabstand und Mindestzeit;
+   *   wish (4.5, „zu kalt/zu warm“): wie ein Klick – nur der Doppelklick-Schutz
    * @returns {{text: string, wait: number, limit: boolean} | null}
    */
-  powerHold(t, {urgent = false} = {}) {
+  powerHold(t, {urgent = false, wish = false} = {}) {
     const g = this.guard;
+    if (wish) {
+      const wait = g.lastPressT === null ? 0 : g.lastPressT + POWER_CLICK_GUARD_MS - t;
+      return wait > 0 ? {text: 'Power gerade erst gesendet', wait, limit: false} : null;
+    }
     g.times = g.times.filter(x => t - x < HOUR_MS);
     if (g.times.length >= POWER_MAX_PER_HOUR)
       return {
@@ -764,9 +828,9 @@ export class FanController {
    * @param {number} now
    * @param {number} t monoton
    * @param {string} text Grund (Empfehlung und Protokoll)
-   * @param {{delay?: number, urgent?: boolean}} [o] delay: Restwartezeit vor dem Ausschalten (ms)
+   * @param {{delay?: number, urgent?: boolean, wish?: boolean}} [o] delay: Restwartezeit vor dem Ausschalten (ms)
    */
-  powerStep(dir, level, now, t, text, {delay = 0, urgent = false} = {}) {
+  powerStep(dir, level, now, t, text, {delay = 0, urgent = false, wish = false} = {}) {
     const kind = dir === 'on' ? 'power_on' : 'power_off';
     const recommend = () => {
       this.recommendation = {kind, text};
@@ -779,7 +843,7 @@ export class FanController {
       this.decision.phase = 'Befehl läuft';
       return;
     }
-    const hold = this.powerHold(t, {urgent});
+    const hold = this.powerHold(t, {urgent, wish});
     if (hold?.limit) {
       if (!this.guard.limitNoted) {
         this.guard.limitNoted = true;
@@ -806,7 +870,7 @@ export class FanController {
         return;
       }
     }
-    this.autoPower(dir, level, now, t, text);
+    this.autoPower(dir, level, now, t, text, wish);
   }
   /**
    * Die Automatik schaltet selbst (Aufrufer hat Zustand und Entprellung geprüft).
@@ -815,11 +879,13 @@ export class FanController {
    * @param {number} now
    * @param {number} t monoton
    * @param {string} why
+   * @param {boolean} [wish] vom Nutzer gewünscht: zählt nicht zur Höchstzahl der Automatik
    */
-  autoPower(dir, level, now, t, why) {
+  autoPower(dir, level, now, t, why, wish = false) {
     const g = this.guard;
     g.lastPressT = t;
-    g.times.push(t);
+    if (!wish) g.times.push(t);
+    this.wishUntil = null;
     this.recommendation = null;
     this.zeroSince = null;
     const action = dir === 'on' ? 'auto_power_on' : 'auto_power_off';
@@ -899,6 +965,7 @@ export class FanController {
   /** Called once per second. Decides, and in Automatik sends at most one command. */
   step(now = this.clock()) {
     const t = this.elapsedAt(now);
+    this.checkPowerLoss(now);
     this.autoArmTick(now, t);
     const engaged = this.mode !== 'Manuell';
     const cur = this.mode === 'Simulation' ? this.sim : this.current;
@@ -929,6 +996,13 @@ export class FanController {
     } else {
       this.gapSince = null;
       want = ev.target;
+    }
+    // 4.5: „zu kalt/zu warm“ verschiebt eine Weile um eine Stufe („Klassisch“ kennt kein Aus).
+    const comfort = engaged ? this.classicShift(t) : null;
+    if (comfort && want !== null && phase !== 'Datenlücke') {
+      const shifted = Math.min(this.levels.length, Math.max(1, want + comfort.delta));
+      if (shifted !== want) reason += ` · Komfort: ${this.label(shifted)}`;
+      want = shifted;
     }
     // Boost: höchste Stufe für kurze Zeit (Vorrang vor der Automatik, nach Manuell).
     const boostLeft = this.boostLeft(t);
@@ -985,6 +1059,11 @@ export class FanController {
     if (want !== cur && boostLeft > 0) {
       // Boost wirkt sofort – ohne Anstiegszeit und Mindestabstand.
       this.send(want, now, 'Boost');
+      return;
+    }
+    if (want !== cur && comfort?.now) {
+      comfort.now = false;
+      this.send(want, now, comfort.delta > 0 ? 'zu warm gemeldet' : 'zu kalt gemeldet');
       return;
     }
     if (want !== cur) {
@@ -1144,15 +1223,45 @@ export class FanController {
     }
     return left;
   }
-  /** Komfort-Bias, linear abklingend. @param {number} t */
-  comfortBias(t) {
-    if (!this.comfort) return 0;
-    const f = 1 - (t - this.comfort.at) / COMFORT_DECAY_MS;
-    if (f <= 0) {
-      this.comfort = null;
-      return 0;
+  /** Komfort-Verschiebung in „Klassisch“ (Stufen), null = keine. @param {number} t */
+  classicShift(t) {
+    if (this.classicComfort && t >= this.classicComfort.until) this.classicComfort = null;
+    return this.classicComfort;
+  }
+  /** 4.5: aus Rückmeldungen lernen – an oder aus (Gelerntes bleibt gespeichert). @param {unknown} on */
+  setLearn(on) {
+    if (typeof on !== 'boolean') return {code: 400, error: 'An oder aus erwartet'};
+    const before = this.smartConf.learn;
+    this.smartConf.learn = on;
+    const err = this.saveFile();
+    if (err) {
+      this.smartConf.learn = before;
+      return {code: 500, error: `Nicht gespeichert: ${err}`};
     }
-    return this.comfort.bias * f;
+    this.smartAuto.setSamples(on ? this.smartConf.comfort : []);
+    this.record('Smart Auto', on ? 'lernt aus „zu kalt/zu warm“' : 'lernt nicht mehr, Gelerntes ruht');
+    return {code: 202, accepted: true, message: on ? 'Lernen an.' : 'Lernen aus.'};
+  }
+  /**
+   * 4.5: Gelerntes vergessen – die letzte Rückmeldung oder alles.
+   * @param {unknown} what 'last' | 'all'
+   */
+  forgetComfort(what) {
+    if (what !== 'last' && what !== 'all') return {code: 400, error: 'Letzte oder alle?'};
+    const before = this.smartConf.comfort;
+    if (!before.length) return {code: 409, error: 'Noch nichts gelernt'};
+    this.smartConf.comfort = what === 'all' ? [] : before.slice(0, -1);
+    const err = this.saveFile();
+    if (err) {
+      this.smartConf.comfort = before;
+      return {code: 500, error: `Nicht gespeichert: ${err}`};
+    }
+    this.smartAuto.setSamples(this.smartConf.learn ? this.smartConf.comfort : []);
+    this.smartAuto.clearFeedback();
+    this.comfort = null;
+    const message = what === 'all' ? 'Alles Gelernte vergessen.' : 'Letzte Rückmeldung vergessen.';
+    this.record('Smart Auto', message);
+    return {code: 202, accepted: true, message};
   }
   /**
    * Smart Auto rechnet jede Sekunde mit – als Regel oder im Schatten.
@@ -1169,16 +1278,23 @@ export class FanController {
         ? this.powerRing.reduce((s, x) => s + x.v, 0) / this.powerRing.length
         : null;
     const hum = this.store.measurement('humidity', now);
-    const st = this.smartAuto.step(t, {
+    const smartInputs = {
       power: inputs.power,
       power3m,
       hr: inputs.hr,
       temp: inputs.temp,
       humidity: hum.status === 'valid' ? hum.value : null,
       trust: this.store.climate(now).trust,
-      bias: this.comfortBias(t),
-    });
+      fan: this.boostUntil !== null && t < this.boostUntil ? SMART_LEVELS : this.blowing,
+    };
+    const st = this.smartAuto.step(t, smartInputs);
     this.smartState = st;
+    // Ausblick alle paar Sekunden – nur, wenn Smart Auto regelt und gefahren wird.
+    if (this.algorithm !== 'smart' || this.mode === 'Manuell' || st.feel === null) this.outlook = null;
+    else if (t - this.outlookT >= FORECAST_EVERY_MS) {
+      this.outlookT = t;
+      this.outlook = this.smartAuto.forecast(t, smartInputs);
+    }
     // Schattenminuten zählen, solange Smart Auto bei einer echten Fahrt neben „Klassisch“ mitrechnet.
     if (
       this.algorithm === 'klassisch' &&
@@ -1233,7 +1349,8 @@ export class FanController {
       effective: null,
       activeSeconds,
     };
-    if (st.phase === 'Datenlücke' && boostLeft === 0) {
+    const wish = this.wishing(t);
+    if (st.phase === 'Datenlücke' && boostLeft === 0 && !wish) {
       // halten, nichts senden – und keine Empfehlung aus veralteten Werten
       this.recommendation = null;
       this.zeroSince = null;
@@ -1243,17 +1360,22 @@ export class FanController {
       this.zeroSince ??= t;
       if (power !== 'an') {
         this.recommendation = null;
+        // Zu kalt, aber An/Aus unbekannt: nie Power – wenigstens die kleinste Stufe.
+        if (wish && power === 'unbekannt' && cur !== 1) this.send(1, now, 'zu kalt gemeldet');
         return;
       }
+      const delay = Math.min(POWER_OFF_DELAY_MS, st.offDelaySeconds * 1000);
       this.powerStep(
         'off',
         null,
         now,
         t,
-        st.phase === 'Aufwärmen ohne Wind'
-          ? 'Aufwärmen ohne Wind – Lüfter kann aus'
-          : 'Kühlung nicht mehr nötig – Lüfter kann aus',
-        {delay: this.zeroSince + POWER_OFF_DELAY_MS - t},
+        wish
+          ? 'zu kalt gemeldet'
+          : st.phase === 'Aufwärmen ohne Wind'
+            ? 'Aufwärmen ohne Wind – Lüfter kann aus'
+            : 'Kühlung nicht mehr nötig – Lüfter kann aus',
+        {delay: wish ? 0 : this.zeroSince + delay - t, wish},
       );
       return;
     }
@@ -1266,8 +1388,10 @@ export class FanController {
         t,
         boostLeft > 0
           ? 'Boost angefordert – Lüfter ist aus'
-          : 'Du bist aufgewärmt – leichte Kühlung empfohlen',
-        {urgent: boostLeft > 0},
+          : wish
+            ? 'zu warm gemeldet'
+            : 'Du bist aufgewärmt – leichte Kühlung empfohlen',
+        {urgent: boostLeft > 0, wish},
       );
       return;
     }
@@ -1278,11 +1402,13 @@ export class FanController {
         now,
         boostLeft > 0
           ? 'Boost'
-          : cur === null
-            ? 'Startstufe'
-            : want > (cur ?? 0)
-              ? 'hochgeregelt'
-              : 'runtergeregelt',
+          : wish && this.comfort
+            ? `${this.comfort.label} gemeldet`
+            : cur === null
+              ? 'Startstufe'
+              : want > (cur ?? 0)
+                ? 'hochgeregelt'
+                : 'runtergeregelt',
       );
       return;
     }
@@ -1417,9 +1543,18 @@ export class FanController {
     this.refreshSmart();
     this.classicShadow = null;
     this.boostUntil = null;
-    this.comfort = null;
+    this.clearComfort();
     this.recommendation = null;
     this.zeroSince = null;
+  }
+  /** Aktuelle Rückmeldung zurücknehmen (Gelerntes bleibt). */
+  clearComfort() {
+    this.comfort = null;
+    this.wishUntil = null;
+    this.classicComfort = null;
+    this.outlook = null;
+    this.outlookT = -Infinity;
+    this.smartAuto.clearFeedback();
   }
   /**
    * 3.3-Aktionen: Algorithmus wählen, Empfehlung per Klick ausführen, Boost, Komfort.
@@ -1513,6 +1648,8 @@ export class FanController {
         // Angabe des Nutzers „Lüfter ist an/aus“ – ohne Funk, korrigiert den gemerkten Zustand.
         if (this.powerBusy) return {code: 409, error: 'Power-Befehl läuft gerade'};
         const power = action === 'fan_state_on' ? 'an' : 'aus';
+        // „Zu warm“ gemeldet, aber es kam kein Wind: die Korrektur gehört zum selben Wunsch – gleich einschalten.
+        if (power === 'aus' && this.askFan(t)) this.wishUntil = t + WISH_MS;
         this.setFanPower(power, 'Nutzer');
         if (this.mode === 'Simulation') {
           this.simPower = power;
@@ -1553,36 +1690,105 @@ export class FanController {
       case 'comfort_ok':
       case 'comfort_warm': {
         if (!engaged) return {code: 409, error: 'Komfort nur mit laufender Automatik oder Simulation'};
-        const bias = action === 'comfort_cold' ? -COMFORT_BIAS : action === 'comfort_warm' ? COMFORT_BIAS : 0;
-        const label = action === 'comfort_cold' ? 'zu kalt' : action === 'comfort_warm' ? 'zu warm' : 'passt';
-        this.comfort = bias ? {bias, at: t, label} : null;
-        const st = this.smartState,
-          i = this.inputs(now);
-        const ftp = this.athlete?.()?.ftp ?? null;
-        const ctx = [
-          i.power !== null
-            ? `${Math.round(i.power)} W${ftp ? ` (${Math.round((100 * i.power) / ftp)} % FTP)` : ''}`
-            : null,
-          i.hr !== null ? `Puls ${Math.round(i.hr)}` : null,
-          i.temp !== null ? `Raum ${i.temp.toFixed(1).replace('.', ',')} °C` : null,
-          st ? `Kühlbedarf ${Math.round(st.demand)} %` : null,
-          st ? st.phase : null,
-          (() => {
-            const lv = this.mode === 'Simulation' ? this.sim : this.current;
-            if (this.power === 'aus') return 'Lüfter aus';
-            return lv === null ? 'Stufe unbekannt' : this.smartLabel(lv);
-          })(),
-        ].filter(Boolean);
-        this.record(`Komfort: ${label}`, ctx.join(' · '));
-        return {
-          code: 202,
-          accepted: true,
-          message: bias ? `Notiert: ${label} – Automatik passt sich an.` : 'Notiert: passt.',
-        };
+        return this.giveComfort(action === 'comfort_cold' ? -1 : action === 'comfort_warm' ? 1 : 0, now, t);
       }
       default:
         return {code: 400, error: 'Unbekannte Aktion'};
     }
+  }
+
+  /**
+   * 4.5: „zu kalt“ (−1), „passt“ (0), „zu warm“ (+1): sofort eine Stufe weniger bzw. mehr, und merken.
+   * Gelernt wird nur, wenn der Wind bekannt und echt ist (keine Simulation, An/Aus bekannt).
+   * @param {-1 | 0 | 1} dir
+   * @param {number} now
+   * @param {number} t monoton
+   */
+  giveComfort(dir, now, t) {
+    const label = dir < 0 ? 'zu kalt' : dir > 0 ? 'zu warm' : 'passt';
+    const blowing = this.blowing;
+    this.recordComfort(label, now);
+    // Zu kalt beendet auch einen Boost.
+    if (dir < 0 && this.boostUntil !== null) this.boostUntil = null;
+    this.comfort = dir === 0 ? null : {label: dir < 0 ? 'zu kalt' : 'zu warm', dir, at: t};
+    this.outlookT = -Infinity;
+    if (this.algorithm !== 'smart') {
+      const cur = this.mode === 'Simulation' ? this.sim : this.current;
+      if (dir === 0) this.classicComfort = null;
+      else
+        this.classicComfort = {
+          delta: Math.max(
+            -this.levels.length,
+            Math.min(this.levels.length, (this.classicShift(t)?.delta ?? 0) + dir),
+          ),
+          until: t + CLASSIC_COMFORT_MS,
+          now: true,
+        };
+      this.step(now);
+      const atEnd = dir < 0 ? cur === 1 : dir > 0 && cur === this.levels.length;
+      return {
+        code: 202,
+        accepted: true,
+        message:
+          dir === 0
+            ? 'Notiert: passt.'
+            : atEnd
+              ? dir < 0
+                ? 'Kleinste Stufe läuft schon. Ganz aus kann nur Smart Auto.'
+                : 'Höchste Stufe läuft schon.'
+              : `${dir < 0 ? 'Eine Stufe weniger' : 'Eine Stufe mehr'} für ${CLASSIC_COMFORT_MS / 60_000} min.`,
+      };
+    }
+    const learn = this.smartConf.learn && this.mode === 'Automatik' && this.power !== 'unbekannt';
+    const r = this.smartAuto.feedback(t, dir, {fan: blowing, learn, at: new Date(now).toISOString()});
+    if (r.sample) {
+      this.smartConf.comfort = [...this.smartAuto.samples];
+      const err = this.saveFile();
+      if (err) this.record('Smart Auto', `Rückmeldung nicht gespeichert: ${err}`);
+    }
+    if (dir !== 0) this.wishUntil = t + WISH_MS;
+    this.step(now);
+    return {code: 202, accepted: true, message: this.comfortMessage(dir, r, learn)};
+  }
+  /**
+   * Was die Rückmeldung bewirkt hat – ein Satz für den Nutzer.
+   * @param {-1 | 0 | 1} dir
+   * @param {import('./demand.js').FeedbackResult} r
+   * @param {boolean} learned
+   */
+  comfortMessage(dir, r, learned) {
+    const note = learned ? ' Gemerkt.' : '';
+    if (dir === 0) return `Passt.${note}`;
+    if (this.power === 'unbekannt')
+      return `${this.smartLabel(Math.max(1, r.to))}. Lüfterzustand unbekannt – bitte „Lüfter ist an“ oder „aus“ antippen.`;
+    if (r.limit)
+      return `${r.to === 0 ? 'Lüfter ist schon aus' : `${this.smartLabel(r.to)} läuft schon`}.${note}`;
+    if (this.recommendation)
+      return `Bitte bestätigen: ${this.recommendation.kind === 'power_on' ? 'Lüfter einschalten' : 'Lüfter ausschalten'}.${note}`;
+    if (r.to === 0) return `Lüfter geht aus.${note}`;
+    return `${r.from === 0 ? `Lüfter geht an, ${this.smartLabel(r.to)}` : this.smartLabel(r.to)}.${note}`;
+  }
+  /**
+   * Rückmeldung mit Kontext ins Protokoll und in die Aufzeichnung (learn.js und die Wiedergabe lesen sie).
+   * @param {'zu kalt' | 'passt' | 'zu warm'} label
+   * @param {number} now
+   */
+  recordComfort(label, now) {
+    const st = this.smartState,
+      i = this.inputs(now);
+    const ftp = this.athlete?.()?.ftp ?? null;
+    const lv = this.mode === 'Simulation' ? this.sim : this.current;
+    const ctx = [
+      i.power !== null
+        ? `${Math.round(i.power)} W${ftp ? ` (${Math.round((100 * i.power) / ftp)} % FTP)` : ''}`
+        : null,
+      i.hr !== null ? `Puls ${Math.round(i.hr)}` : null,
+      i.temp !== null ? `Raum ${i.temp.toFixed(1).replace('.', ',')} °C` : null,
+      st ? `Kühlbedarf ${Math.round(st.demand)} %` : null,
+      st ? st.phase : null,
+      this.power === 'aus' ? 'Lüfter aus' : lv === null ? 'Stufe unbekannt' : this.smartLabel(lv),
+    ].filter(Boolean);
+    this.record(`Komfort: ${label}`, ctx.join(' · '));
   }
 
   async execute(action, confirm) {
@@ -1737,6 +1943,23 @@ export class FanController {
     return {code: 202, accepted: true, applied};
   }
 
+  /** Aktuelle Rückmeldung, solange sie noch wirkt. @param {number} t */
+  comfortView(t) {
+    if (!this.comfort) return null;
+    const {label, at} = this.comfort;
+    if (this.algorithm !== 'smart') return this.classicShift(t) ? {label, bias: 0} : null;
+    const bias = Math.round(this.smartState?.moment ?? 0);
+    if (t - at >= FEEDBACK_HOLD_S * 1000 && bias === 0) return null;
+    return {label, bias};
+  }
+  /** 4.5: Übersicht „Gelernt“ für die Einstellungen. */
+  learnedView() {
+    return {
+      learn: this.smartConf.learn,
+      count: this.smartConf.comfort.length,
+      ranges: learnedOverview(this.smartConf.comfort),
+    };
+  }
   smartView() {
     const st = this.smartState,
       t = this.mono();
@@ -1761,12 +1984,26 @@ export class FanController {
       autoSuppressed: this.autoSuppressed,
       recommendation: this.recommendation ? {...this.recommendation} : null,
       boostLeftSeconds: this.boostUntil === null ? 0 : Math.max(0, Math.ceil((this.boostUntil - t) / 1000)),
-      comfort: this.comfort ? {label: this.comfort.label, bias: Math.round(this.comfortBias(t))} : null,
+      comfort: this.comfortView(t),
+      // 4.5: „zu warm“, Lüfter gilt als an – kommt kein Wind, ist er vielleicht doch aus: kurz nachfragen.
+      askFan: this.askFan(t),
+      learn: this.smartConf.learn,
+      // Gemerkte Rückmeldungen kompakt [°C, Belastung, Verschiebung] – für die Wiedergabe dieser Fahrt.
+      memory: this.smartAuto.samples.map(x => [x.temp, x.load, x.shift]),
       demand: st?.demand ?? null,
       load: st?.load ?? null,
       // ganze Prozentpunkte: reicht für die Anzeige und hält den Live-Strom ruhig
       room: st ? Math.round(st.room) : null,
       heat: st ? Math.round(st.heat) : null,
+      drift: st ? Math.round(st.drift) : null,
+      learned: st ? Math.round(st.learned) : null,
+      feel: st?.feel ?? null,
+      outlook: this.outlook
+        ? {
+            level: this.smartLabel(this.outlook.level),
+            inMinutes: Math.max(1, Math.round(this.outlook.inSeconds / 60)),
+          }
+        : null,
       warmFloor: st?.warmFloor ?? false,
       phase: st?.phase ?? null,
       level: st ? this.smartLabel(st.level) : null,

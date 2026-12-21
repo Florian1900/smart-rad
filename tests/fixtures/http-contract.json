@@ -623,7 +623,12 @@
         "personalBias": 0,
         "warmupScale": 1,
         "suggestions": [],
-        "history": []
+        "history": [],
+        "learned": {
+          "learn": true,
+          "count": 0,
+          "ranges": []
+        }
       },
       "fan": true
     }
@@ -1066,10 +1071,17 @@
           "recommendation": null,
           "boostLeftSeconds": 0,
           "comfort": null,
+          "askFan": false,
+          "learn": true,
+          "memory": [],
           "demand": 0,
           "load": 0,
           "room": 0,
           "heat": 0,
+          "drift": 0,
+          "learned": 0,
+          "feel": null,
+          "outlook": null,
           "warmFloor": false,
           "phase": "Datenlücke",
           "level": "Aus",
@@ -1283,10 +1295,17 @@
           "recommendation": null,
           "boostLeftSeconds": 0,
           "comfort": null,
+          "askFan": false,
+          "learn": true,
+          "memory": [],
           "demand": 0,
           "load": 0,
           "room": 0,
           "heat": 0,
+          "drift": 0,
+          "learned": 0,
+          "feel": null,
+          "outlook": null,
           "warmFloor": false,
           "phase": "Datenlücke",
           "level": "Aus",
@@ -2516,7 +2535,7 @@
         "hr_max_at_start": 185,
         "algorithm": "manuell",
         "app_version": "4.4.2",
-        "settings_snapshot": "{\"mode\":\"Manuell\",\"levels\":[\"Stufe I\",\"Stufe II\",\"Stufe III\"],\"signals\":[\"power\",\"hr\",\"temp\"],\"settings\":{\"watt2\":185,\"watt3\":250,\"hysteresisWatt\":20,\"hr2\":140,\"hr3\":160,\"hysteresisHr\":5,\"temp2\":22,\"temp3\":26,\"hysteresisTemp\":1,\"hrWarmupMinutes\":10,\"tempRef\":20,\"tempShiftWatt\":4,\"tempShiftHr\":1,\"riseSeconds\":10,\"fallSeconds\":45,\"minSeconds\":15,\"gapSeconds\":120,\"resendSeconds\":0},\"smart\":{\"available\":true,\"released\":false,\"shadowMinutes\":0,\"shadowRequired\":20,\"personalBias\":0,\"autoArm\":false,\"autoStarted\":false,\"profile\":\"smart\",\"warmupScale\":1,\"settings\":{\"personalBias\":0,\"warmupScale\":1},\"canUndo\":false,\"personalBiasLimit\":20,\"fanPower\":\"unbekannt\",\"fanPowerSource\":null,\"fanPowerAt\":null,\"autoPower\":true,\"powerBusy\":false,\"autoSuppressed\":true,\"recommendation\":null,\"boostLeftSeconds\":0,\"comfort\":null,\"demand\":0,\"load\":0,\"room\":0,\"heat\":0,\"warmFloor\":false,\"phase\":\"Datenlücke\",\"level\":\"Aus\",\"warmupLeftSeconds\":0,\"next\":null,\"reason\":\"Weder Leistung noch Puls – Zustand wird gehalten\"},\"climate\":{\"firmware\":null,\"calibration\":null,\"params\":{\"end\":null,\"tau\":null,\"offset\":null,\"airflow\":null,\"correction\":null,\"airflowCorrection\":null,\"confirmed\":null}}}",
+        "settings_snapshot": "{\"mode\":\"Manuell\",\"levels\":[\"Stufe I\",\"Stufe II\",\"Stufe III\"],\"signals\":[\"power\",\"hr\",\"temp\"],\"settings\":{\"watt2\":185,\"watt3\":250,\"hysteresisWatt\":20,\"hr2\":140,\"hr3\":160,\"hysteresisHr\":5,\"temp2\":22,\"temp3\":26,\"hysteresisTemp\":1,\"hrWarmupMinutes\":10,\"tempRef\":20,\"tempShiftWatt\":4,\"tempShiftHr\":1,\"riseSeconds\":10,\"fallSeconds\":45,\"minSeconds\":15,\"gapSeconds\":120,\"resendSeconds\":0},\"smart\":{\"available\":true,\"released\":false,\"shadowMinutes\":0,\"shadowRequired\":20,\"personalBias\":0,\"autoArm\":false,\"autoStarted\":false,\"profile\":\"smart\",\"warmupScale\":1,\"settings\":{\"personalBias\":0,\"warmupScale\":1},\"canUndo\":false,\"personalBiasLimit\":20,\"fanPower\":\"unbekannt\",\"fanPowerSource\":null,\"fanPowerAt\":null,\"autoPower\":true,\"powerBusy\":false,\"autoSuppressed\":true,\"recommendation\":null,\"boostLeftSeconds\":0,\"comfort\":null,\"askFan\":false,\"learn\":true,\"memory\":[],\"demand\":0,\"load\":0,\"room\":0,\"heat\":0,\"drift\":0,\"learned\":0,\"feel\":null,\"outlook\":null,\"warmFloor\":false,\"phase\":\"Datenlücke\",\"level\":\"Aus\",\"warmupLeftSeconds\":0,\"next\":null,\"reason\":\"Weder Leistung noch Puls – Zustand wird gehalten\"},\"climate\":{\"firmware\":null,\"calibration\":null,\"params\":{\"end\":null,\"tau\":null,\"offset\":null,\"airflow\":null,\"correction\":null,\"airflowCorrection\":null,\"confirmed\":null}}}",
         "ftp_test": null,
         "stats": {
           "samples": 1,
@@ -2594,7 +2613,7 @@
         "hr_max_at_start": 185,
         "algorithm": "manuell",
         "app_version": "4.4.2",
-        "settings_snapshot": "{\"mode\":\"Manuell\",\"levels\":[\"Stufe I\",\"Stufe II\",\"Stufe III\"],\"signals\":[\"power\",\"hr\",\"temp\"],\"settings\":{\"watt2\":185,\"watt3\":250,\"hysteresisWatt\":20,\"hr2\":140,\"hr3\":160,\"hysteresisHr\":5,\"temp2\":22,\"temp3\":26,\"hysteresisTemp\":1,\"hrWarmupMinutes\":10,\"tempRef\":20,\"tempShiftWatt\":4,\"tempShiftHr\":1,\"riseSeconds\":10,\"fallSeconds\":45,\"minSeconds\":15,\"gapSeconds\":120,\"resendSeconds\":0},\"smart\":{\"available\":true,\"released\":false,\"shadowMinutes\":0,\"shadowRequired\":20,\"personalBias\":0,\"autoArm\":false,\"autoStarted\":false,\"profile\":\"smart\",\"warmupScale\":1,\"settings\":{\"personalBias\":0,\"warmupScale\":1},\"canUndo\":false,\"personalBiasLimit\":20,\"fanPower\":\"unbekannt\",\"fanPowerSource\":null,\"fanPowerAt\":null,\"autoPower\":true,\"powerBusy\":false,\"autoSuppressed\":true,\"recommendation\":null,\"boostLeftSeconds\":0,\"comfort\":null,\"demand\":0,\"load\":0,\"room\":0,\"heat\":0,\"warmFloor\":false,\"phase\":\"Datenlücke\",\"level\":\"Aus\",\"warmupLeftSeconds\":0,\"next\":null,\"reason\":\"Weder Leistung noch Puls – Zustand wird gehalten\"},\"climate\":{\"firmware\":null,\"calibration\":null,\"params\":{\"end\":null,\"tau\":null,\"offset\":null,\"airflow\":null,\"correction\":null,\"airflowCorrection\":null,\"confirmed\":null}}}",
+        "settings_snapshot": "{\"mode\":\"Manuell\",\"levels\":[\"Stufe I\",\"Stufe II\",\"Stufe III\"],\"signals\":[\"power\",\"hr\",\"temp\"],\"settings\":{\"watt2\":185,\"watt3\":250,\"hysteresisWatt\":20,\"hr2\":140,\"hr3\":160,\"hysteresisHr\":5,\"temp2\":22,\"temp3\":26,\"hysteresisTemp\":1,\"hrWarmupMinutes\":10,\"tempRef\":20,\"tempShiftWatt\":4,\"tempShiftHr\":1,\"riseSeconds\":10,\"fallSeconds\":45,\"minSeconds\":15,\"gapSeconds\":120,\"resendSeconds\":0},\"smart\":{\"available\":true,\"released\":false,\"shadowMinutes\":0,\"shadowRequired\":20,\"personalBias\":0,\"autoArm\":false,\"autoStarted\":false,\"profile\":\"smart\",\"warmupScale\":1,\"settings\":{\"personalBias\":0,\"warmupScale\":1},\"canUndo\":false,\"personalBiasLimit\":20,\"fanPower\":\"unbekannt\",\"fanPowerSource\":null,\"fanPowerAt\":null,\"autoPower\":true,\"powerBusy\":false,\"autoSuppressed\":true,\"recommendation\":null,\"boostLeftSeconds\":0,\"comfort\":null,\"askFan\":false,\"learn\":true,\"memory\":[],\"demand\":0,\"load\":0,\"room\":0,\"heat\":0,\"drift\":0,\"learned\":0,\"feel\":null,\"outlook\":null,\"warmFloor\":false,\"phase\":\"Datenlücke\",\"level\":\"Aus\",\"warmupLeftSeconds\":0,\"next\":null,\"reason\":\"Weder Leistung noch Puls – Zustand wird gehalten\"},\"climate\":{\"firmware\":null,\"calibration\":null,\"params\":{\"end\":null,\"tau\":null,\"offset\":null,\"airflow\":null,\"correction\":null,\"airflowCorrection\":null,\"confirmed\":null}}}",
         "ftp_test": null,
         "stats": {
           "samples": 1,

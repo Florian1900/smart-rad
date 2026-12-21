@@ -268,6 +268,18 @@ export class TelemetryStore {
     return this.values.get(key) ?? null;
   }
   /**
+   * 4.5: Wann die Funkstation zuletzt frisch Strom bekam (Wanduhr), null = letzter Start war ein anderer
+   * Neustart (WLAN, Update, Absturz) oder unbekannt. Hängt der Lüfter an derselben Leitung, war er dann auch aus.
+   * @param {number} [now]
+   * @returns {number | null}
+   */
+  fanPoweredUpAt(now = this.clock()) {
+    const up = this.raw('fanUptime');
+    if (!this.links.fan.connected || typeof up?.value !== 'number') return null;
+    if (resetCause(this.raw('fanResetReason')?.value)?.kind !== 'manual') return null;
+    return now - (this.elapsedAt(now) - up.t) - up.value * 1000;
+  }
+  /**
    * Lebenszeichen eines ESP (jedes Ereignis, auch Ping) mit dessen aktuellem Status: „letztes Ereignis“,
    * „letzter Messwert“ und Adresse bleiben aktuell. Vorher kam der Status nur bei Verbinden/Trennen an,
    * dort stand dann die Zeit des Verbindungsaufbaus. Verbunden/getrennt ändert nur setLink (mit Zählung).
