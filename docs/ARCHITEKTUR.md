@@ -84,20 +84,20 @@ alle 15 s) und 1×/s „live“ (Messwerte, geänderte Lüfterfelder); `stream.j
 `store.js` meldet Änderungen nach Themen (`live`, `state`, `workouts`, `overview`, …), gebündelt je Bild – jede
 Ansicht zeichnet nur, was sie betrifft.
 
-| Datei unter `src/public/`                                                              | Aufgabe                                                                                              |
-| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `app.js`                                                                               | Hülle: Zustand, Navigation, Statuszeile, Blätter, Meldungen, Tastenkürzel, Start                     |
-| `js/nav.js`                                                                            | Adressen, Umleitung der 3.x-Adressen; Zurück schließt erst Blatt oder Dialog, dann das Vollbild      |
-| `js/store.js`, `js/stream.js`, `js/session.js`                                         | Zustand mit Themen; Live-Strom mit Wächter (10 s) und Nachladen nach Lücken; Abrufe und Aktionen     |
-| `js/device.js`, `js/spatial.js`, `js/awake.js`                                         | Geräteprofil (Handy, Tablet, Fernseher, PC); Steuerkreuz für Fire TV; Bildschirm wach halten         |
-| `js/shell.js`, `js/dom.js`, `js/ui.js`                                                 | Aufräum-Bereich je Ansicht, Statuszeilen-Pille; DOM-Bausteine ohne `innerHTML`; API, Dialog, Prefs   |
-| `js/core.js`, `js/charts.js`                                                           | Formatierung, Zonen, Messwert-Modell; Canvas-Kurven mit ehrlichen Lücken, Cursor und Zoom            |
-| `js/model.js`, `js/history-model.js`                                                   | Rechnung und Texte für Fahren, Vollbild, Kühlung-Blatt bzw. Verlauf und Einheit                      |
-| `js/settings-model.js`, `js/settings-control-model.js`, `js/settings-devices-model.js` | Rechnung und Texte der Einstellungsseiten, der Regelung bzw. von Raumklima und Geräten               |
-| `js/views/ride.js`, `js/views/full.js`                                                 | Fahren (bereit/unterwegs), Vollbild-Cockpit                                                          |
-| `js/views/parts.js`, `js/views/trace.js`                                               | Gemeinsam für Fahren und Vollbild: Kühlleiste, Kühlung-Blatt, Geräte-Ampel; Kurve der letzten 10 min |
-| `js/views/history.js`, `js/views/workout.js`                                           | Verlauf, eine Einheit                                                                                |
-| `js/views/settings.js`, `js/views/settings/*.js`                                       | Liste der Einstellungsseiten, je Seite ein Modul; gemeinsame Bausteine in `kit.js`                   |
+| Datei unter `src/public/`                                                              | Aufgabe                                                                                                       |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `app.js`                                                                               | Hülle: Zustand, Navigation, Statuszeile, Blätter, Meldungen, Tastenkürzel, Start                              |
+| `js/nav.js`                                                                            | Adressen, Umleitung der 3.x-Adressen; Zurück schließt erst Blatt oder Dialog, dann das Vollbild               |
+| `js/store.js`, `js/stream.js`, `js/session.js`                                         | Zustand mit Themen; Live-Strom mit Wächter (10 s) und Nachladen nach Lücken; Abrufe und Aktionen              |
+| `js/device.js`, `js/spatial.js`, `js/awake.js`, `js/fullscreen.js`                     | Geräteprofil (Handy, Tablet, Fernseher, PC); Steuerkreuz für Fire TV; Bildschirm wach halten; echtes Vollbild |
+| `js/shell.js`, `js/dom.js`, `js/ui.js`                                                 | Aufräum-Bereich je Ansicht, Statuszeilen-Pille; DOM-Bausteine ohne `innerHTML`; API, Dialog, Prefs            |
+| `js/core.js`, `js/charts.js`                                                           | Formatierung, Zonen, Messwert-Modell; Canvas-Kurven mit ehrlichen Lücken, Cursor und Zoom                     |
+| `js/model.js`, `js/history-model.js`                                                   | Rechnung und Texte für Fahren, Vollbild, Kühlung-Blatt bzw. Verlauf und Einheit                               |
+| `js/settings-model.js`, `js/settings-control-model.js`, `js/settings-devices-model.js` | Rechnung und Texte der Einstellungsseiten, der Regelung bzw. von Raumklima und Geräten                        |
+| `js/views/ride.js`, `js/views/full.js`                                                 | Fahren (bereit/unterwegs), Vollbild-Cockpit                                                                   |
+| `js/views/parts.js`, `js/views/trace.js`                                               | Gemeinsam für Fahren und Vollbild: Kühlleiste, Kühlung-Blatt, Geräte-Ampel; Kurve der letzten 10 min          |
+| `js/views/history.js`, `js/views/workout.js`                                           | Verlauf, eine Einheit                                                                                         |
+| `js/views/settings.js`, `js/views/settings/*.js`                                       | Liste der Einstellungsseiten, je Seite ein Modul; gemeinsame Bausteine in `kit.js`                            |
 
 - **Rechnen getrennt vom Zeichnen:** `core.js` und die `*-model.js` kommen ohne DOM aus und werden in Node
   getestet (`tests/ui-*.test.js`). Die Ansichten zeichnen nur und senden Aktionen.

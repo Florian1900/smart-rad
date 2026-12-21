@@ -33,16 +33,23 @@ export function mount(main, ctx, _route) {
   const alertText = h('span.full-alert-text');
   const alert = h('span.pill.full-alert', {attrs: {role: 'status'}}, icon('alert'), alertText);
   // Echtes Vollbild braucht eine Geste: scheitert es beim Öffnen (Lesezeichen am TV) oder verlässt man es
-  // mit Esc, holt dieser Knopf es zurück.
+  // mit Esc, holt dieser Knopf es zurück (am Handy jedes Tippen, js/fullscreen.js).
   const fsBtn = h(
     'button.btn.icon-btn.full-fs',
     {
       type: 'button',
       data: {k: 'fullscreen'},
       attrs: {'aria-label': 'Bildschirm füllen', title: 'Bildschirm füllen'},
-      onclick: () => document.documentElement.requestFullscreen?.({navigationUI: 'hide'}).catch(() => {}),
+      onclick: () => ctx.fullscreen.enter(),
     },
     icon('race'),
+  );
+  // 4.5: Der Bildschirm soll an bleiben, wird aber nicht gehalten (js/awake.js) – ein Tippen genügt meist.
+  const wakePill = h(
+    'span.pill.full-wake',
+    {data: {tone: 'warn'}, attrs: {role: 'status'}},
+    icon('alert'),
+    h('span', null, 'Display kann ausgehen – tippen'),
   );
   const top = h(
     'header.full-top',
@@ -50,6 +57,7 @@ export function mount(main, ctx, _route) {
     recPill,
     readyPill,
     alert,
+    wakePill,
     devices.node,
     h('span.spacer'),
     fsBtn,
@@ -302,6 +310,7 @@ export function mount(main, ctx, _route) {
       text(alertText, issue.more ? `${issue.text} (+${issue.more})` : issue.text);
       alert.title = issue.text;
     }
+    show(wakePill, ctx.awake.missing);
     text(clock, clockTime(ctx.now()));
     const p = powerView(m, ctx.ftp());
     text(watts, p.text);

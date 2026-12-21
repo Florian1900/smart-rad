@@ -75,8 +75,16 @@ gespeichert.
 Drei Bereiche: _Fahren_ (`#/`), _Verlauf_ (`#/history`) und _Einstellungen_ (`#/settings`), dazu das
 _Vollbild_ (`#/full`, Taste `F`) für Fernseher und Rolle. Lesezeichen aus 3.x (Übersicht, Fahrt, Race, TV,
 Training, Kühlung, System) führen auf die passende neue Seite. Probleme stehen in der Statuszeile; ein Tipp darauf
-führt zu _Einstellungen → Probleme und Abhilfe_. Ohne HTTPS (Wake Lock) hält ein stummes Video den Bildschirm
-wach.
+führt zu _Einstellungen → Probleme und Abhilfe_.
+
+**Vollbild am Handy (ab 4.5):** Hochkant und quer passt alles ohne Scrollen auf den Schirm. Nimmt Android das echte
+Vollbild weg (Wischen vom Rand, Benachrichtigung), holt der nächste Tipp es zurück.
+
+**Bildschirm wach halten:** Über HTTPS sperrt der Browser das Abschalten selbst (Wake Lock) – der sicherste Weg, am
+Handy z. B. über die Tailscale-Adresse. Über `http://` läuft stattdessen ein unsichtbares, stummes Video. Bis 4.4
+war es nur 1 × 1 Pixel groß; Chrome hielt den Bildschirm damit nicht wach. Seit 4.5 füllt es die Fläche. Geht es
+trotzdem nicht (etwa im Energiesparmodus), steht im Vollbild „Display kann ausgehen – tippen“. Welches Verfahren
+läuft, zeigt _Einstellungen → Anzeige_.
 
 ## Zugriff und Anmeldung
 

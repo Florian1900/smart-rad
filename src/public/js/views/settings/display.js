@@ -211,25 +211,26 @@ export function mount(host, ctx) {
     },
   });
   const wakeNow = h('span');
+  const wakeHint = h('p.faint');
   wakeSec.body.append(
     wake.node,
-    kv([['Jetzt', wakeNow]]),
+    kv([['Verfahren', wakeNow]]),
+    wakeHint,
     h(
       'div.btn-row',
       null,
       h('a.btn', {href: '#/full', data: {k: 'full'}}, icon('tv'), h('span', null, 'Vollbild öffnen')),
     ),
   );
-  const renderWake = () =>
-    text(
-      wakeNow,
-      ctx.awake.mode === 'lock'
-        ? 'wach (Wake Lock)'
-        : ctx.awake.mode === 'video'
-          ? 'wach (Video)'
-          : 'nicht gehalten',
-    );
-  renderWake();
+  // Gehalten wird nur auf „Fahren“ und im Vollbild, nie auf dieser Seite – hier steht deshalb das Verfahren.
+  const lockApi = ctx.awake.method === 'lock';
+  text(wakeNow, lockApi ? 'Wake Lock des Browsers (HTTPS)' : 'unsichtbares Video (ohne HTTPS)');
+  text(
+    wakeHint,
+    lockApi
+      ? 'Wirkt auf „Fahren“ und im Vollbild.'
+      : 'Wirkt auf „Fahren“ und im Vollbild. Am zuverlässigsten ist es über eine https-Adresse (z. B. Tailscale).',
+  );
 
   // ---------- Tasten ----------
   const keysSec = section('Tastenkürzel');
@@ -249,7 +250,6 @@ export function mount(host, ctx) {
       renderKeys();
     }),
     // Sperre bzw. Video kommen nach der Wahl verzögert (nächster Takt, Anfrage beim System).
-    ctx.store.on(['route', 'state', 'tick'], renderWake),
   ];
   host.append(fieldsSec.node, lapSec.node, winSec.node, devSec.node, wakeSec.node, keysSec.node);
   return {

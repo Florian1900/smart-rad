@@ -22,6 +22,7 @@ export const MODULES = [
   'stream',
   'session',
   'awake',
+  'fullscreen',
   'shell',
   'model',
   'views/parts',

@@ -298,6 +298,37 @@ async function checkWarmth(page) {
 }
 
 /**
+ * 4.5: Handy ohne HTTPS (kein Wake Lock) – das stumme Video läuft und füllt die Fläche, sonst hält Chrome den
+ * Bildschirm nicht wach. Verliert die Seite das echte Vollbild, holt der nächste Tipp es zurück.
+ * @param {import('playwright').BrowserContext} context
+ */
+async function checkAwake(context) {
+  const page = await openPage(context);
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(Navigator.prototype, 'wakeLock');
+  });
+  await page.goto(`${BASE}/#/full`);
+  await until(page, () => /\d/.test(document.querySelector('main')?.textContent ?? ''));
+  const inFull = () => until(page, () => Boolean(document.fullscreenElement));
+  await page.locator('main').tap({position: {x: 40, y: 200}});
+  if (!(await inFull())) fail('Vollbild: Tippen schaltet nicht auf echtes Vollbild');
+  await page.evaluate(() => document.exitFullscreen());
+  await until(page, () => !document.fullscreenElement);
+  await page.locator('main').tap({position: {x: 40, y: 200}});
+  if (!(await inFull())) fail('Vollbild: Tippen holt das echte Vollbild nicht zurück');
+  const covers = await until(page, () => {
+    const v = /** @type {HTMLVideoElement | null} */ (document.querySelector('.awake-video'));
+    if (!v || v.paused || !v.muted) return false;
+    const r = v.getBoundingClientRect();
+    return r.width >= innerWidth && r.height >= innerHeight;
+  });
+  if (!covers) fail('Vollbild ohne HTTPS: Das Video zum Wachhalten läuft nicht oder füllt die Fläche nicht');
+  if (await page.locator('.full-wake:visible').count())
+    fail('Vollbild: „Display kann ausgehen“, obwohl es gehalten wird');
+  await page.close();
+}
+
+/**
  * Fernseher: nur Steuerkreuz. Von „Fahren“ über die Navigation in den Verlauf, eine Einheit öffnen,
  * mit Zurück wieder hinaus.
  * @param {import('playwright').Page} page
@@ -731,7 +762,10 @@ try {
     await checkHistory(page);
     await checkSettings(page);
     await checkFull(page);
-    if (profile.device === 'phone') await checkWarmth(page);
+    if (profile.device === 'phone') {
+      await checkWarmth(page);
+      await checkAwake(context);
+    }
     if (profile.device === 'tv') await checkDpad(page);
     if (profile.device === 'desktop') {
       await checkKeys(page);
