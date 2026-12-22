@@ -122,6 +122,45 @@ test('Pulsgurt: abgelehnt und nicht gefunden', () => {
   assert.equal(find('hr-missing')?.tone, 'info');
 });
 
+test('Pulsgurt verbunden, aber stumm: eigene Ursache, beim Treten eine Störung', () => {
+  const {store, find, advance, at} = rig();
+  store.ingest('sensor', 'hrStatus', {state: 'verbunden'}, at());
+  assert.equal(find('hr-silent')?.tone, 'info');
+  assert.equal(find('hr-missing'), undefined);
+  advance(1);
+  store.ingest('sensor', 'power', {value: 150}, at());
+  assert.equal(find('hr-silent')?.tone, 'warn');
+  assert.match(find('hr-silent')?.title ?? '', /verbunden, sendet aber keinen Puls/);
+});
+
+test('Pulsausfall beim Treten steht einmal im Protokoll, das Ende mit Dauer', () => {
+  const {store, notes, advance, at} = rig();
+  store.ingest('sensor', 'hrStatus', {state: 'verbunden'}, at());
+  const ride = (/** @type {number} */ s, /** @type {boolean} */ pulse) => {
+    for (let i = 0; i < s; i++) {
+      advance(1);
+      store.ingest('sensor', 'power', {value: 150}, at());
+      if (pulse) store.ingest('sensor', 'heartRate', {value: 130}, at());
+      store.tick(at());
+    }
+  };
+  const pulse = () => notes.map(n => n.text).filter(x => /Puls /.test(x));
+  ride(20, true);
+  ride(20, false);
+  ride(5, true);
+  assert.deepEqual(pulse(), [], 'kurze Aussetzer sind kein Ereignis');
+  ride(300, false);
+  assert.equal(pulse().length, 1);
+  assert.match(pulse()[0], /liefert keinen Puls mehr – verbunden, aber stumm/);
+  ride(3, true);
+  assert.equal(pulse().length, 2);
+  assert.match(pulse()[1], /Puls wieder da nach 5 min/);
+  // Nächste Fahrt am selben Tag ohne Gurt: keine Lücke dieser Fahrt.
+  advance(3 * 3600);
+  ride(60, false);
+  assert.equal(pulse().length, 2);
+});
+
 test('Statuswechsel im Protokoll: verbunden, Abbruch – aber kein Rauschen beim Suchen', () => {
   const {store, notes, at} = rig();
   const before = notes.length;

@@ -64,6 +64,9 @@ function readValue(domain, event) {
   return Number.isFinite(v) ? v : null;
 }
 
+/** So lange ohne Puls beim Treten gilt als Ausfall (kürzere Aussetzer sind normal). */
+const PULSE_GAP_MS = 30_000;
+
 export class TelemetryStore {
   /**
    * @param {object} [options]
@@ -113,6 +116,10 @@ export class TelemetryStore {
     /** @type {number | null} Monotoner Zeitpunkt des letzten KICKR-Lebenszeichens. */
     this.lastKickrT = null;
     this.lastPackets = null;
+    /** 4.5: letzter gültiger Puls (monoton) und Beginn der laufenden Pulslücke. @type {number | null} */
+    this.lastPulseT = null;
+    /** @type {number | null} */
+    this.pulseGapT = null;
     /** @type {{at: number, t: number, value: number}[]} 1-Hz-Leistung für die Rollmittel (t monoton). */
     this.powerRing = [];
     this.listeners = new Set();
@@ -313,6 +320,38 @@ export class TelemetryStore {
     if (m.status === 'valid' && m.value !== null) this.powerRing.push({at: now, t, value: m.value});
     const cut = t - 35_000;
     while (this.powerRing.length && this.powerRing[0].t < cut) this.powerRing.shift();
+    this.watchPulse(now, t);
+  }
+  /**
+   * 4.5: Fällt der Puls mitten im Treten aus, steht das im Protokoll und in der Fahrt – mit Grund und Dauer.
+   * @param {number} now
+   * @param {number} t monoton
+   */
+  watchPulse(now, t) {
+    if (!this.hardware.heartRate.present) return;
+    const name = this.hardware.heartRate.name;
+    if (this.measurement('heartRate', now).status === 'valid') {
+      const gap = this.pulseGapT === null ? null : t - this.pulseGapT;
+      this.pulseGapT = null;
+      this.lastPulseT = t;
+      if (gap !== null && gap < 2 * 3600_000)
+        this.note(
+          `${name}: Puls wieder da nach ${gap < 90_000 ? `${Math.round(gap / 1000)} s` : `${Math.round(gap / 60_000)} min`}`,
+          'ok',
+        );
+      return;
+    }
+    if (this.lastPulseT === null || this.pulseGapT !== null || !this.kickrFresh(now)) return;
+    const silent = t - this.lastPulseT;
+    if (silent < PULSE_GAP_MS) return;
+    // Lange her: eine frühere Fahrt, keine Lücke in dieser.
+    if (silent > 10 * 60_000) {
+      this.lastPulseT = null;
+      return;
+    }
+    this.pulseGapT = this.lastPulseT;
+    const connected = parseBleStatus(this.raw('hrStatus')?.value)?.code === 'verbunden';
+    this.note(`${name} liefert keinen Puls mehr${connected ? ' – verbunden, aber stumm' : ''}`, 'warn');
   }
   computedAverage(seconds, now = this.clock()) {
     const t = this.elapsedAt(now);
