@@ -76,7 +76,8 @@ function browserEnv() {
       // kein Streamen-/Bild-in-Bild-Knopf über dem Cockpit
       v.disableRemotePlayback = true;
       v.disablePictureInPicture = true;
-      v.src = '/media/awake.mp4';
+      // H.264 fehlt in freien Chromium-Fassungen (Linux): dort VP8.
+      v.src = v.canPlayType('video/mp4; codecs="avc1.42E01E"') ? '/media/awake.mp4' : '/media/awake.webm';
       document.body.append(v);
       return v;
     },

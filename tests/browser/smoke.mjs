@@ -302,11 +302,16 @@ async function checkWarmth(page) {
  * Bildschirm nicht wach. Verliert die Seite das echte Vollbild, holt der nächste Tipp es zurück.
  * @param {import('playwright').BrowserContext} context
  */
-async function checkAwake(context) {
+async function checkAwake(context, webm = false) {
   const page = await openPage(context);
   await page.addInitScript(() => {
     Reflect.deleteProperty(Navigator.prototype, 'wakeLock');
   });
+  // wie ein Chromium ohne H.264
+  if (webm)
+    await page.addInitScript(() => {
+      HTMLMediaElement.prototype.canPlayType = type => (type.includes('webm') ? 'probably' : '');
+    });
   await page.goto(`${BASE}/#/full`);
   await until(page, () => /\d/.test(document.querySelector('main')?.textContent ?? ''));
   const inFull = () => until(page, () => Boolean(document.fullscreenElement));
@@ -765,6 +770,7 @@ try {
     if (profile.device === 'phone') {
       await checkWarmth(page);
       await checkAwake(context);
+      await checkAwake(context, true);
     }
     if (profile.device === 'tv') await checkDpad(page);
     if (profile.device === 'desktop') {
