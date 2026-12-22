@@ -75,8 +75,16 @@ gespeichert.
 Drei Bereiche: _Fahren_ (`#/`), _Verlauf_ (`#/history`) und _Einstellungen_ (`#/settings`), dazu das
 _Vollbild_ (`#/full`, Taste `F`) für Fernseher und Rolle. Lesezeichen aus 3.x (Übersicht, Fahrt, Race, TV,
 Training, Kühlung, System) führen auf die passende neue Seite. Probleme stehen in der Statuszeile; ein Tipp darauf
-führt zu _Einstellungen → Probleme und Abhilfe_. Ohne HTTPS (Wake Lock) hält ein stummes Video den Bildschirm
-wach.
+führt zu _Einstellungen → Probleme und Abhilfe_.
+
+**Vollbild am Handy (ab 4.5):** Hochkant und quer passt alles ohne Scrollen auf den Schirm. Nimmt Android das echte
+Vollbild weg (Wischen vom Rand, Benachrichtigung), holt der nächste Tipp es zurück.
+
+**Bildschirm wach halten:** Über HTTPS sperrt der Browser das Abschalten selbst (Wake Lock) – der sicherste Weg, am
+Handy z. B. über die Tailscale-Adresse. Über `http://` läuft stattdessen ein unsichtbares, stummes Video. Bis 4.4
+war es nur 1 × 1 Pixel groß; Chrome hielt den Bildschirm damit nicht wach. Seit 4.5 füllt es die Fläche. Geht es
+trotzdem nicht (etwa im Energiesparmodus), steht im Vollbild „Display kann ausgehen – tippen“. Welches Verfahren
+läuft, zeigt _Einstellungen → Anzeige_.
 
 ## Zugriff und Anmeldung
 
@@ -143,16 +151,23 @@ Smart Auto ist die adaptive Lüfterregel für „Aus + drei Stufen“. „Klassi
    wieder. Abschalten mit dem Schalter „Selbststart“ im Kühlung-Blatt (_Fahren → Kühlung_) oder unter
    _Einstellungen → Kühlung_; die Wahl bleibt über Neustarts.
    Ohne Trainer zählt ein gültiger Puls als Treten.
-2. **Vorrang:** Wer selbst eingreift („Automatik stoppen“, eine Stufentaste, Power), hat bis zum Ende der Fahrt
-   Ruhe vor dem Selbststart – auch über einen Neustart. Nach 5 min ohne Treten gilt die nächste Fahrt wieder als
-   neu.
-3. **Ein/Aus (Power):** Die Power-Taste ist ein Umschalter, der Lüfter meldet nichts zurück. Deshalb merkt sich
-   SMART RAD den Zustand (an/aus, wer ihn gesetzt hat, wann) und speichert ihn über Neustarts. Ist er
-   **bekannt**, schaltet die Automatik selbst: ein, sobald Smart Auto Wind will (Power, 1,5 s Pause, dann die
+2. **Vorrang:** „Automatik stoppen“ gilt bis zum Ende der Fahrt – auch über einen Neustart. Nach 5 min ohne Treten
+   gilt die nächste Fahrt wieder als neu. **Eine Stufe von Hand (ab 4.5)** stoppt ein laufendes Smart Auto nicht:
+   Sie gilt sofort und 10 min lang genau so, dann regelt Smart Auto weiter und hat die Wahl gelernt. Bei
+   „Klassisch“, vor dem Selbststart und mit der Power-Taste gilt weiter: Hand stoppt die Automatik.
+3. **Ein/Aus (Power):** Die Power-Taste ist ein Umschalter, der Lüfter meldet nichts zurück.
+   **Schaltet eine Stufentaste den Lüfter ein (Standard ab 4.5):** Dann ist der Zustand egal. Einschalten ist
+   einfach die Stufe; ausschalten ist „Stufe I, 1,5 s Pause, Power“ – das endet immer bei aus, auch wenn SMART RAD
+   sich geirrt hatte oder jemand die Fernbedienung benutzt hat. Kommt die Stufe nicht an, wird Power nicht gedrückt.
+   _Probe:_ Lüfter ausschalten, Stufe I drücken. Läuft er nicht los, unter _Einstellungen → Kühlung → Ein und aus_
+   den Schalter „Stufentaste schaltet den Lüfter ein“ ausschalten (`POST /api/control/smart {"levelStarts": false}`).
+   **Ohne diese Eigenschaft** merkt sich SMART RAD den Zustand (an/aus, wer ihn gesetzt hat, wann) und speichert ihn
+   über Neustarts. Ist er **bekannt**, schaltet die Automatik selbst: ein, sobald Smart Auto Wind will (Power, 1,5 s Pause, dann die
    Stufe – ein Auftrag); aus, wenn Smart Auto 2 min lang „Aus“ will (nach seiner eigenen Haltezeit) und am
    Fahrtende (5 min ohne Treten). Klassisch schaltet nur ein, aus nur am Fahrtende. Nie in einer Datenlücke.
    - **Entprellt:** mindestens 90 s zwischen zwei Power-Drücken, mindestens 3 min an bzw. aus, höchstens 4
      automatische Umschaltungen je Stunde – darüber nur noch Empfehlung (Klick) und ein Protokolleintrag.
+     Einschalten über eine Stufentaste ist kein Power-Druck und zählt nicht mit.
    - **Nie wiederholt:** Schlägt ein Power-Druck fehl (Zeitüberschreitung, Netz), ist der Zustand
      „unbekannt“. Dann sendet die Automatik nur Stufen, bis jemand „Lüfter ist an/aus“ angibt (ohne Funk).
    - **Boost** bei bekannt ausgeschaltetem Lüfter schaltet ihn ein und geht auf die höchste Stufe; bei
@@ -165,8 +180,16 @@ Smart Auto ist die adaptive Lüfterregel für „Aus + drei Stufen“. „Klassi
    beider Algorithmen (Wechsel, Zeit je Stufe, Reaktion auf Intervalle).
 5. **Zurück:** _Klassisch_ wählen – wirkt sofort, auch während die Automatik läuft, und bleibt über Neustarts.
    Ein Wechsel des Algorithmus oder des Reglers mitten in der Fahrt behält Stufe und Aufwärmen.
-6. **So rechnet Smart Auto (4.1):** Kühlbedarf = Belastung (Leistung zur FTP, Puls zur HFmax – das Stärkere) +
+6. **So rechnet Smart Auto:** Kühlbedarf = Belastung (Leistung zur FTP, Puls zur HFmax – das Stärkere) +
    Raum + Wärmestau + persönlicher Regler/Komfort. Stufe I ab 30 %, II ab 65 %, III ab 88 %, mit Haltezeiten.
+   - **In der Kälte (ab 4.5, unter 20 °C gleitend, ab 10 °C voll):** Die Wärmebilanz rechnet mit dem Wind, der
+     wirklich weht: Zügiges Treten staut in Minuten Wärme, Wind kühlt wieder aus. Stufe I kommt etwas früher (26 %),
+     II später (77 %), von Aus geht es immer erst auf I. Lockerlassen wirkt schneller, Aus kommt nach 45 s.
+   - **Puls-Drift (ab 4.5):** Steigt der Puls bei gleicher Leistung um mehr als 5 Schläge, ist dir zu warm – bis zu
+     15 Punkte mehr. **Fällt der Puls aus,** während du weitertrittst, bleibt sein Anteil stehen: Der Lüfter geht
+     nicht aus, nur weil der Gurt schweigt.
+   - **„Zu warm“/„zu kalt“ (ab 4.5):** wirkt sofort um eine Stufe, bleibt mindestens 5 min und wird für ähnliche
+     Lagen (Temperatur, Belastung) gemerkt. _Einstellungen → Kühlung → Gelernt_ zeigt und löscht es.
    - **Raum:** 20 °C neutral, je Grad 4 Punkte (bis +24 bei 26 °C), unter 16 °C je Grad 2 Punkte bis 0 °C
      (−48). Feuchte über 60 % gibt im Warmen bis zu 6 Punkte mehr.
    - **Aufwärmen ohne Wind:** je nach Raum 15 min (bis 10 °C) bis sofort (ab 22 °C); harte Arbeit und ein
@@ -241,7 +264,8 @@ Die Sensorstation in der Box misst ihre eigene Abwärme mit. Firmware 3.0 zieht 
   Kalibrierung_ den Assistenten starten, alle 10–20 min den Thermometerwert eintragen, nach 2–3 h auswerten.
   Übernahme schreibt die Werte in die Sensorstation, liest sie zurück; „Rückgängig“ stellt die vorherigen wieder
   her.
-- **Zustände:** _Restwärme unbekannt_ (nach Strom-aus, ca. 10 min ungenau), _Fehler_ (Sensor liefert nichts – die
+- **Zustände:** _Restwärme unbekannt_ (nach Strom-aus, ca. 10 min ungenau; ab Firmware 3.2 gleitet der Wert danach
+  statt zu springen, und ein auskühlender Raum gilt nicht mehr als „Box war noch warm“), _Fehler_ (Sensor liefert nichts – die
   Regel nutzt dann keine Raumtemperatur).
 
 ## ESP32 aktualisieren

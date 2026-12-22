@@ -17,6 +17,11 @@
 # 20 s keinen Puls (abgelegt) und ein anderer funkt, wechselt der ESP auf ihn.
 # Einen Gurt, der dreimal ablehnt, nimmt „auto“ 5 min lang nicht. Nach einem
 # Neustart zeigt „Puls Adresse“ wieder die gespeicherte Wahl.
+#
+# 3.2: Verbunden, aber stumm und kein anderer Gurt da (oder fest gewählt): nach 30 s
+# trennen und neu verbinden, danach mit wachsendem Abstand (1, 2, 4, 8 min). Vorher
+# blieb die tote Verbindung bis zum Ende der Fahrt stehen. Lehnt der einzige Gurt
+# dreimal ab, folgt der nächste Versuch nach 60 s statt nach 5 min.
 # =====================================================================
 
 globals:
@@ -55,6 +60,12 @@ globals:
     initial_value: 'false'
   # Verbunden: Zeit der Verbindung oder des letzten gültigen Pulswerts.
   - id: hr_alive_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+
+  # So oft wegen Stille neu verbunden, seit zuletzt ein Puls kam (Abstand wächst).
+  - id: hr_quiet_tries
     type: uint32_t
     restore_value: false
     initial_value: '0'
@@ -142,6 +153,7 @@ text:
             ESP_LOGI("puls", "Auswahl: fest %s", smart_rad::mac_str(mac).c_str());
         - lambda: |-
             id(hr_fails) = 0;
+            id(hr_quiet_tries) = 0;
             if (id(hr_addr) != 0 && smart_rad::seen_within(id(hr_addr), smart_rad::ADVERT_MS, millis()))
               id(hr_connect).execute();
             else
@@ -172,6 +184,7 @@ interval:
           s.fails = id(hr_fails);
           s.fail_ms = id(hr_fail_ms);
           s.alive_ms = id(hr_alive_ms);
+          s.quiet_tries = id(hr_quiet_tries);
           const smart_rad::Step step = smart_rad::supervise('h', s, now);
           if (step.action == smart_rad::Act::CONNECT) {
             id(hr_fails) = smart_rad::fails_for_target(id(hr_addr), step.target, id(hr_fails));
@@ -189,6 +202,12 @@ interval:
                      smart_rad::mac_str(step.target).c_str());
             smart_rad::drop_quiet(step.target, now);
             if (id(hr_preferred) == step.target) id(hr_preferred) = 0;
+            id(hr_ble).disconnect();
+          } else if (step.action == smart_rad::Act::RECONNECT) {
+            ESP_LOGW("puls", "%s ist verbunden, sendet aber keinen Puls – verbinde neu (%u. Mal)",
+                     smart_rad::mac_str(step.target).c_str(), (unsigned) id(hr_quiet_tries) + 1);
+            id(hr_quiet_tries) += 1;
+            id(hr_alive_ms) = now;  // meldet der Stack die Trennung nicht, zählt die nächste Wartezeit ab hier
             id(hr_ble).disconnect();
           }
           if (id(hr_status).state != step.status) id(hr_status).publish_state(step.status);
@@ -221,6 +240,7 @@ sensor:
       // Liefert Puls: als bevorzugten Gurt merken (nur bei Wechsel geschrieben).
       if (id(hr_preferred) != id(hr_addr)) id(hr_preferred) = id(hr_addr);
       smart_rad::mark_alive(id(hr_addr));
+      id(hr_quiet_tries) = 0;
       if (!id(hr_present).state) id(hr_present).publish_state(true);
       id(hr_bpm).publish_state(bpm);
       return bpm;

@@ -1,7 +1,7 @@
 // @ts-check
 // 4.0: Ansicht „Fahren“ (#/). Passt sich dem Zustand an:
 //   Bereit    – Raumklima, Kühlung, Geräte-Ampel, großer Startknopf, diese Woche, letzte Einheit
-//   Unterwegs – Watt riesig mit Zone, Puls, Kadenz, Zeit und Runde, Zonen live, Kühlleiste, Runde/Stopp,
+//   Unterwegs – Watt riesig mit Zone, Puls, Kadenz, Zeit, Zonen live, Kühlleiste, Stopp (Runden nur eingeschaltet),
 //               Verlaufskurven (auf Tablet und PC offen)
 import {FIELDS, fieldValue, isLive, num} from '../core.js';
 import {ChartGroup, TimeChart} from '../charts.js';
@@ -17,6 +17,7 @@ import {
   fanLine,
   lastRide,
   rideFields,
+  lapsOn,
 } from '../model.js';
 import {weekView, liveZones, fitnessView, formLine} from '../history-model.js';
 import {metric, coolbar, deviceRow, openCoolSheet} from './parts.js';
@@ -308,7 +309,8 @@ function ready(root, ctx) {
  */
 function riding(root, ctx) {
   const st = ctx.st;
-  // Kopf: Aufzeichnung und Runde
+  // Kopf: Aufzeichnung und – nur mit eingeschalteten Runden – die aktuelle Runde
+  const laps = lapsOn(prefs);
   const recPill = h('span.pill.rec', null, h('i.rec-dot'), h('span.num'));
   const lapNum = h('span.num');
   const lapTime = h('span.num');
@@ -320,6 +322,7 @@ function riding(root, ctx) {
     icon('race'),
   );
   // Kopf nur während der Aufnahme; der Vollbild-Knopf steht neben „Leistung“ (keine Leerzeile ohne Aufnahme)
+  // (ohne Runden bleibt er weg: Die Aufnahmezeit steht schon oben in der Kopfzeile der App)
   const head = h('header.ride-head', null, recPill, lapBox);
   // 4.2: laufender FTP-Test (Phase und Restzeit)
   const test = ftpTestBanner(ctx);
@@ -343,7 +346,7 @@ function riding(root, ctx) {
   const speed = metric('Speed', 'km/h');
   const vitals = h('section.ride-vitals', null, hr.node, cad.node, speed.node);
   // Zusatzfelder (unter Einstellungen → Anzeige wählbar)
-  const keys = rideFields(prefs.get('srad.fields4', null));
+  const keys = rideFields(prefs.get('srad.fields4', null), {laps});
   const fields = keys.map(k => ({key: k, m: metric(FIELDS[k].label, FIELDS[k].unit)}));
   const fieldRow = h(
     'section.ride-fields',
@@ -395,7 +398,7 @@ function riding(root, ctx) {
     icon('flag'),
     h('span', null, 'FTP-Test'),
   );
-  const actions = h('div.ride-actions', null, lapBtn, stopBtn, startBtn, ftpBtn);
+  const actions = h('div.ride-actions', null, laps ? lapBtn : null, stopBtn, startBtn, ftpBtn);
   // Verlauf (einklappbar, Diagramme erst beim Öffnen)
   const chartHost = h('div.chart-stack');
   const winSeg = h('div.seg', {attrs: {role: 'group', 'aria-label': 'Zeitfenster'}});
@@ -410,7 +413,8 @@ function riding(root, ctx) {
       chartHost,
     )
   );
-  root.append(head, test.node, power, vitals, fieldRow, zones, cool.node, actions, details);
+  // Kühlung vor den Zonen: am Handy sind „Zu kalt/Zu warm“ so ohne Scrollen erreichbar
+  root.append(head, test.node, power, vitals, fieldRow, cool.node, zones, actions, details);
 
   /** @type {ChartGroup | null} */
   let group = null;
@@ -515,7 +519,7 @@ function riding(root, ctx) {
       const m = ctx.measurements();
       const lc = ctx.liveCtx();
       const s = sessionView({active: st.active, analysis: st.analysis, now: ctx.now()});
-      show(head, s.recording);
+      show(head, s.recording && laps);
       text(/** @type {Element} */ (recPill.lastChild), s.time);
       text(lapNum, String(s.lap));
       text(lapTime, s.lapTime);

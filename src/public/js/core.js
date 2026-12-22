@@ -667,6 +667,9 @@ export function fanEvalView(r) {
   };
 }
 
+/** 4.5: geschätztes Empfinden als Wort. @type {Record<string, string>} */
+const FEEL = {kühl: 'eher kühl', angenehm: 'angenehm', warm: 'eher warm'};
+
 /**
  * 3.3: Anzeige von Smart Auto aus control (Server-Sicht). Reine Funktion, damit testbar.
  * @param {any} c control aus dem Snapshot
@@ -697,11 +700,21 @@ export function smartPanelView(c) {
   if (typeof s.room === 'number' && Math.round(s.room) !== 0) facts.push(['Raum', pp(Math.round(s.room))]);
   if (typeof s.heat === 'number' && Math.round(s.heat) >= 1)
     facts.push(['Wärmestau', pp(Math.round(s.heat))]);
+  // 4.5: Körpermodell – auskühlen im Wind, Puls-Drift als Hitzezeichen, gelernte Rückmeldungen, Empfinden.
+  if (typeof s.heat === 'number' && Math.round(s.heat) <= -1)
+    facts.push(['Auskühlung', pp(Math.round(s.heat))]);
+  if (typeof s.drift === 'number' && Math.round(s.drift) >= 1)
+    facts.push(['Puls-Drift', pp(Math.round(s.drift))]);
+  if (typeof s.learned === 'number' && Math.round(s.learned) !== 0)
+    facts.push(['Gelernt', pp(Math.round(s.learned))]);
   if (s.warmFloor) facts.push(['Mindestwind', 'warmer Raum: mindestens I']);
   if (s.warmupLeftSeconds > 0) facts.push(['Aufwärmen', `noch ${Math.ceil(s.warmupLeftSeconds / 60)} min`]);
   if (s.next) facts.push(['Nächster Wechsel', `${s.next.level} in ${s.next.inSeconds} s`]);
+  else if (running && s.outlook)
+    facts.push(['Wenn du so weiterfährst', `${s.outlook.level} in etwa ${s.outlook.inMinutes} min`]);
+  if (running && s.feel) facts.push(['Dir ist vermutlich', FEEL[s.feel] ?? s.feel]);
   if (s.comfort)
-    facts.push(['Komfort', `${s.comfort.label} (${s.comfort.bias > 0 ? '+' : ''}${s.comfort.bias})`]);
+    facts.push(['Gemeldet', `${s.comfort.label}${s.comfort.bias ? ` (${pp(s.comfort.bias)})` : ''}`]);
   const missing = Math.max(0, s.shadowRequired - s.shadowMinutes);
   const selfStart = s.autoSuppressed
     ? 'Selbststart pausiert bis Fahrtende.'
@@ -710,7 +723,7 @@ export function smartPanelView(c) {
     ? 'Ein/Aus von Hand (ohne Power-Taste).'
     : s.autoPower === false
       ? 'Ein/Aus nur als Empfehlung.'
-      : s.fanPower === 'an' || s.fanPower === 'aus'
+      : s.levelStarts || s.fanPower === 'an' || s.fanPower === 'aus'
         ? 'Smart Auto schaltet den Lüfter selbst ein und aus.'
         : 'Lüfterzustand unbekannt – bitte „an“ oder „aus“ angeben.';
   const hint = !s.available
@@ -746,7 +759,7 @@ export function smartPanelView(c) {
     canStartOff: active && !running,
     autoPower: Boolean(c.powerButton) && s.autoPower !== false,
     fanPower: s.fanPower ?? 'unbekannt',
-    fanUnknown: Boolean(c.powerButton) && s.fanPower !== 'an' && s.fanPower !== 'aus',
+    fanUnknown: Boolean(c.powerButton) && !s.levelStarts && s.fanPower !== 'an' && s.fanPower !== 'aus',
     suppressed: Boolean(s.autoSuppressed),
   };
 }
@@ -798,8 +811,14 @@ export function coolbarView(c, fanPresent = true) {
   if (smart && pct !== null && !said.includes('Kühlbedarf')) meta.push(`Kühlbedarf ${pct} %`);
   if (smart && s.next && !said.includes('→'))
     meta.push(`→ ${shortLevel(s.next.level) || s.next.level} in ${s.next.inSeconds} s`);
-  if (s?.comfort) meta.push(`Komfort: ${s.comfort.label}`);
+  else if (smart && running && !s.next && s.outlook)
+    meta.push(`so weiter: ${shortLevel(s.outlook.level) || s.outlook.level} in ~${s.outlook.inMinutes} min`);
+  // Der Grund nennt eine frische Rückmeldung schon („Zu warm“ gemeldet …).
+  if (s?.comfort && !said.includes('gemeldet')) meta.push(`Komfort: ${s.comfort.label}`);
   if (boostLeft > 0) meta.push(`Boost ${boostLeft} s`);
+  // 4.5: „zu warm“ gemeldet, Lüfter gilt als an: Weht trotzdem nichts, steht er wohl doch.
+  const askFan = Boolean(running && c.powerButton && s?.askFan && !s.powerBusy);
+  if (askFan) meta.push('Kein Wind? „Lüfter ist aus“ antippen');
   const warming = Boolean(smart && running && s.warmupLeftSeconds > 0);
   const show = [];
   if (running) {
@@ -807,8 +826,10 @@ export function coolbarView(c, fanPresent = true) {
     show.push('comfort_cold', 'comfort_ok', 'comfort_warm');
     show.push(boostLeft > 0 ? 'boost_stop' : 'boost_start');
     // Zustand unbekannt (Fernbedienung, Fehlschlag): kurze Angabe, dann schaltet die Automatik wieder selbst.
-    if (c.powerButton && s && s.fanPower !== 'an' && s.fanPower !== 'aus' && !s.powerBusy)
+    // Schaltet eine Stufentaste ein (4.5), braucht es die Angabe nicht.
+    if (c.powerButton && s && !s.levelStarts && s.fanPower !== 'an' && s.fanPower !== 'aus' && !s.powerBusy)
       show.push('fan_state_on', 'fan_state_off');
+    else if (askFan) show.push('fan_state_off');
   }
   return {
     tone: !running ? 'idle' : warming ? 'info' : boostLeft > 0 ? 'warn' : 'ok',
@@ -827,6 +848,64 @@ export function coolbarView(c, fanPresent = true) {
         : null,
     show,
     boostLeft,
+  };
+}
+
+/**
+ * 4.5: Wärme-Feld im Vollbild: geschätztes Empfinden (oder was gerade gemeldet wurde) und was als Nächstes kommt.
+ * null ohne Lüftersteuerung.
+ * @param {any} c control aus dem Snapshot
+ * @param {boolean} [fanPresent]
+ * @returns {{label: string, title: string, sub: string, tone: 'kühl' | 'angenehm' | 'warm' | null, buttons: boolean, pressed: string | null} | null}
+ */
+export function warmthView(c, fanPresent = true) {
+  if (!c || !fanPresent) return null;
+  const s = c.smart ?? null;
+  const running = c.mode !== 'Manuell';
+  const guess = 'Dir ist vermutlich';
+  if (!running)
+    return {
+      label: guess,
+      title: '—',
+      sub: s?.autoArm && !s.autoSuppressed ? 'Automatik startet beim Losfahren' : 'Automatik aus',
+      tone: null,
+      buttons: false,
+      pressed: null,
+    };
+  const smart = c.algorithm === 'smart' && s;
+  const short = (/** @type {string} */ l) => (l === 'Aus' ? 'Aus' : shortLevel(l) || l);
+  const next = !smart
+    ? ''
+    : s.next
+      ? `${short(s.next.level)} in ${s.next.inSeconds} s`
+      : s.outlook
+        ? `so weiter: ${short(s.outlook.level)} in ~${s.outlook.inMinutes} min`
+        : s.warmupLeftSeconds > 0
+          ? 'wärmt noch ohne Wind auf'
+          : s.feel && s.level
+            ? s.level === 'Aus'
+              ? 'Lüfter bleibt vorerst aus'
+              : `bleibt vorerst bei ${short(s.level)}`
+            : '';
+  // Gerade gemeldet: das eigene Wort zählt mehr als die Schätzung.
+  if (s?.comfort?.fresh) {
+    const cold = s.comfort.label === 'zu kalt';
+    return {
+      label: 'Gemeldet',
+      title: s.comfort.label,
+      sub: next,
+      tone: cold ? 'kühl' : 'warm',
+      buttons: true,
+      pressed: cold ? 'comfort_cold' : 'comfort_warm',
+    };
+  }
+  return {
+    label: guess,
+    title: (smart && s.feel && FEEL[s.feel]) || '—',
+    sub: next,
+    tone: (smart && s.feel) || null,
+    buttons: true,
+    pressed: null,
   };
 }
 

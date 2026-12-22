@@ -1,7 +1,8 @@
 // @ts-check
 // 3.5: Profile und lernende Vorschläge für Smart Auto. Reine Rechnung: Komfort-Rückmeldungen der letzten Fahrten
-// rein, höchstens wenige begrenzte Vorschläge raus. Nichts wird von selbst geändert – jeder Vorschlag braucht
-// Zustimmung, jede Änderung ist rückgängig zu machen (Verlauf in der Einstellungsdatei).
+// rein, höchstens wenige begrenzte Vorschläge raus. Regler und Aufwärmzeit ändern sich nie von selbst – jeder
+// Vorschlag braucht Zustimmung, jede Änderung ist rückgängig zu machen (Verlauf in der Einstellungsdatei).
+// 4.5: Von selbst lernt nur das Komfort-Gedächtnis (body.js); solange es etwas weiß, ruhen diese Vorschläge.
 import {PERSONAL_BIAS_LIMIT} from './demand.js';
 
 /** Benannte Einstellungssätze. „Individuell“ nutzt nur den persönlichen Regler und gelernte Werte. */

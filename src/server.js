@@ -127,8 +127,8 @@ function run() {
         // 3.3: Smart Auto rechnet relativ zur FTP/HFmax aus dem Athletenprofil.
         athlete: () => workouts?.athlete() ?? null,
         // Ohne Freigabe: Smart Auto ist frei und die Automatik startet beim Losfahren (abschaltbar unter
-        // Kühlung). Power drückt sie weiterhin nie.
-        smartDefaults: {released: true, algorithm: 'smart', autoArm: true},
+        // Kühlung). Power drückt sie nur nach den Regeln in control.js.
+        smartDefaults: {released: true, algorithm: 'smart', autoArm: true, levelStarts: true},
       })
     : null;
   let auth, workouts;

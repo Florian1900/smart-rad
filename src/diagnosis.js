@@ -261,6 +261,20 @@ export function diagnose(store, now = store.clock()) {
         detail: 'Viele Pulsgurte erlauben nur eine Bluetooth-Verbindung gleichzeitig.',
         fixes: [HR_FIXES[1], 'Gurt kurz ablegen, dann wieder anlegen'],
       });
+    else if (st?.code === 'verbunden')
+      out.push({
+        id: 'hr-silent',
+        tone: pedalling ? 'warn' : 'info',
+        device: 'heartRate',
+        title: `${name} verbunden, sendet aber keinen Puls`,
+        detail:
+          'Die Bluetooth-Verbindung steht, es kommen aber keine Werte: kein Hautkontakt, leere Batterie oder die Verbindung hängt. Ab Firmware 3.2 verbindet die Sensorstation nach 30 s von selbst neu.',
+        fixes: [
+          'Sitz prüfen und Elektroden anfeuchten',
+          'Gurt kurz ablegen, dann wieder anlegen',
+          'Batterie des Gurts prüfen',
+        ],
+      });
     else if (st?.code !== 'verbinde')
       out.push({
         id: 'hr-missing',

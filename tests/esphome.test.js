@@ -1,6 +1,8 @@
 // 2.0: direct ESPHome link - SSE parsing, Digest/Basic auth, watchdog and reconnect, entity matching.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {setFlagsFromString} from 'node:v8';
+import {runInNewContext} from 'node:vm';
 import {SseParser, parseStatePayload, parseChallenge, EsphomeDevice} from '../src/esphome.js';
 import {entityIndex, legacyObjectId, SENSOR_ENTITIES, FAN_BUTTONS} from '../src/devices.js';
 import {FakeEsphome} from '../scripts/fake-esphome.mjs';
@@ -137,6 +139,33 @@ test('a silent ESP trips the watchdog; a dropped stream reconnects by itself', a
     await wait(() => !dev.connected, 2000);
     await wait(() => dev.connected, 3000);
     assert.ok(links.filter(([c]) => c).length >= 3);
+  } finally {
+    await dev.stop();
+    await esp.close();
+  }
+});
+
+test('der Watchdog greift auch, nachdem Node den Speicher aufgeräumt hat (fetch hält sein Abbruchsignal nur schwach)', async () => {
+  setFlagsFromString('--expose-gc');
+  const gc = /** @type {() => void} */ (runInNewContext('gc'));
+  const esp = new FakeEsphome({pingMs: 20});
+  const dev = new EsphomeDevice({label: 'S', url: await esp.listen(), watchdogMs: 200, retryMaxMs: 40});
+  try {
+    dev.start();
+    await wait(() => dev.connected);
+    for (let i = 0; i < 5; i++) {
+      gc();
+      await new Promise(r => setTimeout(r, 10));
+    }
+    esp.silent = true; // WLAN weg: der Socket bleibt offen, es kommt nichts mehr
+    await wait(() => !dev.connected, 2000);
+    assert.match(String(dev.error), /Zeitüberschreitung/);
+    esp.silent = false;
+    await wait(() => dev.connected, 3000);
+    gc();
+    const t0 = Date.now();
+    await dev.stop();
+    assert.ok(Date.now() - t0 < 1000, 'stop() beendet den Strom sofort');
   } finally {
     await dev.stop();
     await esp.close();

@@ -1,7 +1,7 @@
 // @ts-check
 // 4.0: Einstellungen → Kühlung. Oben dieselben Bedienelemente wie im Kühlung-Blatt (Stufe, Ein/Aus, Automatik,
-// Regelung), darunter Smart Auto im Detail: Kühlbedarf und Fakten, Komfort und Boost, Profil, persönlicher Regler,
-// Vorschläge, Rückgängig und der Verlauf der Einstellungen. Regelparameter und Steuerprotokoll: Seite „Regelung“.
+// Regelung), darunter Smart Auto im Detail: Kühlbedarf und Fakten, Komfort und Boost, was aus „zu kalt/zu warm“
+// gelernt ist (4.5), Profil, persönlicher Regler, Vorschläge, Rückgängig und der Verlauf der Einstellungen. Regelparameter und Steuerprotokoll: Seite „Regelung“.
 // Rückmeldungen: Erfolg als Meldung (Toast), Fehler zusätzlich direkt am Block – eine Statuszeile ganz unten
 // wäre auf dem Handy außer Sicht.
 import {h, text, data, show, rebuild} from '../../dom.js';
@@ -14,6 +14,7 @@ import {
   clampBias,
   smartHistoryRows,
   comfortAction,
+  learnedRows,
   blockFeedback,
   BIAS_LIMIT,
 } from '../../settings-model.js';
@@ -124,6 +125,62 @@ function build(host, ctx) {
     reco,
     facts,
     comfortRow,
+  );
+
+  // ---------- Gelernt (4.5) ----------
+  const learnSec = section('Gelernt');
+  const learnOut = feedback();
+  const learnSwitch = /** @type {HTMLInputElement} */ (
+    h('input.switch', {type: 'checkbox', data: {k: 'learn'}})
+  );
+  const forgetLast = button('Letzte vergessen', {k: 'forget-last'});
+  const forgetAll = button('Alles vergessen', {k: 'forget-all'});
+  const learnFacts = h('div');
+  learnSwitch.addEventListener('change', () =>
+    run([learnSwitch, forgetLast, forgetAll], learnOut, async () => {
+      const on = learnSwitch.checked;
+      try {
+        await api.post('/api/control/smart', {learn: on});
+      } catch (e) {
+        learnSwitch.checked = !on;
+        throw e;
+      }
+      learnOut.set(on ? 'Lernen an' : 'Lernen aus – Gelerntes ruht', 'ok');
+      await ctx.session.refreshSmart();
+    }),
+  );
+  /** @param {'last' | 'all'} what */
+  const forget = what =>
+    run([learnSwitch, forgetLast, forgetAll], learnOut, async () => {
+      const r = await api.post('/api/smart/forget', {what});
+      learnOut.set(r.message, 'ok');
+      ctx.session.log(`Smart Auto: ${r.message}`, 'ok');
+      await ctx.session.refreshSmart();
+    });
+  forgetLast.addEventListener('click', () => forget('last'));
+  forgetAll.addEventListener('click', async () => {
+    const ok = await confirmDialog({
+      title: 'Alles Gelernte vergessen?',
+      confirmLabel: 'Vergessen',
+      body: ['Smart Auto beginnt wieder ohne deine Rückmeldungen. Das lässt sich nicht rückgängig machen.'],
+    });
+    if (ok) await forget('all');
+  });
+  learnSec.body.append(
+    h(
+      'label.row.setting',
+      null,
+      h(
+        'span.row-main',
+        null,
+        h('span.row-title', null, 'Aus „Zu kalt“ und „Zu warm“ lernen'),
+        h('span.row-sub', null, 'gilt für ähnliche Temperatur und Belastung'),
+      ),
+      learnSwitch,
+    ),
+    learnFacts,
+    h('div.btn-row', null, forgetLast, forgetAll),
+    learnOut.node,
   );
 
   // ---------- Profil ----------
@@ -252,7 +309,19 @@ function build(host, ctx) {
     show(profSec.node, Boolean(info));
     show(sugSec.node, Boolean(info));
     show(histSec.node, Boolean(info));
+    const learned = info?.learned ?? null;
+    show(learnSec.node, Boolean(learned));
     if (!info) return;
+    if (learned) {
+      learnSwitch.checked = learned.learn;
+      forgetLast.disabled = forgetAll.disabled = !learned.count;
+      const rows = learnedRows(learned);
+      rebuild(learnFacts, JSON.stringify(rows), () =>
+        rows.length
+          ? kv(rows)
+          : h('p.empty', null, 'Noch nichts – tippe beim Fahren „Zu kalt“ oder „Zu warm“.'),
+      );
+    }
     // Profil
     const key = JSON.stringify(info.profiles?.map((/** @type {any} */ p) => p.id));
     if (key !== profKey) {
@@ -333,7 +402,7 @@ function build(host, ctx) {
 
   const name = hardwareOf(st.snap).fan.name ?? 'Lüfter';
   now.meta(`${name} · gesendet, nicht bestätigt`);
-  host.append(now.node, smartSec.node, profSec.node, biasSec.node, sugSec.node, histSec.node);
+  host.append(now.node, smartSec.node, learnSec.node, profSec.node, biasSec.node, sugSec.node, histSec.node);
   renderSmart();
   renderInfo();
   ctx.session.refreshSmart();

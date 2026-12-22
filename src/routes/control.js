@@ -22,13 +22,18 @@ export const routes = [
   {
     method: 'POST',
     path: '/api/control/smart',
-    // {autoArm: boolean} Selbststart · {autoPower: boolean} Lüfter selbst ein/aus · sonst {personalBias}
+    // {autoArm: boolean} Selbststart · {autoPower: boolean} Lüfter selbst ein/aus · {learn: boolean} aus
+    // Rückmeldungen lernen · {levelStarts: boolean} eine Stufentaste schaltet den Lüfter ein · sonst {personalBias}
     handler: withController((c, b) =>
       typeof b?.autoPower === 'boolean'
         ? c.setAutoPower(b.autoPower)
         : typeof b?.autoArm === 'boolean'
           ? c.setAutoArm(b.autoArm)
-          : c.setPersonalBias(b?.personalBias),
+          : typeof b?.learn === 'boolean'
+            ? c.setLearn(b.learn)
+            : typeof b?.levelStarts === 'boolean'
+              ? c.setLevelStarts(b.levelStarts)
+              : c.setPersonalBias(b?.personalBias),
     ),
   },
 ];

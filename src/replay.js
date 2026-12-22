@@ -21,6 +21,7 @@ const GAP_MS = 5000;
  *   power3s?: number | null, power3m?: number | null}} PolicyInputs
  * @typedef {{level: number | null, reason?: string, demand?: number | null, recommendation?: string | null}} PolicyOutput
  * @typedef {{name: string, step(t: number, inputs: PolicyInputs): PolicyOutput}} Policy
+ * @typedef {{at: number, dir: -1 | 0 | 1}} Feedback Rückmeldung während der Fahrt (zu kalt, passt, zu warm)
  */
 
 /**
@@ -249,20 +250,35 @@ export function seriesMetrics(series, trace, {labels, ftp = null}) {
 }
 
 /** Registrierte Algorithmen für die Wiedergabe (3.3 ergänzt „smart“). */
-/** @type {Record<string, (ctx: {settings: Record<string, number>, rule: import('./control.js').Rule, ftp: number | null, smart?: any}) => Policy>} */
+/** @type {Record<string, (ctx: {settings: Record<string, number>, rule: import('./control.js').Rule, ftp: number | null, hrMax?: number | null, smart?: any, feedback?: Feedback[]}) => Policy>} */
 export const POLICIES = {
   klassisch: ({settings, rule}) => classicPolicy({settings, rule}),
-  smart: ({rule, ftp, smart}) => smartPolicy({ftp, smart, levels: rule.labels.length}),
+  smart: ({rule, ftp, hrMax, smart, feedback}) =>
+    smartPolicy({ftp, hrMax, smart, feedback, levels: rule.labels.length}),
 };
 
 /**
  * 3.3: Smart Auto als Wiedergabe. Annahme: Der Nutzer folgt jeder Empfehlung „Lüfter ein/aus“ sofort
  * (beste mögliche Bedienung) – so zeigt die Wiedergabe, was der Algorithmus will. Nur für drei Stufen.
- * @param {{ftp?: number | null, smart?: {personalBias?: number, settings?: Partial<import('./demand.js').SmartSettings>} | null, levels?: number}} [o]
+ * 4.5: mit den Rückmeldungen dieser Fahrt und dem, was beim Start schon gelernt war (smart.memory).
+ * @param {{ftp?: number | null, hrMax?: number | null, smart?: {personalBias?: number, settings?: Partial<import('./demand.js').SmartSettings>,
+ *   memory?: [number | null, number, number][]} | null, feedback?: Feedback[], levels?: number}} [o]
  */
-export function smartPolicy({ftp = null, smart = null, levels = 3} = {}) {
+export function smartPolicy({ftp = null, hrMax = null, smart = null, feedback = [], levels = 3} = {}) {
   // Gespeicherte Einheiten ab 3.5 enthalten die wirksamen Einstellungen, ältere nur den Regler.
-  const auto = createSmartAuto({ftp, settings: smart?.settings ?? {personalBias: smart?.personalBias ?? 0}});
+  const auto = createSmartAuto({
+    ftp,
+    hrMax,
+    settings: smart?.settings ?? {personalBias: smart?.personalBias ?? 0},
+    samples: (Array.isArray(smart?.memory) ? smart.memory : []).map(([temp, load, shift]) => ({
+      at: new Date(0).toISOString(),
+      temp,
+      load,
+      shift,
+      label: shift > 0 ? 'zu warm' : shift < 0 ? 'zu kalt' : 'passt',
+    })),
+  });
+  const waiting = [...feedback].sort((a, b) => a.at - b.at);
   return {
     name: 'smart',
     /**
@@ -271,6 +287,8 @@ export function smartPolicy({ftp = null, smart = null, levels = 3} = {}) {
      */
     step(t, inputs) {
       if (levels !== 3) return {level: null, reason: 'Smart Auto braucht drei Stufen', demand: null};
+      while (waiting.length && waiting[0].at <= t)
+        auto.feedback(t, /** @type {Feedback} */ (waiting.shift()).dir, {at: new Date(0).toISOString()});
       const st = auto.step(t, {
         power: inputs.power,
         power3m: inputs.power3m ?? null,
@@ -292,9 +310,19 @@ export function smartPolicy({ftp = null, smart = null, levels = 3} = {}) {
  * @param {{levels: string[], signals: ('power' | 'hr' | 'temp')[], settings: Record<string, number>, smart?: any}} input.current
  *   aktuelle Einstellungen (Ersatz für ältere Einheiten)
  * @param {number | null} input.ftp
+ * @param {number | null} [input.hrMax]
+ * @param {Feedback[]} [input.feedback] Rückmeldungen während der Fahrt
  * @param {string[]} [input.algorithms]
  */
-export function compareRide({trace, stored, current, ftp, algorithms = Object.keys(POLICIES)}) {
+export function compareRide({
+  trace,
+  stored,
+  current,
+  ftp,
+  hrMax = null,
+  feedback = [],
+  algorithms = Object.keys(POLICIES),
+}) {
   const comparable = Boolean(stored?.settings && stored?.levels);
   const levels = (comparable ? stored?.levels : null) ?? current.levels ?? defaultLevelLabels(3);
   const signals = (comparable ? stored?.signals : null) ?? current.signals;
@@ -318,7 +346,10 @@ export function compareRide({trace, stored, current, ftp, algorithms = Object.ke
     const make = POLICIES[name];
     if (!make) continue;
     if (name === 'smart' && levels.length !== 3) continue; // Smart Auto ist für drei Stufen gebaut
-    const series = runPolicy(trace, make({settings, rule, ftp, smart: stored?.smart ?? current.smart}));
+    const series = runPolicy(
+      trace,
+      make({settings, rule, ftp, hrMax, feedback, smart: stored?.smart ?? current.smart}),
+    );
     result.replay[name] = {
       ...seriesMetrics(series, trace, {labels: levels, ftp}),
       series: downsample(series, 600),

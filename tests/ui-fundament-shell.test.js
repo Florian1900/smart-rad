@@ -3,7 +3,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const {createAwake, stayAwake, wakeMode, IDLE_MS, RETRY_MS} = await import('../src/public/js/awake.js');
+const {createAwake, stayAwake, wakeMode, IDLE_MS, RETRY_MS, MISSING_MS} = await import(
+  '../src/public/js/awake.js'
+);
+const {createFullscreen} = await import('../src/public/js/fullscreen.js');
 const {createScope, mountView, unmountView, topPill} = await import('../src/public/js/shell.js');
 const {createStore} = await import('../src/public/js/store.js');
 
@@ -149,6 +152,132 @@ test('Wachhalten ohne HTTPS: Video; Autoplay gesperrt → beim nächsten Tippen'
   a.want(false);
   assert.equal(a.mode, 'off');
   assert.equal(s.pauses, 1);
+});
+
+test('FEHLER 4.5: Das Wachhalte-Video füllt die Fläche – ein kleines hält Chrome nicht wach', async () => {
+  const {readFileSync} = await import('node:fs');
+  const css = readFileSync(new URL('../src/public/style.css', import.meta.url), 'utf8');
+  const rule = /\.awake-video \{([^}]*)\}/.exec(css)?.[1] ?? '';
+  for (const want of ['position: fixed', 'inset: 0', 'width: 100%', 'height: 100%', 'pointer-events: none'])
+    assert.ok(rule.includes(want), want);
+  assert.doesNotMatch(rule, /display: none|visibility: hidden/);
+});
+
+test('Wachhalten: hält nichts, wird es alle 10 s neu versucht und gemeldet', async () => {
+  const {env, s} = fakeEnv({lock: false});
+  s.playOk = false;
+  const a = createAwake(env);
+  assert.equal(a.method, 'video');
+  a.want(true);
+  await flush();
+  assert.equal(a.missing, false, 'gerade erst angefordert');
+  s.t += MISSING_MS;
+  assert.equal(a.missing, true, 'Hinweis im Vollbild');
+  a.want(true);
+  assert.equal(s.plays, 1, 'noch keine 10 s');
+  s.t += RETRY_MS;
+  s.playOk = true;
+  a.want(true);
+  assert.equal(s.plays, 2, 'neuer Versuch');
+  s.fire('playing');
+  assert.equal(a.missing, false);
+  s.t += 10 * RETRY_MS;
+  a.want(true);
+  assert.equal(s.plays, 2, 'läuft: nichts zu tun');
+  // Das System hält das Video an (z. B. Anruf): wieder anwerfen
+  s.fire('pause');
+  assert.equal(a.missing, true);
+  a.want(true);
+  assert.equal(s.plays, 3);
+  a.want(false);
+  assert.equal(a.missing, false, 'nicht gewollt, nichts fehlt');
+});
+
+test('Wachhalten: nach dem Entsperren beginnt die Frist für den Hinweis neu', async () => {
+  const {env, s} = fakeEnv();
+  const a = createAwake(env);
+  assert.equal(a.method, 'lock');
+  a.want(true);
+  const l = fakeLock();
+  s.requests[0].resolve(l);
+  await flush();
+  s.visible = false;
+  l.drop();
+  s.t += 60_000;
+  assert.equal(a.missing, false, 'verdeckt fehlt nichts');
+  s.visible = true;
+  a.refresh();
+  assert.equal(a.missing, false, 'die neue Anfrage läuft noch');
+  s.t += MISSING_MS;
+  assert.equal(a.missing, true);
+});
+
+/** Vollbild-Schnittstelle: request() braucht eine Geste (allowed), wie im Browser. */
+function fakeFullscreen({allowed = true, enabled = true} = {}) {
+  const s = {on: false, allowed, requests: 0, exits: 0, tap: () => {}, hold: null};
+  const env = {
+    enabled: () => enabled,
+    active: () => s.on,
+    async request() {
+      s.requests++;
+      if (s.hold) await s.hold;
+      if (!s.allowed) throw new TypeError('Geste fehlt');
+      s.on = true;
+    },
+    async exit() {
+      s.exits++;
+      s.on = false;
+    },
+    onTap: fn => (s.tap = fn),
+  };
+  return {env, s};
+}
+
+test('Echtes Vollbild: ohne Geste abgelehnt → das nächste Tippen füllt den Bildschirm', async () => {
+  const {env, s} = fakeFullscreen({allowed: false});
+  const f = createFullscreen(env);
+  s.tap();
+  assert.equal(s.requests, 0, 'auf anderen Seiten tut Tippen nichts');
+  f.want(true);
+  await flush();
+  assert.equal(s.on, false);
+  s.allowed = true;
+  s.tap();
+  await flush();
+  assert.equal(s.on, true);
+  s.tap();
+  assert.equal(s.requests, 2, 'schon im Vollbild: keine weitere Anfrage');
+  // vom Rand gewischt, Cockpit noch offen
+  s.on = false;
+  s.tap();
+  await flush();
+  assert.equal(s.on, true, 'wieder da');
+  f.want(false);
+  await flush();
+  assert.deepEqual([s.on, s.exits], [false, 1]);
+  s.tap();
+  await flush();
+  assert.equal(s.on, false, 'nach dem Verlassen bleibt es aus');
+});
+
+test('Echtes Vollbild: verlassen, während die Anfrage läuft → sofort wieder aus', async () => {
+  const {env, s} = fakeFullscreen();
+  let go = () => {};
+  s.hold = new Promise(r => (go = r));
+  const f = createFullscreen(env);
+  f.want(true);
+  f.want(false);
+  assert.equal(s.exits, 0, 'noch nichts zu verlassen');
+  go();
+  await flush();
+  assert.deepEqual([s.on, s.exits], [false, 1]);
+});
+
+test('Echtes Vollbild: vom Browser nicht unterstützt → keine Anfrage', async () => {
+  const {env, s} = fakeFullscreen({enabled: false});
+  createFullscreen(env).want(true);
+  await flush();
+  assert.equal(s.requests, 0);
 });
 
 test('FEHLER N6: Vollbild gibt den Bildschirm nach 15 min ohne Leistung und ohne Aufzeichnung frei', () => {

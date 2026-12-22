@@ -284,14 +284,16 @@
   .skip:focus {
     left: var(--s2);
   }
+  /* Durchsichtig hinter allem, aber bildschirmfüllend: Ein kleines Video hält Chrome nicht wach (js/awake.js) */
   .awake-video {
     position: fixed;
-    width: 1px;
-    height: 1px;
+    z-index: -1;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: fill;
     opacity: 0;
     pointer-events: none;
-    bottom: 0;
-    left: 0;
   }
 }
 
@@ -444,6 +446,10 @@
   :root[data-area='full'] .app {
     padding: 0;
     grid-template: 'main' 1fr / minmax(0, 1fr);
+  }
+  /* Nach unten wischen lädt sonst die Seite neu und beendet dabei das echte Vollbild */
+  :root[data-area='full'] {
+    overscroll-behavior: none;
   }
   :root[data-area='full'] main {
     max-width: none;
@@ -1273,9 +1279,17 @@
     gap: var(--s2);
   }
   .cb-actions > .btn {
-    flex: 1 1 6.5rem;
+    flex: 1 1 calc(50% - var(--s2));
     padding: 0 var(--s3);
     font-size: 1rem;
+  }
+  /* Rückmeldung immer als Dreierreihe, Symbol über dem Text – passt auch auf schmale Handys */
+  .cb-actions > [data-k^='comfort_'] {
+    flex: 1 1 calc(33.333% - var(--s2));
+    flex-direction: column;
+    gap: 0.125rem;
+    padding: var(--s1);
+    line-height: 1.1;
   }
 
   /* ---------- Fahren: Bereit ---------- */
@@ -2611,6 +2625,47 @@
     font-size: clamp(2.5rem, 10vw, 5rem);
     line-height: 1;
   }
+  /* 4.5: Wärme-Feld statt Runde – Rückmeldung mit großen Knöpfen, ohne erst die Leiste zu holen */
+  .full-warmth {
+    grid-area: lap;
+    display: grid;
+    gap: var(--s1);
+    align-content: start;
+  }
+  .warmth-value {
+    font-size: clamp(1.75rem, 7vw, 3rem);
+    font-weight: 700;
+    line-height: 1.1;
+  }
+  .full-warmth[data-tone='kühl'] .warmth-value {
+    color: var(--info);
+  }
+  .full-warmth[data-tone='angenehm'] .warmth-value {
+    color: var(--ok);
+  }
+  .full-warmth[data-tone='warm'] .warmth-value {
+    color: var(--warn);
+  }
+  .warmth-sub {
+    min-height: 1.4em;
+  }
+  .warmth-btns {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--s2);
+    margin-top: var(--s2);
+  }
+  .warmth-btns > .btn {
+    flex-direction: column;
+    gap: var(--s1);
+    min-width: 0;
+    padding: var(--s2) var(--s1);
+    font-size: 1rem;
+    line-height: 1.1;
+  }
+  .full[data-warmth] > .coolbar .cb-actions > [data-k^='comfort_'] {
+    display: none;
+  }
   .full-sub {
     display: flex;
     flex-wrap: wrap;
@@ -2669,7 +2724,8 @@
   .full-strip .metric-line {
     font-size: 1.375rem;
   }
-  .full:not([data-bar]) > .coolbar .cb-actions {
+  /* Ohne Leiste nur die Frage „Lüfter ist an/aus“, falls sie offen ist */
+  .full:not([data-bar]) > .coolbar .cb-actions > :not([data-k^='fan_state_']) {
     display: none;
   }
   .full-bar {
@@ -2688,6 +2744,69 @@
     border-radius: calc(var(--r-lg) + var(--s2));
     background: var(--raised);
     box-shadow: 0 4px 16px rgb(0 0 0 / 0.4);
+  }
+  /* Handy hochkant (4.5, Maß: 412 × 892 px): Puls neben Kadenz und Speed, die Kurve nimmt den Rest der Höhe.
+     So steht alles bis zur Kühlung ohne Scrollen im Bild. Die Leiste bleibt eine Zeile, damit sie die
+     Rückmelde-Knöpfe darüber nicht verdeckt. */
+  @media (orientation: portrait) and (max-width: 600px) {
+    .full {
+      gap: var(--s3);
+      align-content: stretch;
+      grid-template:
+        'top top' auto
+        'power power' auto
+        'hr cad' auto
+        'lap lap' auto
+        'cool cool' auto
+        'trace trace' minmax(7rem, 1fr)
+        'strip strip' auto / minmax(0, 1.2fr) minmax(0, 1fr);
+    }
+    /* Kopf: Zustand und Uhr in der ersten Zeile, Hinweise und Geräte darunter */
+    .full-top {
+      gap: var(--s2) var(--s3);
+    }
+    .full-top > .full-alert,
+    .full-top > .full-wake,
+    .full-top > .devices {
+      order: 1;
+    }
+    .full-top > .devices {
+      flex-basis: 100%;
+    }
+    .full .metric-note:empty,
+    .full-hr .power-sub > .faint {
+      display: none;
+    }
+    /* Alles Weitere steht im Blatt „Kühlung“; unter der Leiste sähe man die Knöpfe ohnehin nicht */
+    .full[data-bar] > .coolbar .cb-actions > :not([data-k^='fan_state_']) {
+      display: none;
+    }
+    .full-cad {
+      flex-direction: column;
+      align-items: start;
+      gap: var(--s2);
+    }
+    .full-hr[hidden] + .full-cad {
+      grid-column: 1 / -1;
+      flex-direction: row;
+      gap: var(--s6);
+    }
+    .full-strip {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--s2) var(--s3);
+    }
+    .full-bar {
+      flex-wrap: nowrap;
+      width: calc(100vw - 2 * var(--pad));
+    }
+    .full-bar > .btn {
+      flex: 1 1 0;
+      flex-direction: column;
+      gap: var(--s1);
+      min-width: 0;
+      padding: var(--s1);
+      font-size: 0.9375rem;
+    }
   }
   .full:not([data-bar]) > .full-bar {
     display: none;
@@ -2729,6 +2848,15 @@
     }
     .full .lap-time {
       font-size: clamp(2rem, 9vh, 5rem);
+    }
+    .full .warmth-value {
+      font-size: clamp(1.5rem, 7vh, 3.5rem);
+    }
+    .full .warmth-sub {
+      font-size: clamp(0.8125rem, 2.8vh, 1.125rem);
+    }
+    .warmth-btns > .btn {
+      font-size: clamp(0.8125rem, 2.7vh, 1.125rem);
     }
     .full .metric.big .metric-line {
       font-size: clamp(1.75rem, 7vh, 4.5rem);
@@ -2801,6 +2929,25 @@
     }
     .full > .coolbar .cb-reason {
       -webkit-line-clamp: 2;
+    }
+    .full-hr .power-sub > .faint,
+    .full[data-bar] > .coolbar .cb-actions > :not([data-k^='fan_state_']) {
+      display: none;
+    }
+    /* „Lüfter ist an“ und „aus“ nebeneinander – untereinander wäre der zweite abgeschnitten */
+    .full > .coolbar .cb-actions {
+      flex-wrap: nowrap;
+      gap: var(--s1);
+    }
+    .full > .coolbar .cb-actions > .btn {
+      flex: 1 1 0;
+      min-width: 0;
+      min-height: 2.75rem;
+      padding: 0 var(--s1);
+      font-size: 0.8125rem;
+    }
+    .full > .coolbar .cb-actions > .btn > .icon {
+      display: none;
     }
   }
 
@@ -4274,6 +4421,9 @@
   :root[data-device='phone'][data-orient='landscape'][data-area='full'] .app {
     grid-template: 'main' 1fr / minmax(0, 1fr);
     padding: 0;
+  }
+  :root[data-device='phone'][data-orient='landscape'][data-area='full'] main {
+    padding-top: 0;
   }
   /* Vollbild: Meldungen oben, die Bedienleiste unten bleibt frei */
   :root[data-area='full'] .toasts {

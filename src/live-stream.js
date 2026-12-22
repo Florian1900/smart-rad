@@ -37,6 +37,11 @@ const SMART_LIVE = [
   'load',
   'room',
   'heat',
+  'drift',
+  'learned',
+  'feel',
+  'outlook',
+  'askFan',
   'warmFloor',
   'phase',
   'reason',
@@ -150,6 +155,8 @@ export function fingerprint(snap) {
                 'warmupScale',
                 'canUndo',
                 'autoPower',
+                'levelStarts',
+                'learn',
               ])
             : null,
         }

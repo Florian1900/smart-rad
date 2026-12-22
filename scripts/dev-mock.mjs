@@ -74,6 +74,8 @@ const sim = {
   wifi: -63,
   hr: 105,
   temp: 21.2,
+  /** kälter wird der Raum nicht (?temp=8: Hütte im Winter) */
+  tempLow: 19,
   packets: 0,
   uptime: 0,
 };
@@ -97,7 +99,7 @@ setInterval(() => {
   sim.hr += ((riding ? 95 + p * 0.22 : 72) - sim.hr) / 25;
   sim.temp = Math.min(
     26.5,
-    Math.max(19, sim.temp + (riding ? 0.0012 : -0.0005) - [0, 0.0004, 0.0009, 0.0016][level()]),
+    Math.max(sim.tempLow, sim.temp + (riding ? 0.0012 : -0.0005) - [0, 0.0004, 0.0009, 0.0016][level()]),
   );
   sim.uptime++;
   if (sim.kickr) {
@@ -195,6 +197,10 @@ http
       if (q.has(k)) sim[k] = !['off', 'refused'].includes(q.get(k) ?? '');
     if (q.has('kickr')) sim.kickrRefused = q.get('kickr') === 'refused';
     if (q.has('wifi') && Number.isFinite(Number(q.get('wifi')))) sim.wifi = Number(q.get('wifi'));
+    if (q.has('temp') && Number.isFinite(Number(q.get('temp')))) {
+      sim.temp = Number(q.get('temp'));
+      sim.tempLow = Math.min(19, sim.temp);
+    }
     if (q.get('sensor') === 'drop') sensor.drop();
     if (q.get('box') === 'cold') box.trueDelta = box.modelDelta = 0;
     if (q.get('fan') === 'drop') fan.drop();

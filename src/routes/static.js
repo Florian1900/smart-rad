@@ -22,6 +22,7 @@ export const MODULES = [
   'stream',
   'session',
   'awake',
+  'fullscreen',
   'shell',
   'model',
   'views/parts',
@@ -98,7 +99,10 @@ export const publicRoutes = Object.entries(loginFiles).map(([path, file]) => ({
 }));
 
 /** 4.0: Wachhalte-Video (stumm, wenige KB), siehe js/awake.js. */
-const mediaFiles = {'/media/awake.mp4': {type: 'video/mp4', file: join(pub, 'media/awake.mp4')}};
+const mediaFiles = {
+  '/media/awake.mp4': {type: 'video/mp4', file: join(pub, 'media/awake.mp4')},
+  '/media/awake.webm': {type: 'video/webm', file: join(pub, 'media/awake.webm')},
+};
 
 /** @type {import('../http/router.js').Route[]} */
 export const routes = [

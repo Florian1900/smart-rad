@@ -411,6 +411,14 @@ export class EsphomeDevice {
   async stream() {
     const ac = new AbortController();
     this.abort = ac;
+    /** @type {ReadableStreamDefaultReader<Uint8Array> | null} */
+    let reader = null;
+    // Den Strom beim Abbruch selbst schließen: fetch() hält sein Abbruchsignal nach dem Antwortkopf nur noch
+    // schwach. Räumt Node den Speicher auf, bricht ac.abort() das Lesen nicht mehr ab – ein verstummter ESP
+    // bliebe für immer „verbunden“, ohne Puls und Watt.
+    ac.signal.addEventListener('abort', () => void reader?.cancel(ac.signal.reason).catch(() => {}), {
+      once: true,
+    });
     let timer;
     const arm = () => {
       clearTimeout(timer);
@@ -462,10 +470,13 @@ export class EsphomeDevice {
         this.onActivity(at, this.status());
       });
       const decoder = new TextDecoder();
-      for await (const chunk of res.body) {
+      reader = res.body.getReader();
+      while (!this.stopped) {
+        const {done, value} = await reader.read();
+        if (ac.signal.aborted) throw ac.signal.reason;
+        if (done) break;
         arm();
-        parser.push(decoder.decode(chunk, {stream: true}));
-        if (this.stopped) break;
+        parser.push(decoder.decode(value, {stream: true}));
       }
     } finally {
       clearTimeout(timer);

@@ -9,10 +9,10 @@ import {h, text, data, show, rebuild} from '../dom.js';
 /** @typedef {import('../../app.js').Ctx} Ctx */
 
 const COOL_BUTTONS = /** @type {const} */ ([
-  ['cooling_now', 'Jetzt Kühlung', 'bolt', 'primary'],
   ['comfort_cold', 'Zu kalt', 'cold', ''],
   ['comfort_ok', 'Passt', 'check', ''],
   ['comfort_warm', 'Zu warm', 'warm', ''],
+  ['cooling_now', 'Jetzt Kühlung', 'bolt', 'primary'],
   ['boost_start', 'Boost', 'bolt', 'warn'],
   ['boost_stop', 'Boost aus', 'close', ''],
   // Lüfterzustand unbekannt: kurz angeben, dann schaltet die Automatik wieder selbst.
@@ -192,6 +192,33 @@ export function coolControls(ctx, {inSheet = false} = {}) {
       {type: 'button', data: {k}, onclick: () => ctx.session.fan(action), ...extra},
       label,
     );
+  /**
+   * Schalter für eine Einstellung unter /api/control/smart.
+   * @param {string} k @param {string} field @param {boolean} checked
+   * @param {{title: string, sub: string, on: string, off: string}} text
+   */
+  function smartSwitch(k, field, checked, text) {
+    const sw = /** @type {HTMLInputElement} */ (h('input.switch', {type: 'checkbox', checked, data: {k}}));
+    sw.addEventListener('change', async () => {
+      sw.disabled = true;
+      try {
+        await api.post('/api/control/smart', {[field]: sw.checked});
+        const said = sw.checked ? text.on : text.off;
+        ctx.toast(said, 'ok');
+        ctx.session.log(said);
+      } catch (e) {
+        sw.checked = !sw.checked;
+        ctx.toast(/** @type {Error} */ (e).message, 'crit');
+      }
+      sw.disabled = false;
+    });
+    return h(
+      'label.row.setting',
+      null,
+      h('span.row-main', null, h('span.row-title', null, text.title), h('span.row-sub', null, text.sub)),
+      sw,
+    );
+  }
   function render() {
     const v = ctx.stale ? null : coolSheetView(ctx.st.snap);
     if (!v) {
@@ -234,6 +261,20 @@ export function coolControls(ctx, {inSheet = false} = {}) {
           h(
             'div.stage-grid',
             null,
+            // „Aus“ schaltet sicher aus (Stufe I, dann Power); ohne levelStarts bleibt nur das Umschalten.
+            v.levelStarts
+              ? h(
+                  'button.btn.lg.stage',
+                  {
+                    type: 'button',
+                    disabled: off,
+                    data: {k: 'fan-off', sent: v.power?.state === 'aus' ? 'true' : null},
+                    attrs: {'aria-label': 'Lüfter ausschalten'},
+                    onclick: () => ctx.session.fan('fan_off'),
+                  },
+                  h('span.num', null, 'Aus'),
+                )
+              : null,
             v.levels.map(l =>
               h(
                 'button.btn.lg.stage',
@@ -247,7 +288,7 @@ export function coolControls(ctx, {inSheet = false} = {}) {
                 h('span.num', null, l.short),
               ),
             ),
-            v.power
+            v.power && !v.levelStarts
               ? h(
                   'button.btn.lg.stage',
                   {
@@ -265,7 +306,9 @@ export function coolControls(ctx, {inSheet = false} = {}) {
             'p.small.faint',
             null,
             v.running
-              ? 'Eine Stufe von Hand stoppt die Automatik.'
+              ? v.handStops
+                ? 'Eine Stufe von Hand stoppt die Automatik.'
+                : 'Gilt 10 min, dann regelt Smart Auto weiter und merkt sich deine Wahl.'
               : `Zuletzt gesendet: ${v.lastCommand ?? '—'}`,
           ),
         ),
@@ -293,39 +336,24 @@ export function coolControls(ctx, {inSheet = false} = {}) {
             }),
           ),
         ];
-        if (v.autoPower !== null) {
-          const sw = /** @type {HTMLInputElement} */ (
-            h('input.switch', {type: 'checkbox', checked: v.autoPower, data: {k: 'autopower'}})
-          );
-          sw.addEventListener('change', async () => {
-            sw.disabled = true;
-            try {
-              await api.post('/api/control/smart', {autoPower: sw.checked});
-              ctx.toast(
-                sw.checked ? 'Smart Auto schaltet den Lüfter selbst' : 'Ein/Aus nur noch als Empfehlung',
-                'ok',
-              );
-              ctx.session.log(`Lüfter selbst schalten: ${sw.checked ? 'an' : 'aus'}`);
-            } catch (e) {
-              sw.checked = !sw.checked;
-              ctx.toast(/** @type {Error} */ (e).message, 'crit');
-            }
-            sw.disabled = false;
-          });
+        if (v.levelStarts !== null)
           sec.push(
-            h(
-              'label.row.setting',
-              null,
-              h(
-                'span.row-main',
-                null,
-                h('span.row-title', null, 'Lüfter selbst ein- und ausschalten'),
-                h('span.row-sub', null, 'höchstens 4× pro Stunde'),
-              ),
-              sw,
-            ),
+            smartSwitch('levelstarts', 'levelStarts', v.levelStarts, {
+              title: 'Stufentaste schaltet den Lüfter ein',
+              sub: 'Probe: Lüfter aus, dann Stufe I drücken. Läuft er los, gehört der Schalter auf an.',
+              on: 'Stufentasten schalten den Lüfter ein',
+              off: 'Einschalten nur über Power',
+            }),
           );
-        }
+        if (v.autoPower !== null)
+          sec.push(
+            smartSwitch('autopower', 'autoPower', v.autoPower, {
+              title: 'Lüfter selbst ein- und ausschalten',
+              sub: v.levelStarts ? 'schaltet höchstens 4× pro Stunde aus' : 'höchstens 4× pro Stunde',
+              on: 'Smart Auto schaltet den Lüfter selbst',
+              off: 'Ein/Aus nur noch als Empfehlung',
+            }),
+          );
         out.push(h('section.cs-sec', null, h('h3', null, 'Ein und aus'), ...sec));
       }
       if (v.recommendation)

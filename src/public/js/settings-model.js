@@ -124,6 +124,25 @@ export function blockFeedback(msg, tone = '') {
   return {line: bad ? msg : '', lineTone: bad, toast: msg, toastTone: tone};
 }
 
+/**
+ * Tastenkürzel eines Geräts; die Runden-Taste nur, wenn Runden eingeschaltet sind.
+ * @param {string} device phone, tablet, desktop, tv
+ * @param {{laps?: boolean}} [o]
+ */
+export function shortcutRows(device, {laps = true} = {}) {
+  const rows = device === 'tv' ? SHORTCUTS.tv : device === 'desktop' ? SHORTCUTS.desktop : SHORTCUTS.touch;
+  return laps ? rows : rows.filter(([, what]) => !what.startsWith('Runde'));
+}
+
+/** 4.5: Zeilen „Gelernt“ (Einstellungen → Kühlung). @param {any} learned @returns {[string, string][]} */
+export function learnedRows(learned) {
+  return (learned?.ranges ?? []).map((/** @type {any} */ r) => {
+    const n = Math.round(r.shift);
+    const what = n === 0 ? 'passt so' : n > 0 ? `früher Wind (+${n} %)` : `später Wind (−${-n} %)`;
+    return [r.label, `${what} · ${r.count} ${r.count === 1 ? 'Rückmeldung' : 'Rückmeldungen'}`];
+  });
+}
+
 /** Tastenkürzel je Gerät (für Einstellungen → Anzeige). */
 export const SHORTCUTS = {
   desktop: [
@@ -138,7 +157,7 @@ export const SHORTCUTS = {
     ['Zurück', 'Eine Ebene zurück, Vollbild verlassen'],
     ['Play/Pause', 'Runde (während der Aufzeichnung)'],
   ],
-  touch: [['Tippen', 'Alles ist direkt bedienbar; eine Tastatur kann F, L und Esc nutzen.']],
+  touch: [['Tippen', 'Alles ist direkt bedienbar; eine Tastatur kann F und Esc nutzen.']],
 };
 
 /**

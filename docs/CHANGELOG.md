@@ -2,6 +2,45 @@
 
 Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [4.5.0] – 2026-12-22
+
+Smart Auto für die kalte Hütte: rechnet mit der Wärme im Körper, hört auf „zu warm“/„zu kalt“ und braucht den
+Zustand des Lüfters nicht mehr zu kennen. Dazu Firmware 3.2 mit zwei Fehlern weniger.
+
+### Kühlung
+
+- **Körpermodell:** In der Kälte zählt die Wärmebilanz aus Leistung und dem Wind, der wirklich weht. Der Wind kommt
+  bei zügiger Fahrt nach Minuten, immer zuerst Stufe I, und macht Pausen, wenn du auskühlst. Steigt der Puls bei
+  gleicher Leistung, kühlt SMART RAD mehr.
+- **„Zu warm“/„Zu kalt“ wirken sofort** um eine Stufe, bleiben mindestens 5 min und werden für ähnliche Lagen
+  gemerkt (_Einstellungen → Kühlung → Gelernt_, dort auch löschen).
+- **Stufentaste schaltet den Lüfter ein** (Schalter unter _Kühlung → Ein und aus_, Standard an): „unbekannt“ hält
+  Smart Auto nicht mehr auf. „Aus“ sendet Stufe I und dann Power und endet damit immer bei aus. Läuft dein Lüfter
+  bei Stufe I nicht von selbst los, den Schalter ausschalten.
+- **Geändert:** Eine Stufe von Hand stoppt Smart Auto nicht mehr. Sie gilt 10 min, dann regelt es weiter.
+- **Pulsgurt fällt aus:** Der Anteil des Pulses am Kühlbedarf bleibt stehen, der Lüfter geht deshalb nicht aus.
+
+### Sensorstation (Firmware 3.2 – neu flashen)
+
+- **Behoben: Puls blieb für den Rest der Fahrt weg.** War der Gurt verbunden, aber stumm, wartete die Station
+  endlos. Jetzt trennt sie nach 30 s und verbindet neu, danach mit wachsendem Abstand (bis 8 min).
+- Lehnt der einzige Gurt dreimal ab, folgt der nächste Versuch nach 60 s statt nach 5 min.
+- **Behoben: Temperatur sprang 10 min nach dem Einschalten** um bis zu 1,7 °C nach unten, wenn der Raum auskühlte.
+- Funkstation: nur die Versionsnummer; mitflashen, sonst meldet SMART RAD unterschiedliche Firmware.
+
+### Verbindungen
+
+- **Pulsausfall sichtbar:** Protokoll und Fahrt nennen Beginn und Dauer; „Probleme“ unterscheidet „verbunden, aber
+  stumm“ von „kein Gurt in Reichweite“.
+- **Behoben:** Der Wächter trennt eine verstummte Station auch nach längerer Laufzeit.
+
+### Oberfläche
+
+- **Vollbild am Handy:** Der Bildschirm bleibt auch über `http://` an (das alte Ersatz-Video hielt ihn nicht wach).
+  Nimmt Android das echte Vollbild weg, holt ein Tipp es zurück.
+- **Runden** sind standardmäßig aus (_Einstellungen → Anzeige_).
+- Wärme-Feld im Vollbild.
+
 ## [4.4.2] – 2026-12-19
 
 ### Anmeldung

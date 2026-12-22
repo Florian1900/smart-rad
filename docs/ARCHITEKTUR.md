@@ -84,20 +84,20 @@ alle 15 s) und 1×/s „live“ (Messwerte, geänderte Lüfterfelder); `stream.j
 `store.js` meldet Änderungen nach Themen (`live`, `state`, `workouts`, `overview`, …), gebündelt je Bild – jede
 Ansicht zeichnet nur, was sie betrifft.
 
-| Datei unter `src/public/`                                                              | Aufgabe                                                                                              |
-| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `app.js`                                                                               | Hülle: Zustand, Navigation, Statuszeile, Blätter, Meldungen, Tastenkürzel, Start                     |
-| `js/nav.js`                                                                            | Adressen, Umleitung der 3.x-Adressen; Zurück schließt erst Blatt oder Dialog, dann das Vollbild      |
-| `js/store.js`, `js/stream.js`, `js/session.js`                                         | Zustand mit Themen; Live-Strom mit Wächter (10 s) und Nachladen nach Lücken; Abrufe und Aktionen     |
-| `js/device.js`, `js/spatial.js`, `js/awake.js`                                         | Geräteprofil (Handy, Tablet, Fernseher, PC); Steuerkreuz für Fire TV; Bildschirm wach halten         |
-| `js/shell.js`, `js/dom.js`, `js/ui.js`                                                 | Aufräum-Bereich je Ansicht, Statuszeilen-Pille; DOM-Bausteine ohne `innerHTML`; API, Dialog, Prefs   |
-| `js/core.js`, `js/charts.js`                                                           | Formatierung, Zonen, Messwert-Modell; Canvas-Kurven mit ehrlichen Lücken, Cursor und Zoom            |
-| `js/model.js`, `js/history-model.js`                                                   | Rechnung und Texte für Fahren, Vollbild, Kühlung-Blatt bzw. Verlauf und Einheit                      |
-| `js/settings-model.js`, `js/settings-control-model.js`, `js/settings-devices-model.js` | Rechnung und Texte der Einstellungsseiten, der Regelung bzw. von Raumklima und Geräten               |
-| `js/views/ride.js`, `js/views/full.js`                                                 | Fahren (bereit/unterwegs), Vollbild-Cockpit                                                          |
-| `js/views/parts.js`, `js/views/trace.js`                                               | Gemeinsam für Fahren und Vollbild: Kühlleiste, Kühlung-Blatt, Geräte-Ampel; Kurve der letzten 10 min |
-| `js/views/history.js`, `js/views/workout.js`                                           | Verlauf, eine Einheit                                                                                |
-| `js/views/settings.js`, `js/views/settings/*.js`                                       | Liste der Einstellungsseiten, je Seite ein Modul; gemeinsame Bausteine in `kit.js`                   |
+| Datei unter `src/public/`                                                              | Aufgabe                                                                                                       |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `app.js`                                                                               | Hülle: Zustand, Navigation, Statuszeile, Blätter, Meldungen, Tastenkürzel, Start                              |
+| `js/nav.js`                                                                            | Adressen, Umleitung der 3.x-Adressen; Zurück schließt erst Blatt oder Dialog, dann das Vollbild               |
+| `js/store.js`, `js/stream.js`, `js/session.js`                                         | Zustand mit Themen; Live-Strom mit Wächter (10 s) und Nachladen nach Lücken; Abrufe und Aktionen              |
+| `js/device.js`, `js/spatial.js`, `js/awake.js`, `js/fullscreen.js`                     | Geräteprofil (Handy, Tablet, Fernseher, PC); Steuerkreuz für Fire TV; Bildschirm wach halten; echtes Vollbild |
+| `js/shell.js`, `js/dom.js`, `js/ui.js`                                                 | Aufräum-Bereich je Ansicht, Statuszeilen-Pille; DOM-Bausteine ohne `innerHTML`; API, Dialog, Prefs            |
+| `js/core.js`, `js/charts.js`                                                           | Formatierung, Zonen, Messwert-Modell; Canvas-Kurven mit ehrlichen Lücken, Cursor und Zoom                     |
+| `js/model.js`, `js/history-model.js`                                                   | Rechnung und Texte für Fahren, Vollbild, Kühlung-Blatt bzw. Verlauf und Einheit                               |
+| `js/settings-model.js`, `js/settings-control-model.js`, `js/settings-devices-model.js` | Rechnung und Texte der Einstellungsseiten, der Regelung bzw. von Raumklima und Geräten                        |
+| `js/views/ride.js`, `js/views/full.js`                                                 | Fahren (bereit/unterwegs), Vollbild-Cockpit                                                                   |
+| `js/views/parts.js`, `js/views/trace.js`                                               | Gemeinsam für Fahren und Vollbild: Kühlleiste, Kühlung-Blatt, Geräte-Ampel; Kurve der letzten 10 min          |
+| `js/views/history.js`, `js/views/workout.js`                                           | Verlauf, eine Einheit                                                                                         |
+| `js/views/settings.js`, `js/views/settings/*.js`                                       | Liste der Einstellungsseiten, je Seite ein Modul; gemeinsame Bausteine in `kit.js`                            |
 
 - **Rechnen getrennt vom Zeichnen:** `core.js` und die `*-model.js` kommen ohne DOM aus und werden in Node
   getestet (`tests/ui-*.test.js`). Die Ansichten zeichnen nur und senden Aktionen.
@@ -134,7 +134,8 @@ stateDiagram-v2
   Manuell --> Automatik: Selbststart nach 30 s Treten<br/>(autoArm, nicht vom Nutzer gesperrt)
   Manuell --> Simulation: Simulation starten
   Simulation --> Manuell: Stopp / manuelle Taste
-  Automatik --> Manuell: Stopp / manuelle Taste / Neustart
+  Automatik --> Manuell: Stopp / Power-Taste / Neustart<br/>(„Klassisch“: auch jede Stufentaste)
+  Automatik --> Automatik: Stufe von Hand gilt 10 min<br/>(Smart Auto, chooseLevel)
   Automatik --> Manuell: Selbst-Stopp nach 5 min ohne Treten<br/>(nur wenn selbst gestartet)
 
   state Automatik {
@@ -158,8 +159,13 @@ stateDiagram-v2
   (90 s Abstand, 3 min Mindestzeit, höchstens 4 je Stunde, darüber Empfehlung) und **nie wiederholt** – ein
   fehlgeschlagener Druck macht den Zustand `unbekannt`. Bei `unbekannt` nur Stufen, bis der Nutzer
   „Lüfter ist an/aus“ angibt (`fan_state_on`/`fan_state_off`, ohne Funk). Nie in einer Datenlücke.
+- **Stufentaste schaltet ein** (`smart.levelStarts`, 4.5, über `server.js` Standard an): Jede bestätigte Stufe macht
+  den Zustand `an` (in `press()`). Einschalten ist dann nur die Stufe, Ausschalten immer „Stufe I, dann Power“ als
+  ein Auftrag – Power also nie ohne unmittelbar davor bestätigtes `an`. Aus `unbekannt` heraus nur auf Wunsch des
+  Nutzers („zu kalt“, „Aus“), nie von selbst. `tests/fan-level-start.test.js` prüft das gegen einen nachgebauten
+  Lüfter.
 - Funkbefehle laufen durch eine **Warteschlange**: nie zwei gleichzeitig zur Funkstation. Einschalten ist ein
-  Auftrag (Power, 1,5 s Pause, Stufe); solange er läuft, wird kein weiterer Power-Druck angenommen.
+  Auftrag (Power, 1,5 s Pause, Stufe – bzw. nur die Stufe); solange er läuft, wird kein weiterer Power-Druck angenommen.
 - Nach einem Neustart von SMART RAD ist die Automatik zunächst **aus**; der Selbststart greift beim
   Weitertreten wieder – außer der Nutzer hat sie in dieser Fahrt gestoppt (`smart.suppress`, gilt bis 5 min
   ohne Treten, auch über den Neustart).

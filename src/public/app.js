@@ -3,7 +3,7 @@
 // Ansichten liegen unter js/views/ und melden sich nur für die Themen an, die sie zeichnen.
 // mount(main, ctx, route, scope): scope (js/shell.js) räumt beim Verlassen automatisch ab.
 import {effectiveMeasurements, dataIssues, worstLevel, clockTime, duration} from './js/core.js';
-import {$, $$, icon, setDialogHistory} from './js/ui.js';
+import {$, $$, icon, prefs, setDialogHistory} from './js/ui.js';
 import {h, swap, text, show, rebuild} from './js/dom.js';
 import {createStore} from './js/store.js';
 import {createNav} from './js/nav.js';
@@ -12,8 +12,9 @@ import {installSpatial} from './js/spatial.js';
 import {createStream, STALE_MS} from './js/stream.js';
 import {createSession} from './js/session.js';
 import {createAwake, stayAwake} from './js/awake.js';
+import {createFullscreen} from './js/fullscreen.js';
 import {createScope, mountView, unmountView, topPill} from './js/shell.js';
-import {moving} from './js/model.js';
+import {moving, lapsOn} from './js/model.js';
 import * as rideView from './js/views/ride.js';
 import * as fullView from './js/views/full.js';
 import * as historyView from './js/views/history.js';
@@ -130,6 +131,7 @@ const nav = createNav({onRoute});
 const stream = createStream(store, {log: (t, tone) => session.log(t, tone)});
 const session = createSession(store, {go: hash => nav.go(hash), toast});
 const awake = createAwake();
+const fullscreen = createFullscreen();
 // Bestätigungsdialog: ebenfalls eigener Verlaufseintrag (Zurück am TV bricht ab).
 setDialogHistory(onBack => nav.overlay(onBack));
 
@@ -141,6 +143,7 @@ const ctx = {
   sheet,
   toast,
   awake,
+  fullscreen,
   now: () => Date.now() + st.offset,
   /** Geräteprofil (phone, tablet, tv, desktop), siehe js/device.js. */
   get device() {
@@ -232,10 +235,9 @@ function onRoute(route, prev) {
       mountArea(main, route);
     }
   } else mountArea(main, route);
-  if (route.area === 'full') {
-    enterFull();
-    lastMoveAt = Date.now();
-  } else if (prev?.area === 'full' && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  if (route.area === 'full') lastMoveAt = Date.now();
+  // Ohne Geste (Lesezeichen am TV) lehnt der Browser ab – dann ohne, am Handy ab dem nächsten Tippen.
+  fullscreen.want(route.area === 'full');
   if (prev && (prev.area !== route.area || prev.param !== route.param)) {
     window.scrollTo(0, 0);
     main.focus({preventScroll: true});
@@ -250,12 +252,6 @@ const titleOf = r =>
   ({ride: 'Fahren', full: 'Vollbild', history: r.param ? 'Einheit' : 'Verlauf', settings: 'Einstellungen'})[
     r.area
   ];
-function enterFull() {
-  const el = document.documentElement;
-  // Braucht eine Geste des Nutzers; beim Öffnen eines Lesezeichens am TV klappt es nicht – dann ohne.
-  if (!document.fullscreenElement && el.requestFullscreen)
-    el.requestFullscreen({navigationUI: 'hide'}).catch(() => {});
-}
 /** Letztes Treten oder Bedienen: das Vollbild gibt den Bildschirm nach 15 min ohne beides frei. */
 let lastMoveAt = Date.now();
 /** Bildschirm wach halten: im Vollbild (bis 15 min Leerlauf), auf „Fahren“ während Fahrt oder Aufzeichnung. */
@@ -329,7 +325,7 @@ document.addEventListener('keydown', e => {
     return;
   if ($('#dialog').open || $('#sheet').dataset.open === 'true') return;
   const k = e.key.toLowerCase();
-  if ((k === 'l' || e.key === 'MediaPlayPause') && st.active) {
+  if ((k === 'l' || e.key === 'MediaPlayPause') && st.active && lapsOn(prefs)) {
     session.lap();
     e.preventDefault();
   } else if (k === 'f') {
