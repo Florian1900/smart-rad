@@ -15,8 +15,9 @@
 //
 // Restwärme: Δ liegt in RTC-Speicher, der Software-Neustarts (OTA, Neustart-Taste, Absturz, Watchdog)
 // übersteht, nicht aber Stromausfall. Nach Strom-An weiß niemand, ob die Box noch warm ist – dann
-// „Restwärme unbekannt“, bis der Verlauf der Rohtemperatur es zeigt (steigt wie eine kalte Box → kalt;
-// bleibt flach → warm, Δ wird auf den Endwert gesetzt).
+// „Restwärme unbekannt“, bis der Verlauf der Rohtemperatur es zeigt: steigt wie eine kalte Box → kalt;
+// bleibt flach → warm, Δ gleitet in Minuten zum Endwert (3.2: ohne Sprung). Fällt der Rohwert, kühlt der Raum aus –
+// das sagt nichts über die Box, also weiter mit dem Modell der kalten Box (3.2; vorher sprang Δ um bis zu 1,7 K).
 //
 // Alles außerhalb von ESP_PLATFORM ist reines C++ und wird in esphome/tests/temp_test.cpp geprüft.
 #pragma once
@@ -38,6 +39,8 @@ constexpr float STABLE_BAND = 0.15f;             // |Δ∞ − Δ| darunter gilt
 constexpr uint32_t SENSOR_TIMEOUT_MS = 30000;    // so lange ohne gültigen Rohwert → Fehler
 constexpr uint32_t RESIDUAL_WINDOW_MS = 600000;  // 10 min Beobachtung nach Strom-An
 constexpr float RESIDUAL_COLD_SHARE = 0.3f;      // steigt T_roh um ≥30 % des Modells → kalte Box
+constexpr float RESIDUAL_FALLING = -0.1f;        // K: fällt T_roh stärker, kühlt der Raum aus → keine Aussage
+constexpr float WARM_TAU_MIN = 5.0f;             // min: so schnell gleitet Δ bei warmer Box zum Endwert
 
 enum class Op : uint8_t { WARMUP = 0, STABLE = 1, RESIDUAL_UNKNOWN = 2, ERROR = 3 };
 enum class Quality : uint8_t { GOOD = 0, LIMITED = 1, UNKNOWN = 2 };
@@ -113,6 +116,7 @@ class Corrector {
     residual_since_ms_ = now_ms;
     residual_first_raw_ = NAN;
     residual_model_start_ = delta_;
+    warm_ = false;
     last_ms_ = now_ms;
     boot_ms_ = now_ms;
     have_raw_ = false;
@@ -151,6 +155,7 @@ class Corrector {
     if (d > 20.0f) d = 20.0f;
     delta_ = d;
     residual_ = false;
+    warm_ = false;
     op_ = settled() ? Op::STABLE : Op::WARMUP;
     return true;
   }
@@ -205,6 +210,7 @@ class Corrector {
   bool have_raw_ = false;
   bool started_ = false;
   bool residual_ = true;
+  bool warm_ = false;  // Box war beim Start schon warm: Δ gleitet schnell zum Endwert
   Op op_ = Op::RESIDUAL_UNKNOWN;
   uint32_t last_ms_ = 0;
   uint32_t last_valid_ms_ = 0;
@@ -224,10 +230,11 @@ class Corrector {
     const uint32_t dt = now_ms - last_ms_;  // millis()-Überlauf rechnet unsigned richtig
     last_ms_ = now_ms;
     if (dt == 0 || dt > 3600000u) return;  // Sprünge über 1 h: Uhr unzuverlässig, nichts erfinden
-    delta_ = model_step(delta_, dt / 1000.0f, target(fan_running), params.tau_min);
+    delta_ = model_step(delta_, dt / 1000.0f, target(fan_running), warm_ ? WARM_TAU_MIN : params.tau_min);
+    if (warm_ && settled()) warm_ = false;
   }
 
-  // Strom-An: kalte Box steigt wie das Modell, warme Box bleibt flach.
+  // Strom-An: kalte Box steigt wie das Modell, warme Box bleibt flach, fallend = Raum kühlt aus (keine Aussage).
   void judge_residual(float t_raw, uint32_t now_ms) {
     if (!std::isfinite(residual_first_raw_)) {
       residual_first_raw_ = t_raw;
@@ -238,8 +245,8 @@ class Corrector {
     if (now_ms - residual_since_ms_ < RESIDUAL_WINDOW_MS) return;
     const float raw_rise = t_raw - residual_first_raw_;
     const float model_rise = delta_ - residual_model_start_;
-    // Kalte Box bestätigt → Modell stimmt. Flach oder fallend → Box war schon warm, Δ auf den Endwert.
-    if (!(model_rise > 0.0f && raw_rise >= RESIDUAL_COLD_SHARE * model_rise)) delta_ = params.delta_end;
+    const bool cold = model_rise > 0.0f && raw_rise >= RESIDUAL_COLD_SHARE * model_rise;
+    warm_ = !cold && raw_rise >= RESIDUAL_FALLING;
     residual_ = false;
   }
 };

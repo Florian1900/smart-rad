@@ -66,10 +66,32 @@ static void test_warm_box_after_short_unplug() {
   c.begin(Boot::POWER_ON, nullptr, 0);
   const float room = 22.7f, warm_raw = room + Params{}.delta_end;
   float t = NAN;
-  for (int s = 10; s <= 11 * 60; s += 10) t = c.on_raw(warm_raw, s * 1000u);  // flach
+  float biggest = 0.0f;
+  for (int s = 10; s <= 26 * 60; s += 10) {  // flach
+    const float before = t;
+    t = c.on_raw(warm_raw, s * 1000u);
+    if (s > 10) biggest = std::fmax(biggest, std::fabs(t - before));
+  }
   CHECK(c.op() == Op::STABLE, "warme Box erkannt");
-  CHECK(near(c.delta(), Params{}.delta_end, 0.01f), "Δ auf Endwert gesetzt");
-  CHECK(near(t, room, 0.05f), "korrigiert nach Erkennung richtig");
+  CHECK(near(t, room, 0.2f), "korrigiert nach Erkennung richtig");
+  CHECK(biggest < 0.07f, "die Anzeige gleitet dorthin, kein Sprung");
+}
+
+// Kalte Box in einem Raum, der auskühlt: Der Rohwert fällt, obwohl sich die Box erwärmt.
+static void test_cooling_room() {
+  Corrector c;
+  c.begin(Boot::POWER_ON, nullptr, 0);
+  float worst = 0.0f, biggest = 0.0f, t = NAN;
+  for (int s = 10; s <= 60 * 60; s += 10) {
+    const float room = 13.0f - 4.0f * (s / 3600.0f);  // 4 K in einer Stunde
+    const float before = t;
+    t = c.on_raw(raw_for(room, s / 60.0f, c.params), s * 1000u);
+    worst = std::fmax(worst, std::fabs(t - room));
+    if (s > 10) biggest = std::fmax(biggest, std::fabs(t - before));
+  }
+  CHECK(c.op() != Op::RESIDUAL_UNKNOWN, "Beobachtung abgeschlossen");
+  CHECK(worst < 0.1f, "auskühlender Raum: Anzeige trifft den Raum");
+  CHECK(biggest < 0.05f, "auskühlender Raum: kein Sprung nach 10 min");
 }
 
 static void test_soft_reset_keeps_delta() {
@@ -160,6 +182,7 @@ int main() {
   test_humidity();
   test_cold_start();
   test_warm_box_after_short_unplug();
+  test_cooling_room();
   test_soft_reset_keeps_delta();
   test_sensor_error_and_recovery();
   test_switch_off_and_airflow();

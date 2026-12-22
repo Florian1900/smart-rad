@@ -19,7 +19,7 @@ esphome:
   friendly_name: SMART RAD Funkstation
   project:
     name: florian1900.smart-rad-fan
-    version: "3.1.0"
+    version: "3.2.0"
   includes:
     - smart_rad_fan.h
 

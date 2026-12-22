@@ -38,6 +38,9 @@ Jeden Punkt abhaken; bei einem Fehler das Log des ESP32 (`esphome logs sensorsta
 - [ ] **Gurt wechseln:** ersten Gurt ablegen (oder Batterie raus), zweiten anlegen → nach ~15–30 s Puls vom
       zweiten Gurt, Name wechselt. Ab Firmware 3.1 auch, wenn der erste nur abgelegt wird und verbunden bleibt
       (Log: „liefert keinen Puls – ein anderer Gurt funkt, wechsle“).
+- [ ] **Stummer Gurt (ab Firmware 3.2):** Puls läuft, Gurt ablegen und warten. Bleibt er verbunden, trennt die Station
+      nach 30 s und verbindet neu (Log: „verbunden, sendet aber keinen Puls – verbinde neu“). Wieder anlegen → Puls
+      kommt zurück; im Protokoll stehen Ausfall und Dauer.
 - [ ] **Neustart in Automatik:** Sensorstation neu starten → verbindet sich wieder mit dem zuletzt genutzten Gurt,
       SMART RAD zeigt „Automatisch“ (nicht „Wahl unbekannt“).
 - [ ] **Fest wählen:** in „Bluetooth in der Nähe“ bei einem Gurt „Wählen“ → Status „Fest: …“, nur dieser Gurt

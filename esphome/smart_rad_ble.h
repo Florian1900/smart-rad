@@ -32,6 +32,10 @@ constexpr uint32_t BLOCK_MS = 300000;      // Automatik: Gerät, das dreimal abl
 constexpr uint32_t QUIET_MS = 20000;       // Automatik: so lange verbunden ohne Messwerte → anderes Gerät nehmen
 constexpr uint32_t QUIET_BLOCK_MS = 120000; // … und das stumme Gerät 2 min nicht wieder wählen; jeder weitere
 constexpr uint8_t QUIET_MAX_DOUBLINGS = 3;  //   stumme Wechsel verdoppelt die Sperre (höchstens 16 min)
+// Pulsgurt verbunden, aber stumm und kein anderer da: trennen und neu verbinden. Bleibt er stumm (abgelegt), wird
+// die Wartezeit jedes Mal doppelt so lang: 30 s, 1, 2, 4, höchstens 8 min.
+constexpr uint32_t RECONNECT_MS = 30000;
+constexpr uint8_t RECONNECT_MAX_DOUBLINGS = 4;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Adressen und Namen
@@ -306,17 +310,24 @@ struct SlotState {
   uint32_t fails = 0;      // gescheiterte Versuche in Folge
   uint32_t fail_ms = 0;    // Zeit des letzten Fehlschlags
   uint32_t alive_ms = 0;   // verbunden: Verbindung oder letzter Messwert, 0 = unbekannt
+  uint32_t quiet_tries = 0;  // so oft wegen Stille neu verbunden, seit zuletzt ein Messwert kam
 };
 
-enum class Act { KEEP, CONNECT, ABORT, SWITCH };
+enum class Act { KEEP, CONNECT, ABORT, SWITCH, RECONNECT };
 
 struct Step {
   Act action = Act::KEEP;
-  uint64_t target = 0;  // CONNECT: womit; SWITCH: das stumme Gerät, das getrennt und gesperrt wird
+  uint64_t target = 0;  // CONNECT: womit; SWITCH: das stumme Gerät, das getrennt und gesperrt wird;
+                        // RECONNECT: das stumme Gerät, das getrennt und gleich wieder verbunden wird
   std::string status;   // für „Trainer Status“/„Puls Status“ – SMART RAD kennt genau diese Wörter
 };
 
 inline std::string refused(uint32_t fails) { return "abgelehnt:" + std::to_string(fails); }
+
+// Wie lange darf ein verbundener Gurt schweigen, bevor neu verbunden wird?
+inline uint32_t reconnect_after(uint32_t quiet_tries) {
+  return RECONNECT_MS << (quiet_tries < RECONNECT_MAX_DOUBLINGS ? quiet_tries : RECONNECT_MAX_DOUBLINGS);
+}
 
 inline Step supervise(char kind, const SlotState &s, uint32_t now) {
   Step step;
@@ -325,6 +336,14 @@ inline Step supervise(char kind, const SlotState &s, uint32_t now) {
     // Automatik: verbunden, aber stumm (Gurt nicht angelegt, falsches Gerät) – und ein anderes funkt? Wechseln.
     if (s.auto_mode && s.alive_ms != 0 && now - s.alive_ms >= QUIET_MS && pick(kind, now, 0, s.addr) != 0) {
       step.action = Act::SWITCH;
+      step.target = s.addr;
+      step.status = "verbinde";
+      return step;
+    }
+    // Kein anderer da (oder fest gewählt): Die Verbindung steht, aber es kommt nichts mehr – von selbst wird das
+    // nicht besser. Nur der Gurt: Ein stummer Trainer schläft, und sein Platz ginge sonst an eine andere App.
+    if (kind == 'h' && s.alive_ms != 0 && now - s.alive_ms >= reconnect_after(s.quiet_tries)) {
+      step.action = Act::RECONNECT;
       step.target = s.addr;
       step.status = "verbinde";
     }
@@ -374,12 +393,15 @@ inline uint32_t fails_for_target(uint64_t current, uint64_t target, uint32_t fai
 inline uint64_t initial_preferred(uint64_t preferred, uint64_t addr) { return preferred != 0 ? preferred : addr; }
 
 // Fehlversuch zählen; in der Automatik ein Gerät, das immer wieder ablehnt, für BLOCK_MS sperren – dann kommt ein
-// anderes in Reichweite dran.
+// anderes in Reichweite dran. Ist kein anderer Pulsgurt da, bringt die lange Sperre nichts: nur die Pause von 60 s.
 inline void count_failure(SlotState &s, uint32_t now) {
   s.fails += 1;
   s.fail_ms = now;
   s.try_ms = 0;
-  if (s.auto_mode && s.fails >= MAX_FAILS) block(s.addr, now, BLOCK_MS);
+  if (!s.auto_mode || s.fails < MAX_FAILS) return;
+  const auto it = seen().find(s.addr);
+  const bool only_strap = it != seen().end() && it->second.kind == 'h' && pick('h', now, 0, s.addr) == 0;
+  block(s.addr, now, only_strap ? PAUSE_MS : BLOCK_MS);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

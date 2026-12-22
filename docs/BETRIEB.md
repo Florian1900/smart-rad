@@ -264,7 +264,8 @@ Die Sensorstation in der Box misst ihre eigene Abwärme mit. Firmware 3.0 zieht 
   Kalibrierung_ den Assistenten starten, alle 10–20 min den Thermometerwert eintragen, nach 2–3 h auswerten.
   Übernahme schreibt die Werte in die Sensorstation, liest sie zurück; „Rückgängig“ stellt die vorherigen wieder
   her.
-- **Zustände:** _Restwärme unbekannt_ (nach Strom-aus, ca. 10 min ungenau), _Fehler_ (Sensor liefert nichts – die
+- **Zustände:** _Restwärme unbekannt_ (nach Strom-aus, ca. 10 min ungenau; ab Firmware 3.2 gleitet der Wert danach
+  statt zu springen, und ein auskühlender Raum gilt nicht mehr als „Box war noch warm“), _Fehler_ (Sensor liefert nichts – die
   Regel nutzt dann keine Raumtemperatur).
 
 ## ESP32 aktualisieren

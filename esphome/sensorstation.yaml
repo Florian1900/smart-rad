@@ -21,6 +21,8 @@
 # Firmware 3.1: Bluetooth-Kern in smart_rad_ble.h (ohne ESP getestet:
 # esphome/tests/ble_test.cpp) – strenge Adressprüfung, keine Nachbargeräte in der
 # Automatik, Wechsel bei stummem Gurt, begrenzter Speicher, Plausibilitätsprüfung.
+# Firmware 3.2: verbundener, aber stummer Gurt wird neu verbunden; die Temperatur
+# springt nach dem Einschalten nicht mehr. Funkstation: nur die Versionsnummer.
 #
 # SMART RAD liest alle Werte über den Webserver (/events) – Home Assistant
 # ist nicht nötig. Passwörter stehen in secrets.yaml (Vorlage:
@@ -32,7 +34,7 @@ esphome:
   friendly_name: SMART RAD Sensor
   project:
     name: florian1900.smart-rad-sensor
-    version: "3.1.0"
+    version: "3.2.0"
   includes:
     - smart_rad_ble.h
     - smart_rad_temp.h

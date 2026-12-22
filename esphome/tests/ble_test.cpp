@@ -186,8 +186,12 @@ static void test_supervise_fixed() {
   CHECK(st.action == Act::CONNECT, "nach der Pause neuer Versuch");
   s.connected = true;
   s.alive_ms = 1;
-  st = supervise('h', s, 500000);
-  CHECK(st.action == Act::KEEP && st.status == "verbunden", "fest gewählt: stumm, aber kein Wechsel");
+  remember(HR_B, "B", -50, 'h', RECONNECT_MS);
+  st = supervise('h', s, RECONNECT_MS);
+  CHECK(st.action == Act::KEEP && st.status == "verbunden", "fest gewählt: stumm, aber nie auf einen anderen wechseln");
+  st = supervise('h', s, 1 + RECONNECT_MS);
+  CHECK(st.action == Act::RECONNECT && st.target == HR_A && st.status == "verbinde",
+        "fest gewählt und 30 s stumm: denselben Gurt neu verbinden");
 }
 
 static void test_supervise_auto() {
@@ -214,8 +218,10 @@ static void test_supervise_auto() {
   // Ohne anderes Gerät bleibt die Verbindung (es gibt nichts Besseres).
   reset();
   remember(HR_A, "A", -60, 'h', 1000);
-  st = supervise('h', s, 2000 + QUIET_MS + 5000);
-  CHECK(st.action == Act::KEEP && st.status == "verbunden", "stumm, aber allein: bleiben");
+  st = supervise('h', s, 2000 + RECONNECT_MS - 1);
+  CHECK(st.action == Act::KEEP && st.status == "verbunden", "stumm und allein: kurz abwarten");
+  st = supervise('h', s, 2000 + RECONNECT_MS);
+  CHECK(st.action == Act::RECONNECT && st.target == HR_A, "stumm und allein: trennen und neu verbinden");
   s.alive_ms = 0;
   remember(HR_B, "B", -55, 'h', 100000);
   st = supervise('h', s, 100000);
@@ -243,9 +249,20 @@ static void test_supervise_auto() {
   u.addr = HR_A;
   for (uint32_t k = 0; k < 3; k++) count_failure(u, 1000 + k);
   remember(HR_A, "", -50, 'h', 1002 + PAUSE_MS);
+  st = supervise('h', u, 1002 + PAUSE_MS - 1);
+  CHECK(st.action == Act::KEEP && st.status == "abgelehnt:3", "einziger Gurt lehnt ab: Ursache steht da");
   st = supervise('h', u, 1002 + PAUSE_MS + 1);
-  CHECK(st.action == Act::KEEP && st.status == "abgelehnt:3", "einziges Gerät gesperrt und funkt: Ursache bleibt");
-  st = supervise('h', u, 1002 + PAUSE_MS + ADVERT_MS + 1);
+  CHECK(st.action == Act::CONNECT && st.target == HR_A, "einziger Gurt: nach 60 s wieder versuchen, nicht erst nach 5 min");
+  // Der Trainer bleibt 5 min gesperrt (Zwift hält ihn meist die ganze Fahrt).
+  reset();
+  remember(KICKR, "K", -50, 't', 1000);
+  SlotState v;
+  v.addr = KICKR;
+  for (uint32_t k = 0; k < 3; k++) count_failure(v, 1000 + k);
+  remember(KICKR, "", -50, 't', 1002 + PAUSE_MS);
+  st = supervise('t', v, 1002 + PAUSE_MS + 1);
+  CHECK(st.action == Act::KEEP && st.status == "abgelehnt:3", "Trainer gesperrt und funkt: Ursache bleibt");
+  st = supervise('t', v, 1002 + PAUSE_MS + ADVERT_MS + 1);
   CHECK(st.action == Act::KEEP && st.status == "sucht", "gesperrtes Gerät ausgeschaltet: wieder „sucht“");
 
   // Fehlversuche zählen je Gerät: Wechsel zu einem anderen beginnt bei 0.
@@ -255,6 +272,25 @@ static void test_supervise_auto() {
   CHECK(initial_preferred(0, HR_A) == HR_A, "3.0-Adresse übernommen");
   CHECK(initial_preferred(HR_B, HR_A) == HR_B, "vorhandenes bleibt");
   CHECK(initial_preferred(0, 0) == 0, "nichts gespeichert");
+}
+
+static void test_reconnect() {
+  // Bleibt der Gurt auch nach dem Neuverbinden stumm (abgelegt), wächst der Abstand.
+  CHECK(reconnect_after(0) == 30000 && reconnect_after(1) == 60000 && reconnect_after(3) == 240000, "30 s, 1, 2, 4 min");
+  CHECK(reconnect_after(4) == 480000 && reconnect_after(4000000000u) == 480000, "höchstens 8 min");
+  reset();
+  remember(HR_A, "A", -60, 'h', 1000);
+  SlotState s;
+  s.connected = true;
+  s.addr = HR_A;
+  s.alive_ms = 0xFFFFFFF0u;  // millis() läuft dazwischen über
+  s.quiet_tries = 1;
+  CHECK(supervise('h', s, 0xFFFFFFF0u + 59999).action == Act::KEEP, "zweites Mal: noch keine Minute");
+  CHECK(supervise('h', s, 0xFFFFFFF0u + 60000).action == Act::RECONNECT, "zweites Mal nach 1 min, auch über den Überlauf");
+  // Ein stummer Trainer schläft: nie trennen.
+  s.addr = KICKR;
+  s.quiet_tries = 0;
+  CHECK(supervise('t', s, 3000000).action == Act::KEEP, "Trainer: Verbindung bleibt");
 }
 
 static void test_quiet_escalation() {
@@ -351,6 +387,7 @@ int main() {
   test_pick();
   test_supervise_fixed();
   test_supervise_auto();
+  test_reconnect();
   test_quiet_escalation();
   test_clock_overflow();
   test_bike_data();
